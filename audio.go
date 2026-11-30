@@ -75,9 +75,9 @@ const (
 	seActionStart   = "assets/se/se_action_start.mp3"
 	seCritical      = "assets/se/se_critical.mp3"
 	seItemUse       = "assets/se/se_item_use.mp3"
-	seEnemyDefeated = "assets/se/se_enemy_defeated.mp3"
-	seLevelUp       = "assets/se/se_level_up.mp3"
 	seWallDisappear = "assets/se/se_wall_disappear.mp3"
+	seEnemyDefeated = seWallDisappear
+	seLevelUp       = "assets/se/se_level_up.mp3"
 	seMapMove       = "assets/se/se_map_move.mp3"
 	seSwitch        = "assets/se/se_switch.mp3"
 	seLogOpen       = "assets/se/se_log_open.mp3"

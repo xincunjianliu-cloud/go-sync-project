@@ -40,6 +40,9 @@ func TestSERegistryContainsOnlyConfiguredEvents(t *testing.T) {
 			t.Errorf("SE key %q refers to missing asset %q: %v", key, path, err)
 		}
 	}
+	if seByKey["enemy_defeated"] != seByKey["wall_disappear"] {
+		t.Fatal("enemy_defeated and wall_disappear should use the same sound")
+	}
 
 	for _, key := range []string{"menu_toggle", "heal", "battle_start", "door", "skill_attack"} {
 		if _, ok := resolveSEKey(key); ok {

@@ -1252,6 +1252,7 @@ func (s *FieldScene) advanceMessage() Scene {
 		if s.runSceneChangeCommand(s.msgTexts[s.msgIndex]) {
 			return s
 		}
+		s.game.Audio.PlaySEByKey("decide")
 		s.msg.Start()
 	}
 
