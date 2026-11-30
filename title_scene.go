@@ -109,7 +109,7 @@ func (s *TitleScene) Update(dt float64) Scene {
 				s.game.Audio.PlaySEByKey("error")
 				return s
 			}
-			s.game.Audio.PlaySEByKey("decide")
+			s.game.Audio.PlaySEByKey("game_start")
 			// ロード地点。最初のマップで使う画像と曲をそろえてから組み立てる。
 			s.game.ChangeSceneAtLoadPoint(startMapPath, func() Scene {
 				s.game.ResetForNewGame()
@@ -133,7 +133,7 @@ func (s *TitleScene) Update(dt float64) Scene {
 				s.game.Audio.PlaySEByKey("error")
 				return s
 			}
-			s.game.Audio.PlaySEByKey("decide")
+			s.game.Audio.PlaySEByKey("game_start")
 			s.game.ChangeSceneWhenReady(func() Scene {
 				return NewLoadSlotScene(s.game, s)
 			}, fadeTimeBattleOut)
@@ -437,7 +437,7 @@ func (s *LoadSlotScene) Update(dt float64) Scene {
 			s.game.Audio.PlaySEByKey("error")
 			return s
 		}
-		s.game.Audio.PlaySEByKey("decide")
+		s.game.Audio.PlaySEByKey("game_start")
 		s.game.TotalPlayTime = d.PlayTime
 		s.game.PlayerHP = d.PlayerHP
 		s.game.PlayerMaxHP = d.PlayerMaxHP

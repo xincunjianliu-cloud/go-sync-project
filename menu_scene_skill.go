@@ -310,7 +310,7 @@ func (m *MenuScene) updateSkillSub() {
 		if m.game.UpgradeSkill(m.skillCharIndex, m.skillSubIndex) {
 			m.skillLevelCursor = m.game.PlayerSkillLv[m.skillCharIndex][m.skillSubIndex]
 			m.game.LastSkillLevelCursor = m.skillLevelCursor
-			m.game.Audio.PlaySEByKey("decide")
+			m.game.Audio.PlaySEByKey("skill_level_up")
 			m.upgradeHoldArmed = false
 		}
 		return
@@ -425,8 +425,6 @@ func (m *MenuScene) updateHealTarget() {
 			return
 		}
 
-		m.game.Audio.PlaySEByKey("heal")
-
 		m.game.PlayerMP[caster] -= cost
 		if m.healTargetIndex == partySize {
 			for i := range partySize {
@@ -435,6 +433,7 @@ func (m *MenuScene) updateHealTarget() {
 		} else {
 			m.game.healPartyMember(m.healTargetIndex, healAmount)
 		}
+		m.game.Audio.PlaySEByKey("menu_heal")
 	}
 }
 

@@ -37,8 +37,8 @@ var PlayerNames = [partySize]string{
 }
 
 var BossNames = [4]string{
-	"ボス1",
-	"ボス2",
+	"花子さん",
+	"人体模型",
 	"ボス3",
 	"ボス4",
 }

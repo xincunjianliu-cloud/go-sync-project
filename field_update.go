@@ -13,17 +13,11 @@ import (
 
 const chestTriggerMargin = 32
 
-// footstepIntervalTicks/dashFootstepIntervalTicks は歩行中に足音SEを鳴らす間隔(フレーム数)。
-// ダッシュ中は歩幅が広く歩調が速いため、通常より短い間隔にしている。
-const (
-	footstepIntervalTicks     = 18
-	dashFootstepIntervalTicks = 12
-)
-
 func (s *FieldScene) openMessageLog() {
 	s.isLogActive = true
 	s.logScrollOffset = 0
 	s.logCursorIndex = max(len(s.msgLog)-1, 0)
+	s.game.Audio.PlaySEByKey("log_open")
 }
 
 func (s *FieldScene) moveLogCursor(delta int) {
@@ -131,7 +125,7 @@ func (s *FieldScene) Update(dt float64) Scene {
 		}
 		if isConfirmKeyPressed() || isEscapePressed() || isLogTogglePressed() {
 			s.isLogActive = false
-			s.game.Audio.PlaySEByKey("menu_toggle")
+			s.game.Audio.PlaySEByKey("menu_close")
 		}
 		return s
 	}
@@ -344,10 +338,8 @@ func (s *FieldScene) Update(dt float64) Scene {
 			if isAutoTogglePressed() || isAutoIconJustPressed(s.game) {
 				s.autoMode = !s.autoMode
 				s.autoWaitElapsed = 0
-				s.game.Audio.PlaySEByKey("menu_toggle")
 			}
 			if isLogTogglePressed() || isLogIconJustPressed(s.game) {
-				s.game.Audio.PlaySEByKey("menu_toggle")
 				s.openMessageLog()
 				return s
 			}
@@ -357,7 +349,6 @@ func (s *FieldScene) Update(dt float64) Scene {
 
 		advancePressed := isMessageAdvancePressed() || (s.mapSpeechBubble && len(justPressedTouchPoints()) > 0)
 		if advancePressed {
-			s.game.Audio.PlaySEByKey("text_advance")
 			if !finished {
 				s.msg.SkipToEnd(s.msgTexts[s.msgIndex])
 				return s
@@ -527,17 +518,13 @@ func (s *FieldScene) Update(dt float64) Scene {
 
 	if actualMovedDist > 0 {
 		s.animCount++
-		interval := footstepIntervalTicks
-		seKey := "footstep"
-		if s.isDashingNow {
-			interval = dashFootstepIntervalTicks
-			seKey = "dash_footstep"
+		if s.isDashingNow && !s.dashSEPlayed {
+			s.game.Audio.PlaySEByKey("dash")
 		}
-		if s.animCount%interval == 0 {
-			s.game.Audio.PlaySEByKey(seKey)
-		}
+		s.dashSEPlayed = s.isDashingNow
 	} else {
 		s.animCount = 0
+		s.dashSEPlayed = false
 	}
 	moved := actualMovedDist > 0
 
@@ -550,12 +537,11 @@ func (s *FieldScene) Update(dt float64) Scene {
 	s.updateScreenShake(dt)
 
 	if inpututil.IsKeyJustPressed(ebiten.KeyM) || fieldTouchMenuPressed() {
-		s.game.Audio.PlaySEByKey("menu_toggle")
+		s.game.Audio.PlaySEByKey("menu_open")
 		return NewMenuScene(s.game, s)
 	}
 
 	if isLogTogglePressed() {
-		s.game.Audio.PlaySEByKey("menu_toggle")
 		s.openMessageLog()
 		return s
 	}
@@ -1159,7 +1145,7 @@ func (s *FieldScene) triggerDoorWarp() Scene {
 	if _, err := loadTiledMap(targetMap); err != nil {
 		return nil
 	}
-	s.game.Audio.PlaySEByKey("door")
+	s.game.Audio.PlaySEByKey("map_move")
 	build := func() Scene {
 		nextRoom, err := NewRoomScene(s.game, targetMap, x, y, point, dir)
 		if err != nil {
@@ -1216,6 +1202,7 @@ func (s *FieldScene) runBGMCommands() {
 }
 
 func (s *FieldScene) endMessage() {
+	s.game.Audio.PlaySEByKey("dialogue_end")
 	s.isMsgActive = false
 	s.msgTexts = nil
 	s.msgIndex = 0

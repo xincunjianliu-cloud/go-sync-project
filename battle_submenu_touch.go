@@ -229,7 +229,7 @@ func (s *BattleScene) handleSkillLevelArrowTaps(p int, skills []SkillDef) bool {
 				if lv > 1 {
 					s.skillLevelCursors[p][i] = lv - 1
 					s.lastSkillLevel[p][i] = lv - 1
-					s.game.Audio.PlaySEByKey("cursor")
+					s.playSkillLevelCursorSE(lv - 1)
 				}
 				return true
 			}
@@ -237,7 +237,7 @@ func (s *BattleScene) handleSkillLevelArrowTaps(p int, skills []SkillDef) bool {
 				if lv < curLv {
 					s.skillLevelCursors[p][i] = lv + 1
 					s.lastSkillLevel[p][i] = lv + 1
-					s.game.Audio.PlaySEByKey("cursor")
+					s.playSkillLevelCursorSE(lv + 1)
 				}
 				return true
 			}

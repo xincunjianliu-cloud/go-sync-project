@@ -65,74 +65,100 @@ const (
 	seDecide        = "assets/se/se_decide.mp3"
 	seCancel        = "assets/se/se_cancel.mp3"
 	seCursor        = "assets/se/se_cursor.mp3"
-	seMenuToggle    = "assets/se/se_menu_toggle.mp3"
 	seError         = "assets/se/se_error.mp3"
-	seTextAdvance   = "assets/se/se_text_advance.mp3"
-	seFootstep      = "assets/se/se_footstep.mp3"
-	seDashFootstep  = "assets/se/se_dash_footstep.mp3"
-	seDoor          = "assets/se/se_door.mp3"
-	seSlidingDoor   = "assets/se/se_sliding_door.mp3"
-	seLocker        = "assets/se/se_locker.mp3"
+	seMenuOpen      = "assets/se/se_menu_open.mp3"
+	seMenuClose     = "assets/se/se_menu_close.mp3"
+	seDash          = "assets/se/se_dash.mp3"
 	seTreasureOpen  = "assets/se/se_treasure_open.mp3"
 	seItemGet       = "assets/se/se_item_get.mp3"
-	seSwitch        = "assets/se/se_switch.mp3"
-	seLever         = "assets/se/se_lever.mp3"
-	seWaterFlow     = "assets/se/se_water_flow.mp3"
-	seWaterFull     = "assets/se/se_water_full.mp3"
-	seWaterDrain    = "assets/se/se_water_drain.mp3"
 	seEncounter     = "assets/se/se_encounter.mp3"
-	seBattleStart   = "assets/se/se_battle_start.mp3"
-	seAttackNormal  = "assets/se/se_attack_normal.mp3"
-	seSkillAttack   = "assets/se/se_skill_attack.mp3"
-	seSkillHeal     = "assets/se/se_skill_heal.mp3"
+	seActionStart   = "assets/se/se_action_start.mp3"
 	seCritical      = "assets/se/se_critical.mp3"
-	seHeal          = "assets/se/se_heal.mp3"
-	seBuff          = "assets/se/se_buff.mp3"
-	seDebuff        = "assets/se/se_debuff.mp3"
-	seDamage        = "assets/se/se_damage.mp3"
-	seEvade         = "assets/se/se_evade.mp3"
-	seGuard         = "assets/se/se_guard.mp3"
+	seItemUse       = "assets/se/se_item_use.mp3"
 	seEnemyDefeated = "assets/se/se_enemy_defeated.mp3"
 	seLevelUp       = "assets/se/se_level_up.mp3"
+	seWallDisappear = "assets/se/se_wall_disappear.mp3"
+	seMapMove       = "assets/se/se_map_move.mp3"
+	seSwitch        = "assets/se/se_switch.mp3"
+	seLogOpen       = "assets/se/se_log_open.mp3"
+	seDialogueEnd   = "assets/se/se_dialogue_end.mp3"
+	seSkillLevelUp  = "assets/se/se_skill_level_up.mp3"
+	seSkillLevel2   = "assets/se/se_skill_level_2.mp3"
+	seSkillLevel3   = "assets/se/se_skill_level_3.mp3"
+	seRewind        = "assets/se/se_rewind.mp3"
+	seGameStart     = "assets/se/se_game_start.mp3"
+	seMenuHeal      = "assets/se/se_menu_heal.mp3"
+	seSkillDash     = "assets/se/se_skill_dash.mp3"
+	seSkillCharge   = "assets/se/se_skill_charge.mp3"
+	seSkillBlast    = "assets/se/se_skill_blast.mp3"
+	seSkillAir      = "assets/se/se_skill_air.mp3"
+	seSkillFire     = "assets/se/se_skill_fire.mp3"
+	seSkillRising   = "assets/se/se_skill_rising.mp3"
+	seSkillStrings  = "assets/se/se_skill_heal_strings.mp3"
+	seSkillHighNote = "assets/se/se_skill_high_notes.mp3"
+	seSkillMachine  = "assets/se/se_skill_machine.mp3"
+	seSkillStaff    = "assets/se/se_skill_staff.mp3"
+	seSkillSlash    = "assets/se/se_skill_slash.mp3"
+	seSkillSlash2   = "assets/se/se_skill_slash_sweep.mp3"
+	seSkillSlash3   = "assets/se/se_skill_slash_impact.mp3"
+	seSkillIce      = "assets/se/se_skill_ice_crack.mp3"
+	seSkillGlass    = "assets/se/se_skill_glass_release.mp3"
+	seSkillSharpTom = "assets/se/se_skill_sharp_tom.mp3"
+	seSkillElectric = "assets/se/se_skill_electric.mp3"
+	seSkillWind     = "assets/se/se_skill_wind.mp3"
+	seSkillFirePuff = "assets/se/se_skill_fire_puff.mp3"
+	seSkillHeal     = "assets/se/se_skill_heal.mp3"
 )
 
-// seByKey はSE名(キー)→実ファイルパスの対応表。bgmByKeyと同じ理由で、
-// 実データの差し替え時はこのファイルだけ書き換えればよいようにしてある。
-// 現時点では assets/se/ 以下のファイルはすべて中身が空のプレースホルダーで、
-// 実際の効果音ファイルに置き換えるまでは再生時に無音のままスキップされる。
+// seByKey は再生対象にする効果音だけを登録する。実音の差し替えは
+// 対応するファイルを入れ替えるだけでよい。
 var seByKey = map[string]string{
-	"decide":         seDecide,
-	"cancel":         seCancel,
-	"cursor":         seCursor,
-	"menu_toggle":    seMenuToggle,
-	"error":          seError,
-	"text_advance":   seTextAdvance,
-	"footstep":       seFootstep,
-	"dash_footstep":  seDashFootstep,
-	"door":           seDoor,
-	"sliding_door":   seSlidingDoor,
-	"locker":         seLocker,
-	"treasure_open":  seTreasureOpen,
-	"item_get":       seItemGet,
-	"switch":         seSwitch,
-	"lever":          seLever,
-	"water_flow":     seWaterFlow,
-	"water_full":     seWaterFull,
-	"water_drain":    seWaterDrain,
-	"encounter":      seEncounter,
-	"battle_start":   seBattleStart,
-	"attack_normal":  seAttackNormal,
-	"skill_attack":   seSkillAttack,
-	"skill_heal":     seSkillHeal,
-	"critical":       seCritical,
-	"heal":           seHeal,
-	"buff":           seBuff,
-	"debuff":         seDebuff,
-	"damage":         seDamage,
-	"evade":          seEvade,
-	"guard":          seGuard,
-	"enemy_defeated": seEnemyDefeated,
-	"level_up":       seLevelUp,
+	"decide":          seDecide,
+	"cancel":          seCancel,
+	"cursor":          seCursor,
+	"error":           seError,
+	"menu_open":       seMenuOpen,
+	"menu_close":      seMenuClose,
+	"dash":            seDash,
+	"treasure_open":   seTreasureOpen,
+	"item_get":        seItemGet,
+	"encounter":       seEncounter,
+	"action_start":    seActionStart,
+	"critical":        seCritical,
+	"item_use":        seItemUse,
+	"enemy_defeated":  seEnemyDefeated,
+	"level_up":        seLevelUp,
+	"wall_disappear":  seWallDisappear,
+	"map_move":        seMapMove,
+	"switch":          seSwitch,
+	"log_open":        seLogOpen,
+	"dialogue_end":    seDialogueEnd,
+	"skill_level_up":  seSkillLevelUp,
+	"skill_level_2":   seSkillLevel2,
+	"skill_level_3":   seSkillLevel3,
+	"rewind":          seRewind,
+	"game_start":      seGameStart,
+	"menu_heal":       seMenuHeal,
+	"skill_dash":      seSkillDash,
+	"skill_charge":    seSkillCharge,
+	"skill_blast":     seSkillBlast,
+	"skill_air":       seSkillAir,
+	"skill_fire":      seSkillFire,
+	"skill_rising":    seSkillRising,
+	"skill_strings":   seSkillStrings,
+	"skill_high":      seSkillHighNote,
+	"skill_machine":   seSkillMachine,
+	"skill_staff":     seSkillStaff,
+	"skill_slash":     seSkillSlash,
+	"skill_slash_2":   seSkillSlash2,
+	"skill_slash_3":   seSkillSlash3,
+	"skill_ice":       seSkillIce,
+	"skill_glass":     seSkillGlass,
+	"skill_sharp_tom": seSkillSharpTom,
+	"skill_electric":  seSkillElectric,
+	"skill_wind":      seSkillWind,
+	"skill_fire_puff": seSkillFirePuff,
+	"skill_heal":      seSkillHeal,
 }
 
 func resolveSEKey(key string) (string, bool) {

@@ -8,6 +8,9 @@ import (
 )
 
 func (s *BattleScene) executeRewind() {
+	if s.game.Audio != nil {
+		s.game.Audio.PlaySEByKey("rewind")
+	}
 	s.consumeAllGaugePoints()
 	s.rewindActive = true
 	s.rewindTimer = 15.0
@@ -174,8 +177,6 @@ func (s *BattleScene) tryWaitSynergy() bool {
 		dmg := s.rollDamage(float64(atk), power, float64(def), 1.0, luck)
 		if s.lastRollWasCrit {
 			s.game.Audio.PlaySEByKey("critical")
-		} else {
-			s.game.Audio.PlaySEByKey("damage")
 		}
 		s.applyDamageToEnemySlot(slot, dmg)
 		ex, ey, ew, eh := s.enemyDrawRect(slot)
@@ -309,7 +310,6 @@ func (s *BattleScene) applyEnemyPendingHits() {
 
 		if hit.evaded {
 			s.evadeOffsetX[target] = evadeDodgeShiftX
-			s.game.Audio.PlaySEByKey("evade")
 			s.spawnDamagePop(DamagePop{
 				X:      targetX,
 				Y:      targetY,
@@ -322,7 +322,6 @@ func (s *BattleScene) applyEnemyPendingHits() {
 
 		dmg := hit.dmg
 		if s.tryGuard(target, dmg) {
-			s.game.Audio.PlaySEByKey("evade")
 			s.spawnDamagePop(DamagePop{
 				X:      targetX,
 				Y:      targetY,
@@ -334,7 +333,6 @@ func (s *BattleScene) applyEnemyPendingHits() {
 		}
 
 		s.rewindSnapshot.valid = true
-		s.game.Audio.PlaySEByKey("damage")
 
 		s.game.PlayerHP[target] -= dmg
 
@@ -604,6 +602,7 @@ func (s *BattleScene) updateTargetSelect() {
 
 		s.attackAnimType = animSkill
 		s.actionRow[p], s.actionFrames[p], _ = s.skillSpriteAnim(p, skillIdx)
+		s.startSkillSE(p, skillIdx)
 
 		hits := make([]pendingPlayerHit, 0, len(targets))
 		for _, slot := range targets {
@@ -659,7 +658,6 @@ func (s *BattleScene) updateTargetSelect() {
 
 	s.attackAnimType = animNormal
 	s.pendingDrainDivisor = 0
-	s.game.Audio.PlaySEByKey("attack_normal")
 	targets := s.enemyTargetsForAttack(false)
 	target := targets[0]
 	firstDmg := s.rollNormalDamage(target)
@@ -810,7 +808,6 @@ func (s *BattleScene) updateHealTargetSelect() {
 		s.game.Audio.PlaySEByKey("error")
 		return
 	}
-	s.game.Audio.PlaySEByKey("heal")
 	// 回復・補助のアニメは最後に自分が効果を受ける部分まで描かれているので、
 	// 自分が対象に入っていない時はその手前で終える。
 	castRow, castFrames, cut := s.skillSpriteAnim(p, skillIdx)
@@ -818,6 +815,7 @@ func (s *BattleScene) updateHealTargetSelect() {
 		castFrames = min(cut, castFrames)
 	}
 	s.startCast(p, castRow, castFrames)
+	s.startSkillSE(p, skillIdx)
 	s.game.PlayerMP[p] -= cost
 
 	mpHeal := 0
@@ -881,9 +879,9 @@ func (s *BattleScene) executeSelfSkill() {
 	if !ok {
 		return
 	}
-	s.game.Audio.PlaySEByKey("heal")
 	castRow, castFrames, _ := s.skillSpriteAnim(p, s.pendingSkill-1)
 	s.startCast(p, castRow, castFrames)
+	s.startSkillSE(p, s.pendingSkill-1)
 	s.game.PlayerMP[p] -= s.effectiveMPCost(data.MPCost)
 
 	if data.CoverCount > 0 {
@@ -987,7 +985,6 @@ func (s *BattleScene) counterAttack(p, slot int) {
 	dmg := s.rollDamage(float64(s.effectiveAtk(p)), power, float64(def), 1.0, s.game.PlayerLuck[p])
 	crit := s.lastRollWasCrit
 	s.applyDamageToEnemySlot(slot, dmg)
-	s.game.Audio.PlaySEByKey("attack_normal")
 	x, y, w, eh := s.enemyDrawRect(slot)
 	s.spawnDamagePop(DamagePop{
 		Value:  dmg,

@@ -2,6 +2,52 @@ package main
 
 import "testing"
 
+func TestSERegistryContainsOnlyConfiguredEvents(t *testing.T) {
+	want := map[string]bool{
+		"decide": true, "cancel": true, "cursor": true, "error": true,
+		"menu_open": true, "menu_close": true, "dash": true,
+		"treasure_open": true, "item_get": true, "encounter": true,
+		"action_start": true, "critical": true, "item_use": true,
+		"enemy_defeated": true, "level_up": true, "wall_disappear": true,
+		"map_move": true, "switch": true, "log_open": true,
+		"dialogue_end": true, "skill_level_up": true, "skill_level_2": true,
+		"skill_level_3": true, "rewind": true, "game_start": true,
+		"menu_heal":  true,
+		"skill_dash": true, "skill_charge": true, "skill_blast": true,
+		"skill_air": true, "skill_fire": true, "skill_rising": true,
+		"skill_strings": true, "skill_high": true, "skill_machine": true,
+		"skill_staff": true, "skill_slash": true, "skill_slash_2": true,
+		"skill_slash_3": true, "skill_ice": true, "skill_glass": true,
+		"skill_sharp_tom": true, "skill_electric": true, "skill_wind": true,
+		"skill_fire_puff": true, "skill_heal": true,
+	}
+
+	if len(seByKey) != len(want) {
+		t.Fatalf("registered SE count = %d, want %d", len(seByKey), len(want))
+	}
+	for key := range seByKey {
+		if !want[key] {
+			t.Errorf("unexpected SE key %q", key)
+		}
+		delete(want, key)
+	}
+	for key := range want {
+		t.Errorf("missing SE key %q", key)
+	}
+
+	for key, path := range seByKey {
+		if _, err := embeddedAssets.ReadFile(path); err != nil {
+			t.Errorf("SE key %q refers to missing asset %q: %v", key, path, err)
+		}
+	}
+
+	for _, key := range []string{"menu_toggle", "heal", "battle_start", "door", "skill_attack"} {
+		if _, ok := resolveSEKey(key); ok {
+			t.Errorf("legacy SE key %q should not be registered", key)
+		}
+	}
+}
+
 func TestCancelPendingLoopSwitch(t *testing.T) {
 	a := &AudioManager{
 		waitingLoopSwitch: true,

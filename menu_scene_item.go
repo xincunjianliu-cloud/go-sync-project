@@ -309,11 +309,14 @@ func (m *MenuScene) updateItemTarget() {
 	}
 
 	used := false
+	healedHP := false
 	if m.itemTargetIndex == partySize {
 		for i := range partySize {
-			if _, _, ok := applyItemEffect(m.game, def, i); ok {
+			hpHealed, _, ok := applyItemEffect(m.game, def, i)
+			if ok {
 				used = true
 			}
+			healedHP = healedHP || hpHealed > 0
 		}
 		if !used {
 			m.game.Audio.PlaySEByKey("error")
@@ -321,13 +324,18 @@ func (m *MenuScene) updateItemTarget() {
 		}
 	} else {
 		target := m.itemTargetIndex
-		if _, _, ok := applyItemEffect(m.game, def, target); !ok {
+		hpHealed, _, ok := applyItemEffect(m.game, def, target)
+		if !ok {
 			m.game.Audio.PlaySEByKey("error")
 			return
 		}
+		healedHP = hpHealed > 0
 	}
 
-	m.game.Audio.PlaySEByKey("decide")
+	m.game.Audio.PlaySEByKey("item_use")
+	if healedHP {
+		m.game.Audio.PlaySEByKey("menu_heal")
+	}
 	m.game.ConsumeItem(m.pendingItemID, 1)
 
 	if m.game.ItemCount(m.pendingItemID) <= 0 {

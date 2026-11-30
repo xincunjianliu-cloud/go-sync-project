@@ -538,6 +538,8 @@ type BattleScene struct {
 	healTargetIndex   int
 
 	skillMenuOpenTimer float64
+	skillSECues        []SkillSoundCue
+	skillSEElapsed     float64
 
 	readySlideX      [partySize]float64
 	returnDelayTimer [partySize]float64
@@ -777,8 +779,6 @@ func NewBattleScene(game *Game, originMap string, originX, originY float64, orig
 	} else {
 		s.bgmPath = bgmBattleNormal
 	}
-
-	game.Audio.PlaySEByKey("battle_start")
 
 	return s
 }

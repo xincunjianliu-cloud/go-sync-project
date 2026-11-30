@@ -212,7 +212,7 @@ func (s *BattleScene) updateItemTargetSelect() {
 		return
 	}
 
-	s.game.Audio.PlaySEByKey("decide")
+	s.game.Audio.PlaySEByKey("item_use")
 	s.finishUsingBattleItem(def, ctReductionTarget)
 	s.pendingItemID = ""
 }

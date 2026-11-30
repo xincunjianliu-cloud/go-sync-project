@@ -247,7 +247,7 @@ func (m *MenuScene) hitTestPartyRowsWithAll(allowAll bool) (int, bool) {
 
 func (m *MenuScene) updateMain() {
 	if isEscapePressed() || isMenuCloseKeyPressed() {
-		m.game.Audio.PlaySEByKey("menu_toggle")
+		m.game.Audio.PlaySEByKey("menu_close")
 		m.nextScene = m.backScene
 		return
 	}

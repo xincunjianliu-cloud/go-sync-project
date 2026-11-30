@@ -424,6 +424,9 @@ func (s *BattleScene) openPlayerMenu(actor int) {
 	s.playerPose[actor] = poseReady
 	s.playerAnimTimer[actor] = 0
 	s.readySlideX[actor] = 0.0
+	if s.game.Audio != nil {
+		s.game.Audio.PlaySEByKey("action_start")
+	}
 }
 
 func hitTestCommandMenu(game *Game) (int, bool) {
@@ -587,6 +590,17 @@ func (s *BattleScene) updatePlayerMenu() Scene {
 	return nil
 }
 
+func (s *BattleScene) playSkillLevelCursorSE(level int) {
+	switch level {
+	case 2:
+		s.game.Audio.PlaySEByKey("skill_level_2")
+	case 3:
+		s.game.Audio.PlaySEByKey("skill_level_3")
+	default:
+		s.game.Audio.PlaySEByKey("cursor")
+	}
+}
+
 func (s *BattleScene) updateSkillMenu() {
 	if s.skillMenuOpenTimer > 0 {
 		s.skillMenuOpenTimer -= 1.0 / 60.0
@@ -635,13 +649,13 @@ func (s *BattleScene) updateSkillMenu() {
 	if isMenuRightPressed() {
 		if s.skillLevelCursors[p][s.skillIndex] < curLv {
 			s.skillLevelCursors[p][s.skillIndex]++
-			s.game.Audio.PlaySEByKey("cursor")
+			s.playSkillLevelCursorSE(s.skillLevelCursors[p][s.skillIndex])
 		}
 	}
 	if isMenuLeftPressed() {
 		if s.skillLevelCursors[p][s.skillIndex] > 1 {
 			s.skillLevelCursors[p][s.skillIndex]--
-			s.game.Audio.PlaySEByKey("cursor")
+			s.playSkillLevelCursorSE(s.skillLevelCursors[p][s.skillIndex])
 		}
 	}
 	if isEscapePressed() || (!arrowTapped && !tappedOk && s.isTapOutsideBattleSubPanel()) {

@@ -412,6 +412,7 @@ type FieldScene struct {
 	touchStickTouchID  ebiten.TouchID
 	touchStickUseMouse bool
 	isDashingNow       bool
+	dashSEPlayed       bool
 
 	cseFadeAlpha         float64
 	cseFadeMode          int
@@ -964,7 +965,6 @@ func (s *FieldScene) examineWall(obj TiledObject) {
 	s.wallFadeActive = true
 	s.wallFadeKey = key
 	s.wallFadeAlpha = 1.0
-	s.game.Audio.PlaySEByKey("sliding_door")
 }
 
 func (s *FieldScene) updateWallFade(dt float64) {
@@ -974,6 +974,7 @@ func (s *FieldScene) updateWallFade(dt float64) {
 		s.wallFadeActive = false
 		s.game.UnlockedWalls[s.wallFadeKey] = true
 		s.invalidateMinimap()
+		s.game.Audio.PlaySEByKey("wall_disappear")
 		s.openCenterMessagePopup("閉ざされた壁が解放された！")
 	}
 }
@@ -999,7 +1000,7 @@ func (s *FieldScene) pullLever(obj TiledObject) {
 	}
 	s.game.RaisedLevers[id] = !s.game.RaisedLevers[id]
 	s.invalidateMinimap()
-	s.game.Audio.PlaySEByKey("lever")
+	s.game.Audio.PlaySEByKey("switch")
 }
 
 func (s *FieldScene) invalidateMinimap() {

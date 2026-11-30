@@ -242,6 +242,7 @@ func (s *BattleScene) Update(dt float64) Scene {
 
 	s.gaugeColorAnimTimer += dt
 	s.updateEnemyDeath(dt)
+	s.updateSkillSE(dt)
 	for i := range s.enemies {
 		targetOffset := 0.0
 		if s.enemyIsActing && i == s.actingEnemySlot {
@@ -388,8 +389,6 @@ func (s *BattleScene) Update(dt float64) Scene {
 				}
 				if hit.crit {
 					s.game.Audio.PlaySEByKey("critical")
-				} else {
-					s.game.Audio.PlaySEByKey("damage")
 				}
 				x, y, w, eh := s.enemyDrawRect(hit.slot)
 				s.spawnDamagePop(DamagePop{

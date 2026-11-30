@@ -173,9 +173,9 @@ func (g *Game) AutoHealParty() bool {
 }
 
 func (m *MenuScene) tryAutoHeal() {
-	if m.game.AutoHealParty() {
-		m.game.Audio.PlaySEByKey("heal")
-	} else {
+	if !m.game.AutoHealParty() {
 		m.game.Audio.PlaySEByKey("error")
+		return
 	}
+	m.game.Audio.PlaySEByKey("menu_heal")
 }
