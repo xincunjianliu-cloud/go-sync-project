@@ -2110,6 +2110,12 @@
          "name":"\u5730\u540d",
          "type":"string",
          "value":"\u6c34\u8def\u30fbB\uff12"
+        }, 
+        {
+         "name":"\u6226\u95d8\u80cc\u666f",
+         "propertytype":"\u6226\u95d8\u80cc\u666f",
+         "type":"string",
+         "value":"water"
         }],
  "renderorder":"right-down",
  "tiledversion":"1.12.1",

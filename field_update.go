@@ -12,6 +12,40 @@ import (
 )
 
 const chestTriggerMargin = 32
+const autoSaveIntervalSeconds = 180.0
+const autoSaveRetrySeconds = 30.0
+
+func (s *FieldScene) updateAutoSave(dt float64) {
+	if s.game == nil || !s.game.AutoSaveEnabled {
+		s.autoSaveElapsed = 0
+		return
+	}
+	s.autoSaveElapsed += dt
+	if s.autoSaveElapsed < autoSaveIntervalSeconds ||
+		s.isMsgActive || s.isChoiceActive || s.isCutscene ||
+		s.isMenuActive || s.encounterEffectActive || s.pendingBattleStart != nil ||
+		s.pendingAutoHealMessage || s.isItemGetActive || s.wallFadeActive ||
+		s.isPushingBlock || s.blockStepActive {
+		return
+	}
+
+	globalActiveFieldInstanceForSave = s
+	if err := SaveGame(0, s.currentMap, s.px, s.py, s.game.PlayerHP); err != nil {
+		loadTrace("オートセーブに失敗しました: %v", err)
+		s.autoSaveElapsed = autoSaveIntervalSeconds - autoSaveRetrySeconds
+		return
+	}
+	s.autoSaveElapsed = 0
+	s.autoSaveThumbPending = true
+}
+
+func (s *FieldScene) requestAutoSave() {
+	if s.game == nil || !s.game.AutoSaveEnabled {
+		s.autoSaveElapsed = 0
+		return
+	}
+	s.autoSaveElapsed = autoSaveIntervalSeconds
+}
 
 func (s *FieldScene) openMessageLog() {
 	s.isLogActive = true
@@ -63,6 +97,7 @@ func (s *FieldScene) Update(dt float64) Scene {
 	if s.applyFieldDebugCheats() {
 		return s
 	}
+	s.updateAutoSave(dt)
 
 	if s.mapNameBannerActive {
 		s.mapNameBannerElapsed += dt
@@ -154,6 +189,7 @@ func (s *FieldScene) Update(dt float64) Scene {
 			if cb != nil {
 				cb(selected)
 			}
+			s.requestAutoSave()
 		}
 		return s
 	}
@@ -440,6 +476,7 @@ func (s *FieldScene) Update(dt float64) Scene {
 						seen := s.game.SeenEvents[key]
 						s.applyDialogue(resolveEventDialogue(evText, p["repeattext"], seen))
 						s.game.markEventSeen(key)
+						s.requestAutoSave()
 					} else {
 						s.applyDialogue(BossDialogue{Commands: []EventCommand{{Speaker: "", Text: "調べるとなにかあるかもしれない"}}})
 					}
@@ -538,6 +575,12 @@ func (s *FieldScene) Update(dt float64) Scene {
 
 	if inpututil.IsKeyJustPressed(ebiten.KeyM) || fieldTouchMenuPressed() {
 		s.game.Audio.PlaySEByKey("menu_open")
+		s.requestAutoSave()
+		s.updateAutoSave(0)
+		if s.autoSaveThumbPending {
+			s.game.saveThumbToFile(0)
+			s.autoSaveThumbPending = false
+		}
 		return NewMenuScene(s.game, s)
 	}
 
@@ -619,6 +662,7 @@ func (s *FieldScene) Update(dt float64) Scene {
 						} else {
 							s.pendingCutsceneMsg = evText
 							s.game.markEventSeen(triggerKey)
+							s.requestAutoSave()
 						}
 						s.cutsceneHasBossID = hasBossID
 
@@ -1292,9 +1336,7 @@ func (s *FieldScene) runSceneChangeCommand(cmd EventCommand) bool {
 		})
 		return true
 	}
-	thumb := s.game.screenScratch()
-	s.Draw(thumb)
-	s.game.captureMenuEntryThumb(thumb)
+	s.game.captureFieldThumbnail(s)
 	s.game.ChangeSceneWithFade(NewEndingScene(s.game, s), fadeTimeBossOut)
 	return true
 }

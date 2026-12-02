@@ -120,7 +120,8 @@
             "type": "enum",
             "values": [
                 "(いつもの)",
-                "school"
+                "school",
+                "water"
             ],
             "valuesAsFlags": false
         },

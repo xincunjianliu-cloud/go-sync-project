@@ -2,6 +2,7 @@ package main
 
 import (
 	"github.com/hajimehoshi/ebiten/v2"
+	"github.com/hajimehoshi/ebiten/v2/text/v2"
 )
 
 const (
@@ -11,9 +12,15 @@ const (
 	optionIdxDisplayMode
 	optionIdxMessageSpeed
 	optionIdxCursorMemory
+	optionIdxAutoSave
+	optionIdxBrightness
 	optionIdxReset
 	optionCount
 )
+
+const optionBrightnessStep = 5
+const optionControlRowGapY = 50.0
+const optionSectionGapY = 30.0
 
 // nextOptionIndex はカーソルをdir方向(+1/-1)に1行動かす（端でループ）。
 // 表示していない「画面モード」行は飛ばす。
@@ -25,26 +32,158 @@ func (m *MenuScene) nextOptionIndex(from, dir int) int {
 	return idx
 }
 
-func isVolumeOptionRow(idx int) bool {
-	return idx == optionIdxBGM || idx == optionIdxSE || idx == optionIdxMaster
+func isSliderOptionRow(idx int) bool {
+	return idx == optionIdxBGM || idx == optionIdxSE || idx == optionIdxMaster || idx == optionIdxBrightness
 }
 
-func (m *MenuScene) optionRowPositions() (masterBarY, bgmBarY, seBarY, displayRowY, speedRowY, descRowY, sysHeaderY, cursorRowY, resetY float64) {
+func (m *MenuScene) optionViewportRect() tapRect {
+	top := volumePanelY + m.optionPanelHeadingOffset() - 40
+	bottom := float64(gameHeight) - menuDescOffsetY - 24
+	barX := menuFrameRight - itemScrollBarRightGap - scrollBarTrackWidth
+	right := barX - itemScrollBarTouchPadX
+	return tapRect{x: menuFrameDividerX, y: top, w: right - menuFrameDividerX, h: bottom - top}
+}
+
+func (m *MenuScene) maxOptionScrollOffset() float64 {
+	_, _, _, _, _, _, _, _, _, _, _, resetY := m.optionRowPositions()
+	contentBottom := resetY + optionItemFontSize + 4
+	return max(contentBottom-m.optionViewportRect().y-m.optionViewportRect().h, 0)
+}
+
+func (m *MenuScene) optionScrollBarGeometry() (barX, trackY, trackHeight, thumbY, thumbH, moveRange float64, ok bool) {
+	viewport := m.optionViewportRect()
+	_, _, _, _, _, _, _, _, _, _, _, resetY := m.optionRowPositions()
+	contentBottom := resetY + optionItemFontSize + 4
+	contentHeight := contentBottom - viewport.y
+	if contentHeight <= 0 {
+		return 0, 0, 0, 0, 0, 0, false
+	}
+
+	barX = menuFrameRight - itemScrollBarRightGap - scrollBarTrackWidth
+	trackHeight = min(itemScrollBarTrackH, menuFrameBottom-menuFrameTop)
+	trackY = menuFrameTop + (menuFrameBottom-menuFrameTop-trackHeight)/2
+	thumbH = min(trackHeight, max(itemScrollBarMinH, trackHeight*viewport.h/contentHeight))
+	moveRange = max(trackHeight-thumbH, 0)
+
+	maxOffset := m.maxOptionScrollOffset()
+	ratio := 0.0
+	if maxOffset > 0 {
+		ratio = m.optionScrollOffset / maxOffset
+		ratio = max(0, min(ratio, 1))
+	}
+	thumbY = trackY + ratio*moveRange
+	return barX, trackY, trackHeight, thumbY, thumbH, moveRange, true
+}
+
+func (m *MenuScene) clipOptionTapRect(rect tapRect) tapRect {
+	viewport := m.optionViewportRect()
+	left := max(rect.x, viewport.x)
+	top := max(rect.y, viewport.y)
+	right := min(rect.x+rect.w, viewport.x+viewport.w)
+	bottom := min(rect.y+rect.h, viewport.y+viewport.h)
+	if right <= left || bottom <= top {
+		return tapRect{}
+	}
+	return tapRect{x: left, y: top, w: right - left, h: bottom - top}
+}
+
+func (m *MenuScene) updateOptionScrollBar() bool {
+	barX, trackY, trackHeight, _, _, moveRange, ok := m.optionScrollBarGeometry()
+	if !ok {
+		return false
+	}
+	dragRectX := barX - itemScrollBarTouchPadX
+	dragRectW := scrollBarCursorWidth + itemScrollBarTouchPadX*2
+	delta := m.optionScrollBarDrag.update(dragRectX, trackY, dragRectW, trackHeight)
+	maxOffset := m.maxOptionScrollOffset()
+	if delta != 0 && moveRange > 0 && maxOffset > 0 {
+		m.optionScrollOffset += delta / moveRange * maxOffset
+		m.optionScrollOffset = max(0, min(m.optionScrollOffset, maxOffset))
+	}
+	return m.optionScrollBarDrag.active || m.optionScrollBarDrag.justTapped
+}
+
+func (m *MenuScene) updateOptionScrollWheel() bool {
+	_, wheelY := ebiten.Wheel()
+	if wheelY == 0 {
+		return false
+	}
+	mouseX, mouseY := ebiten.CursorPosition()
+	viewport := m.optionViewportRect()
+	mouse := touchPoint{float64(mouseX), float64(mouseY)}
+	if !mouse.inRect(viewport.x, viewport.y, viewport.w, viewport.h) {
+		return false
+	}
+	before := m.optionScrollOffset
+	m.optionScrollOffset = scrollOptionOffsetByWheel(m.optionScrollOffset, wheelY, m.maxOptionScrollOffset())
+	return m.optionScrollOffset != before
+}
+
+func scrollOptionOffsetByWheel(offset, wheelY, maxOffset float64) float64 {
+	return max(0, min(offset-wheelY*wheelScrollPxPerNotch, maxOffset))
+}
+
+func optionVolumeRowCenterY(rowTopY float64) float64 {
+	return rowTopY + volumeBarH/2
+}
+
+func (m *MenuScene) optionRowY(idx int) float64 {
+	masterY, bgmY, seY, displayY, speedY, _, _, cursorY, autoSaveY, brightnessY, _, resetY := m.optionRowPositions()
+	switch idx {
+	case optionIdxMaster:
+		return optionVolumeRowCenterY(masterY)
+	case optionIdxBGM:
+		return optionVolumeRowCenterY(bgmY)
+	case optionIdxSE:
+		return optionVolumeRowCenterY(seY)
+	case optionIdxDisplayMode:
+		return displayY
+	case optionIdxMessageSpeed:
+		return speedY
+	case optionIdxCursorMemory:
+		return cursorY
+	case optionIdxAutoSave:
+		return autoSaveY
+	case optionIdxBrightness:
+		return brightnessY
+	case optionIdxReset:
+		return resetY
+	}
+	return 0
+}
+
+func (m *MenuScene) scrollOptionSelectionIntoView() {
+	viewport := m.optionViewportRect()
+	rowY := m.optionRowY(m.optionIndex)
+	margin := optionItemFontSize / 2
+	screenY := rowY - m.optionScrollOffset
+	if screenY < viewport.y+margin {
+		m.optionScrollOffset = rowY - viewport.y - margin
+	} else if screenY > viewport.y+viewport.h-margin {
+		m.optionScrollOffset = rowY - (viewport.y + viewport.h - margin)
+	}
+	m.optionScrollOffset = max(0, min(m.optionScrollOffset, m.maxOptionScrollOffset()))
+}
+
+func (m *MenuScene) optionRowPositions() (masterBarY, bgmBarY, seBarY, displayRowY, speedRowY, descRowY, sysHeaderY, cursorRowY, autoSaveRowY, brightnessRowY, resetDividerY, resetY float64) {
 	masterBarY = volumePanelY
 	bgmBarY = masterBarY + volumeRowGapY
 	seBarY = bgmBarY + volumeRowGapY
-	dispHeaderY := seBarY + volumeBarH + 25
+	dispHeaderY := seBarY + volumeBarH + 7 + optionSectionGapY
 	lineY2 := dispHeaderY + 24
-	displayRowY = lineY2 + 33
+	displayRowY = lineY2 + 25
 	speedRowY = displayRowY
 	if m.game.displayModeOptionVisible() {
-		speedRowY += 37
+		speedRowY += optionControlRowGapY
 	}
-	descRowY = speedRowY + 27
-	sysHeaderY = descRowY + 37
+	descRowY = speedRowY + 30
+	sysHeaderY = descRowY + 30 + optionSectionGapY
 	lineY4 := sysHeaderY + 24
-	cursorRowY = lineY4 + 33
-	resetY = cursorRowY + volumeResetGapY
+	cursorRowY = lineY4 + 22
+	autoSaveRowY = cursorRowY + optionControlRowGapY
+	brightnessRowY = autoSaveRowY + optionControlRowGapY
+	resetDividerY = brightnessRowY + 32 + optionSectionGapY
+	resetY = resetDividerY + 24
 	if m.titleOptions {
 		offset := m.optionPanelHeadingOffset()
 		masterBarY += offset
@@ -55,6 +194,9 @@ func (m *MenuScene) optionRowPositions() (masterBarY, bgmBarY, seBarY, displayRo
 		descRowY += offset
 		sysHeaderY += offset
 		cursorRowY += offset
+		autoSaveRowY += offset
+		brightnessRowY += offset
+		resetDividerY += offset
 		resetY += offset
 	}
 	return
@@ -72,27 +214,29 @@ func (m *MenuScene) optionPanelHeadingOffset() float64 {
 // 水平中央。オプション画面の各項目はここを基準に中央揃えする。
 const optionBoxCenterX = (menuFrameDividerX + menuFrameRight) / 2
 
-// controlRowLabelValueOffset は画面モード/メッセージ速度/カーソル記憶の各行で
-// ラベル起点(optionCtrlLabelX)から値の中心(optionValueX)までの水平距離。
-const controlRowLabelValueOffset float64 = volumeLabelBarGap + 180
-
-// optionArrowGap は画面モード/メッセージ速度/カーソル記憶3行共通の、
-// 値中心(optionValueX)から◀▶矢印までの距離。3行とも同じ値にすることで
-// 矢印が縦一列に揃う。3つの値のうち最も幅が広い「フルスクリーン」
-// （約126px）が矢印と重ならない最小限の余白を基準にしている。
 const (
-	optionArrowGap        float64 = 82
-	optionDisplayArrowGap float64 = optionArrowGap
-	optionSpeedArrowGap   float64 = optionArrowGap
-	optionCursorArrowGap  float64 = optionArrowGap
+	optionControlWidth float64 = 245
 )
 
-// controlRowHalfWidth はラベル起点から右矢印(3行のうち最大到達幅)までを
-// 含めた行全体の半幅。これでラベル起点をボックス中央に対して逆算する。
-const controlRowHalfWidth float64 = (controlRowLabelValueOffset + optionDisplayArrowGap) / 2
+const optionItemLabelIndent = 45.0
 
-const optionCtrlLabelX = optionBoxCenterX - controlRowHalfWidth
-const optionValueX = optionCtrlLabelX + controlRowLabelValueOffset
+// 項目名の左端から操作欄の右端までを、区切り線の中央に合わせる。
+const optionRowContentOffsetX = (volumeContentW - optionItemLabelIndent - volumeLabelBarGap - optionControlWidth) / 2
+const optionCtrlLabelX = volumeGroupX + optionItemLabelIndent + optionRowContentOffsetX
+const optionControlLeftX = volumeGroupX + volumeLabelBarGap + optionRowContentOffsetX
+const optionValueX = optionControlLeftX + optionControlWidth/2
+const optionRowContentCenterX = (optionCtrlLabelX + optionControlLeftX + optionControlWidth) / 2
+
+func optionArrowCenterX(barX float64, glyph string, face text.Face, rightEdge bool) float64 {
+	advance := text.Advance(glyph, face)
+	glyphs := text.AppendGlyphs(nil, glyph, face, nil)
+	glyphMinX := glyphs[0].X + float64(glyphs[0].Image.Bounds().Min.X)
+	glyphMaxX := glyphs[0].X + float64(glyphs[0].Image.Bounds().Max.X)
+	if rightEdge {
+		return barX + optionControlWidth - glyphMaxX + advance/2
+	}
+	return barX - glyphMinX + advance/2
+}
 
 func (m *MenuScene) optionLayoutX(x float64) float64 {
 	if !m.titleOptions {
@@ -101,37 +245,35 @@ func (m *MenuScene) optionLayoutX(x float64) float64 {
 	return x + float64(gameWidth)/2 - optionBoxCenterX
 }
 
+func (m *MenuScene) optionVolumeBarX() float64 {
+	return m.optionLayoutX(optionControlLeftX)
+}
+
+func (m *MenuScene) optionScreenY(y float64) float64 {
+	return y - m.optionScrollOffset
+}
+
 func (m *MenuScene) hitTestOptionList() (int, bool) {
-	masterBarY, bgmBarY, seBarY, displayRowY, speedRowY, _, _, cursorRowY, resetY := m.optionRowPositions()
+	masterBarY, bgmBarY, seBarY, displayRowY, speedRowY, _, _, cursorRowY, autoSaveRowY, brightnessRowY, _, resetY := m.optionRowPositions()
 	volumeRects := []tapRect{
-		{x: m.optionLayoutX(volumeGroupX - 4), y: masterBarY + volumeBarH/2 - 16, w: volumeLabelBarGap + volumeBarW + 4, h: 32},
-		{x: m.optionLayoutX(volumeGroupX - 4), y: bgmBarY + volumeBarH/2 - 16, w: volumeLabelBarGap + volumeBarW + 4, h: 32},
-		{x: m.optionLayoutX(volumeGroupX - 4), y: seBarY + volumeBarH/2 - 16, w: volumeLabelBarGap + volumeBarW + 4, h: 32},
+		m.clipOptionTapRect(tapRect{x: m.optionLayoutX(volumeGroupX - 4), y: optionVolumeRowCenterY(masterBarY) - m.optionScrollOffset - 16, w: volumeLabelBarGap + optionRowContentOffsetX + volumeBarW + 4, h: 32}),
+		m.clipOptionTapRect(tapRect{x: m.optionLayoutX(volumeGroupX - 4), y: optionVolumeRowCenterY(bgmBarY) - m.optionScrollOffset - 16, w: volumeLabelBarGap + optionRowContentOffsetX + volumeBarW + 4, h: 32}),
+		m.clipOptionTapRect(tapRect{x: m.optionLayoutX(volumeGroupX - 4), y: optionVolumeRowCenterY(seBarY) - m.optionScrollOffset - 16, w: volumeLabelBarGap + optionRowContentOffsetX + volumeBarW + 4, h: 32}),
 	}
-	ctrlYs := []float64{displayRowY, speedRowY, cursorRowY}
+	ctrlYs := []float64{displayRowY, speedRowY, cursorRowY, autoSaveRowY}
 	ctrlRects := make([]tapRect, len(ctrlYs))
 	for i, y := range ctrlYs {
-		ctrlRects[i] = tapRect{x: m.optionLayoutX(optionCtrlLabelX - 4), y: y - 16, w: controlRowHalfWidth*2 + 4, h: 32}
+		ctrlRects[i] = m.clipOptionTapRect(tapRect{x: m.optionLayoutX(optionCtrlLabelX - 4), y: y - m.optionScrollOffset - 16, w: volumeLabelBarGap + volumeBarW + 4, h: 32})
 	}
 	if !m.game.displayModeOptionVisible() {
 		// 行を出していないときは当たり判定を空にする（並び順=行番号は保つ）。
 		ctrlRects[0] = tapRect{}
 	}
-	resetRect := tapRect{x: m.optionLayoutX(volumeGroupX - 4), y: resetY + 10 - 16, w: volumeLabelBarGap + volumeBarW + 4, h: 32}
+	brightnessRect := m.clipOptionTapRect(tapRect{x: m.optionLayoutX(optionCtrlLabelX - 4), y: brightnessRowY - m.optionScrollOffset - 16, w: volumeLabelBarGap + volumeBarW + 4, h: 32})
+	resetRect := m.clipOptionTapRect(tapRect{x: m.optionLayoutX(volumeGroupX - 4), y: resetY - m.optionScrollOffset + 10 - 16, w: volumeLabelBarGap + volumeBarW + 4, h: 32})
 
-	rects := append(append(volumeRects, ctrlRects...), resetRect)
+	rects := append(append(append(volumeRects, ctrlRects...), brightnessRect), resetRect)
 	return hitTestTapRects(rects)
-}
-
-func (m *MenuScene) optionPanelRect() tapRect {
-	_, _, _, _, _, _, _, _, resetY := m.optionRowPositions()
-	top := volumePanelY + m.optionPanelHeadingOffset() - 40
-	return tapRect{
-		x: m.optionLayoutX(volumeGroupX - 10),
-		y: top,
-		w: volumeContentW + 10,
-		h: resetY + 40 - top,
-	}
 }
 
 var uiMobileArrowsEnabled bool
@@ -162,6 +304,13 @@ func (m *MenuScene) updateOption() {
 		return
 	}
 
+	if m.updateOptionScrollBar() {
+		return
+	}
+	if m.updateOptionScrollWheel() {
+		return
+	}
+
 	if m.updateVolumeBarDrag() {
 		m.optionIndex = m.volumeDragRow
 		return
@@ -174,21 +323,41 @@ func (m *MenuScene) updateOption() {
 		return
 	}
 
+	selectionMoved := false
 	if isMenuUpRepeat() {
 		m.optionIndex = m.nextOptionIndex(m.optionIndex, -1)
 		m.game.Audio.PlaySEByKey("cursor")
+		selectionMoved = true
 	}
 	if isMenuDownRepeat() {
 		m.optionIndex = m.nextOptionIndex(m.optionIndex, +1)
 		m.game.Audio.PlaySEByKey("cursor")
+		selectionMoved = true
 	}
 	if m.optionIndex == optionIdxDisplayMode && !m.game.displayModeOptionVisible() {
 		m.optionIndex = optionIdxMessageSpeed
+		selectionMoved = true
+	}
+	if selectionMoved {
+		m.scrollOptionSelectionIntoView()
 	}
 	tappedIdx, tappedOk := m.hitTestOptionList()
-	tapConfirm := tapSelectOrConfirm(tappedIdx, tappedOk, &m.optionIndex, m.game.Audio)
+	if tappedOk {
+		if tappedIdx != m.optionIndex {
+			m.game.Audio.PlaySEByKey("cursor")
+		}
+		m.optionIndex = tappedIdx
+		if isSliderOptionRow(tappedIdx) {
+			return
+		}
+		if m.activateOption(tappedIdx) {
+			m.game.Audio.PlaySEByKey("decide")
+			return
+		}
+		return
+	}
 
-	if isVolumeOptionRow(m.optionIndex) {
+	if isSliderOptionRow(m.optionIndex) {
 		m.updateVolumeKeys()
 	} else {
 		m.finishVolumeInput()
@@ -208,9 +377,9 @@ func (m *MenuScene) updateOption() {
 		}
 	}
 
-	if isConfirmKeyPressed() || tapConfirm {
-		// 値の変更は矢印(キー/タップ)とボリュームのドラッグのみで行う。
-		// 確定キーは「リセット」以外のどの行でも値を変えない。
+	if isConfirmKeyPressed() {
+		// 値は左右キー、矢印のタップ、またはスライダーの操作で変更する。
+		// 項目行のタップは選択のみ。確定キーで実行するのは「リセット」だけ。
 		if m.activateOption(m.optionIndex) {
 			m.game.Audio.PlaySEByKey("decide")
 		}
@@ -219,29 +388,35 @@ func (m *MenuScene) updateOption() {
 }
 
 func (m *MenuScene) hitTestOptionArrows() (int, int, bool) {
-	_, _, _, displayRowY, speedRowY, _, _, cursorRowY, _ := m.optionRowPositions()
+	_, _, _, displayRowY, speedRowY, _, _, cursorRowY, autoSaveRowY, _, _, _ := m.optionRowPositions()
+	face := m.game.FontFace(optionItemFontSize)
+	barX := m.optionVolumeBarX()
 	type arrow struct {
 		idx, dir int
 		x, y     float64
 		visible  bool
 	}
 	arrows := []arrow{
-		{optionIdxDisplayMode, -1, m.optionLayoutX(optionValueX - optionDisplayArrowGap), displayRowY, m.game.displayModeOptionVisible()},
-		{optionIdxDisplayMode, +1, m.optionLayoutX(optionValueX + optionDisplayArrowGap), displayRowY, m.game.displayModeOptionVisible()},
-		{optionIdxMessageSpeed, -1, m.optionLayoutX(optionValueX - optionSpeedArrowGap), speedRowY, m.game.MessageSpeed > 0},
-		{optionIdxMessageSpeed, +1, m.optionLayoutX(optionValueX + optionSpeedArrowGap), speedRowY, m.game.MessageSpeed < 2},
-		{optionIdxCursorMemory, -1, m.optionLayoutX(optionValueX - optionCursorArrowGap), cursorRowY, true},
-		{optionIdxCursorMemory, +1, m.optionLayoutX(optionValueX + optionCursorArrowGap), cursorRowY, true},
+		{optionIdxDisplayMode, -1, optionArrowCenterX(barX, "◀", face, false), displayRowY - m.optionScrollOffset, m.game.displayModeOptionVisible()},
+		{optionIdxDisplayMode, +1, optionArrowCenterX(barX, "▶", face, true), displayRowY - m.optionScrollOffset, m.game.displayModeOptionVisible()},
+		{optionIdxMessageSpeed, -1, optionArrowCenterX(barX, "◀", face, false), speedRowY - m.optionScrollOffset, m.game.MessageSpeed > 0},
+		{optionIdxMessageSpeed, +1, optionArrowCenterX(barX, "▶", face, true), speedRowY - m.optionScrollOffset, m.game.MessageSpeed < 2},
+		{optionIdxCursorMemory, -1, optionArrowCenterX(barX, "◀", face, false), cursorRowY - m.optionScrollOffset, true},
+		{optionIdxCursorMemory, +1, optionArrowCenterX(barX, "▶", face, true), cursorRowY - m.optionScrollOffset, true},
+		{optionIdxAutoSave, -1, optionArrowCenterX(barX, "◀", face, false), autoSaveRowY - m.optionScrollOffset, true},
+		{optionIdxAutoSave, +1, optionArrowCenterX(barX, "▶", face, true), autoSaveRowY - m.optionScrollOffset, true},
 	}
 	for _, a := range arrows {
-		if a.visible && hitTestLeftRightArrow(a.x, a.y) {
+		rx, ry, rw, rh := arrowHitRect(a.x, a.y)
+		_, hit := hitTestTapRects([]tapRect{m.clipOptionTapRect(tapRect{x: rx, y: ry, w: rw, h: rh})})
+		if a.visible && hit {
 			return a.idx, a.dir, true
 		}
 	}
 	return 0, 0, false
 }
 
-// changeOptionValue は画面サイズ/メッセージ速度/カーソル記憶の値をdir方向に
+// changeOptionValue は各設定の値をdir方向に
 // 1段階変える。値が実際に変化した場合はtrueを返す。メッセージ速度は上限・
 // 下限で止まり(ループしない)、これは確定キーでの変更(activateOption)とも
 // 挙動を揃えるためのもの。
@@ -261,6 +436,18 @@ func (m *MenuScene) changeOptionValue(idx, dir int) bool {
 		return true
 	case optionIdxCursorMemory:
 		m.game.RememberCursor = !m.game.RememberCursor
+		m.persistSettings()
+		return true
+	case optionIdxAutoSave:
+		m.game.AutoSaveEnabled = !m.game.AutoSaveEnabled
+		m.persistSettings()
+		return true
+	case optionIdxBrightness:
+		next := m.game.ScreenBrightness + dir*optionBrightnessStep
+		if next < 0 || next > 100 {
+			return false
+		}
+		m.game.ScreenBrightness = next
 		m.persistSettings()
 		return true
 	}
@@ -297,6 +484,15 @@ func (m *MenuScene) performOptionReset() {
 	m.game.WindowWidth = defaultWindowWidth
 	m.game.WindowHeight = defaultWindowHeight
 	m.game.RememberCursor = defaultRememberCursor
+	m.game.AutoSaveEnabled = defaultAutoSaveEnabled
+	m.game.ScreenBrightness = defaultScreenBrightness
+	m.game.LastMenuIndex = 0
+	m.game.LastSkillCharIndex = 0
+	m.game.LastSkillSubIndex = 0
+	m.game.LastSkillLevelCursor = 0
+	m.game.LastStatusCharIndex = 0
+	m.game.LastItemListIndex = 0
+	m.game.LastTitleMenuIndex = 0
 	if m.game.displayModeOptionVisible() {
 		m.game.setFullscreen(m.game.defaultFullscreenSetting())
 	}
@@ -322,8 +518,13 @@ func (m *MenuScene) updateOptionResetDone() {
 	}
 }
 
-// volumeRowSetter はidx(optionIdxBGM/SE/Master)に対応する音量セッターを返す。
+// volumeRowSetter returns the setter for a volume or brightness slider.
 func (m *MenuScene) volumeRowSetter(idx int) func(float64) {
+	if idx == optionIdxBrightness {
+		return func(value float64) {
+			m.game.ScreenBrightness = clampScreenBrightness(int(value*100 + 0.5))
+		}
+	}
 	if m.game.Audio == nil {
 		return nil
 	}
@@ -338,8 +539,11 @@ func (m *MenuScene) volumeRowSetter(idx int) func(float64) {
 	return nil
 }
 
-// volumeRowValue はidx(optionIdxBGM/SE/Master)に対応する現在の音量を返す。
+// volumeRowValue returns the current normalized value of a volume or brightness slider.
 func (m *MenuScene) volumeRowValue(idx int) float64 {
+	if idx == optionIdxBrightness {
+		return float64(clampScreenBrightness(m.game.ScreenBrightness)) / 100
+	}
 	if m.game.Audio == nil {
 		return 0
 	}
@@ -355,15 +559,18 @@ func (m *MenuScene) volumeRowValue(idx int) float64 {
 }
 
 func (m *MenuScene) updateVolumeBarDrag() bool {
-	masterBarY, bgmBarY, seBarY, _, _, _, _, _, _ := m.optionRowPositions()
-	barX := m.optionLayoutX(volumeGroupX + volumeLabelBarGap)
+	masterBarY, bgmBarY, seBarY, _, _, _, _, _, _, brightnessRowY, _, _ := m.optionRowPositions()
+	audioBarX := m.optionVolumeBarX()
 	rows := []struct {
-		idx int
-		y   float64
+		idx     int
+		centerY float64
+		x       float64
+		w       float64
 	}{
-		{optionIdxMaster, masterBarY},
-		{optionIdxBGM, bgmBarY},
-		{optionIdxSE, seBarY},
+		{optionIdxMaster, optionVolumeRowCenterY(masterBarY) - m.optionScrollOffset, audioBarX, volumeBarW},
+		{optionIdxBGM, optionVolumeRowCenterY(bgmBarY) - m.optionScrollOffset, audioBarX, volumeBarW},
+		{optionIdxSE, optionVolumeRowCenterY(seBarY) - m.optionScrollOffset, audioBarX, volumeBarW},
+		{optionIdxBrightness, brightnessRowY - m.optionScrollOffset, audioBarX, volumeBarW},
 	}
 
 	var pt touchPoint
@@ -374,12 +581,13 @@ func (m *MenuScene) updateVolumeBarDrag() bool {
 		}
 	} else {
 		const hitHalfH = 16.0
-		hitX := barX - volumeKnobRSel
-		hitW := volumeBarW + volumeKnobRSel*2
 		for _, p := range justPressedTouchPoints() {
+			viewport := m.optionViewportRect()
+			if !p.inRect(viewport.x, viewport.y, viewport.w, viewport.h) {
+				continue
+			}
 			for _, row := range rows {
-				midY := row.y + volumeBarH/2
-				if p.inRect(hitX, midY-hitHalfH, hitW, hitHalfH*2) {
+				if p.inRect(row.x-volumeKnobRSel, row.centerY-hitHalfH, row.w+volumeKnobRSel*2, hitHalfH*2) {
 					pt, found = p, true
 					m.volumeDragRow = row.idx
 					break
@@ -400,7 +608,14 @@ func (m *MenuScene) updateVolumeBarDrag() bool {
 	}
 
 	m.volumeDragActive = true
-	ratio := (pt.x - barX) / volumeBarW
+	var rowX, rowW float64
+	for _, row := range rows {
+		if row.idx == m.volumeDragRow {
+			rowX, rowW = row.x, row.w
+			break
+		}
+	}
+	ratio := (pt.x - rowX) / rowW
 	if ratio < 0 {
 		ratio = 0
 	} else if ratio > 1 {
@@ -473,6 +688,8 @@ var menuOptionDescriptions = map[int]string{
 	optionIdxDisplayMode:  "フルスクリーンとウィンドウを切り替えられます（F4・Alt+Enterでも切り替え可）",
 	optionIdxMessageSpeed: "メッセージの表示速度を変更できます",
 	optionIdxCursorMemory: "ONにすると直前に選択していたコマンドや項目の位置を記憶します",
+	optionIdxAutoSave:     "自動でセーブするかどうかを切り替えます",
+	optionIdxBrightness:   "画面の明るさを調整できます",
 	optionIdxReset:        "設定をすべて初期値に戻します",
 }
 
@@ -492,17 +709,6 @@ func (m *MenuScene) previewRevealCount() int {
 	pos := m.previewTicks % cycleLen
 	count := min(pos/speedTicks, len(runes))
 	return count
-}
-
-var skillShortDescriptions = map[string]string{
-	"ヒールウィンド": "対象のHPを回復します",
-}
-
-func skillShortDescription(skillName string) string {
-	if d, ok := skillShortDescriptions[skillName]; ok {
-		return d
-	}
-	return skillName
 }
 
 func (m *MenuScene) persistSettings() {

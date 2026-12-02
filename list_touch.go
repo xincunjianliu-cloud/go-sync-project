@@ -15,14 +15,30 @@ func (r tapRect) contains(p touchPoint) bool {
 }
 
 func hitTestTapRects(rects []tapRect) (int, bool) {
+	idx, _, ok := hitTestTapRectsWithPoint(rects)
+	return idx, ok
+}
+
+func hitTestTapRectsWithPoint(rects []tapRect) (int, touchPoint, bool) {
 	for _, p := range justPressedTouchPoints() {
 		for i, r := range rects {
 			if r.contains(p) {
-				return i, true
+				return i, p, true
 			}
 		}
 	}
-	return -1, false
+	return -1, touchPoint{}, false
+}
+
+func tapSelect(tappedIdx int, tappedOk bool, currentIdx *int, audio *AudioManager) bool {
+	if !tappedOk {
+		return false
+	}
+	if tappedIdx != *currentIdx {
+		audio.PlaySEByKey("cursor")
+	}
+	*currentIdx = tappedIdx
+	return true
 }
 
 // tapSelectOrConfirm はタップ位置の項目を選択・確定するための二段階方式の

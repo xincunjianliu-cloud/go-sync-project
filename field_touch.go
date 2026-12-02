@@ -38,11 +38,11 @@ const (
 	touchActionY = float64(gameHeight) - 96.0
 	touchActionR = 50.0
 
-	touchMenuCenterX     = float64(gameWidth) - 60.0
-	touchMenuCenterY     = 40.0
-	touchMenuSize        = 56.0
+	touchMenuSize        = 72.0
+	touchMenuCenterX     = float64(gameWidth) - touchMenuSize/2 - 16.0
+	touchMenuCenterY     = touchMenuSize/2 + 16.0
 	touchMenuKeyGapY     = 4.0
-	touchMenuBorderWidth = 3.0
+	touchMenuBorderWidth = 4.0
 
 	touchActionTapMargin = 16.0
 	touchMenuTapMargin   = 14.0

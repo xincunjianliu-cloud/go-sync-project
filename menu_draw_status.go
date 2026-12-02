@@ -14,20 +14,21 @@ const (
 	slotCardStartY = 55.0
 	slotCardGapY   = 0.0
 
-	slotNumOffsetX = 40.0
+	slotNumOffsetX = 53.0
 	slotNumYRatio  = 0.5
 	slotNumSize    = 30.0
 
-	slotThumbOffsetX = 334.0
-	slotThumbYRatio  = 0.51
-	slotThumbW       = 108.0
+	slotThumbOffsetX = 323.5
+	slotThumbYRatio  = 0.5
+	slotThumbW       = 113.0
 	slotThumbAspect  = 16.0 / 9.0
 	slotThumbH       = slotThumbW / slotThumbAspect
 
-	slotTextOffsetX  = 87.0
-	slotTextStartY   = 25.0
-	slotTextLineGap  = 17.0
-	slotTextFontSize = 16.0
+	slotTextOffsetX  = 95.0
+	slotTextStartY   = 18.0
+	slotTextLineGap  = 27.0
+	slotTextFontSize = 20.0
+	slotTextThumbGap = 20.0
 
 	slotsPerPageView = 4
 
@@ -200,7 +201,7 @@ func statusPartyArrowX(g *Game) (leftX, rightX float64) {
 	return
 }
 
-const maxSlotScrollTop = maxSaveSlots - slotsPerPageView
+const maxSlotScrollTop = saveSlotCount - slotsPerPageView
 
 func clampSlotScrollTop(scrollTop, selectedIndex int) int {
 	if selectedIndex < scrollTop {
@@ -216,7 +217,7 @@ func clampSlotScrollTop(scrollTop, selectedIndex int) int {
 	return scrollTop
 }
 
-func drawSlotList(screen *ebiten.Image, g *Game, selectedIndex int, slotData [maxSaveSlots]*SaveData, slotThumbs [maxSaveSlots]*ebiten.Image, scrollTop int, cardStartX, cardStartY, dragOffsetY float64) {
+func drawSlotList(screen *ebiten.Image, g *Game, selectedIndex int, slotData [saveSlotCount]*SaveData, slotThumbs [saveSlotCount]*ebiten.Image, scrollTop int, cardStartX, cardStartY, dragOffsetY float64) {
 
 	cardH := float64(g.SaveThumbFrameImg.Bounds().Dy())
 	cardW := float64(g.SaveThumbFrameImg.Bounds().Dx())
@@ -226,7 +227,7 @@ func drawSlotList(screen *ebiten.Image, g *Game, selectedIndex int, slotData [ma
 
 	for dispIdx := -1; dispIdx <= slotsPerPageView; dispIdx++ {
 		i := scrollTop + dispIdx
-		if i < 0 || i >= maxSaveSlots {
+		if i < 0 || i >= saveSlotCount {
 			continue
 		}
 
@@ -246,9 +247,14 @@ func drawSlotList(screen *ebiten.Image, g *Game, selectedIndex int, slotData [ma
 
 		numOp := &text.DrawOptions{}
 		numOp.GeoM.Translate(cardX+slotNumOffsetX, cardY+cardH*slotNumYRatio)
+		numOp.PrimaryAlign = text.AlignCenter
 		numOp.SecondaryAlign = text.AlignCenter
 		numOp.ColorScale.ScaleWithColor(uiColorText)
-		text.Draw(dst, fmt.Sprintf("%02d", i+1), g.FontFace(slotNumSize), numOp)
+		slotLabel := fmt.Sprintf("%02d", i)
+		if i == 0 {
+			slotLabel = "AUTO"
+		}
+		text.Draw(dst, slotLabel, g.FontFace(slotNumSize), numOp)
 
 		thumbX := cardX + slotThumbOffsetX
 		thumbY := cardY + cardH*slotThumbYRatio - slotThumbH/2
@@ -259,27 +265,29 @@ func drawSlotList(screen *ebiten.Image, g *Game, selectedIndex int, slotData [ma
 		d := slotData[i]
 		tx := cardX + slotTextOffsetX
 		ty := cardY + slotTextStartY
+		slotTextFace := g.FontFace(slotTextFontSize)
 
 		if d != nil {
 			locOp := &text.DrawOptions{}
 			locOp.GeoM.Translate(tx, ty)
 			locOp.ColorScale.ScaleWithColor(uiColorText)
-			text.Draw(dst, d.LocationName, g.FontFace(slotTextFontSize), locOp)
+			text.Draw(dst, d.LocationName, slotTextFace, locOp)
 
 			lvOp := &text.DrawOptions{}
 			lvOp.GeoM.Translate(tx, ty+slotTextLineGap)
 			lvOp.ColorScale.ScaleWithColor(uiColorText)
-			text.Draw(dst, fmt.Sprintf("Lv %d", d.PlayerLv[0]), g.FontFace(slotTextFontSize), lvOp)
-
-			timeOp := &text.DrawOptions{}
-			timeOp.GeoM.Translate(tx, ty+slotTextLineGap*2)
-			timeOp.ColorScale.ScaleWithColor(uiColorText)
-			text.Draw(dst, FormatPlayTime(d.PlayTime), g.FontFace(slotTextFontSize), timeOp)
+			text.Draw(dst, fmt.Sprintf("Lv %d", d.PlayerLv[0]), slotTextFace, lvOp)
 
 			dateOp := &text.DrawOptions{}
-			dateOp.GeoM.Translate(tx, ty+slotTextLineGap*3)
+			dateOp.GeoM.Translate(tx, ty+slotTextLineGap*2)
 			dateOp.ColorScale.ScaleWithColor(uiColorText)
-			text.Draw(dst, d.SavedAt, g.FontFace(slotTextFontSize), dateOp)
+			text.Draw(dst, d.SavedAt, slotTextFace, dateOp)
+
+			playTime := FormatPlayTime(d.PlayTime)
+			timeOp := &text.DrawOptions{}
+			timeOp.GeoM.Translate(thumbX-text.Advance(playTime, slotTextFace)-slotTextThumbGap, ty+slotTextLineGap*2)
+			timeOp.ColorScale.ScaleWithColor(uiColorText)
+			text.Draw(dst, playTime, slotTextFace, timeOp)
 		}
 	}
 
@@ -296,7 +304,7 @@ func hitTestSlotList(g *Game, tapX, tapY float64, scrollTop int, cardStartX, car
 	var absIdx []int
 	for dispIdx := range slotsPerPageView {
 		i := scrollTop + dispIdx
-		if i >= maxSaveSlots {
+		if i >= saveSlotCount {
 			break
 		}
 		cardY := cardStartY + float64(dispIdx)*(cardH+slotCardGapY)

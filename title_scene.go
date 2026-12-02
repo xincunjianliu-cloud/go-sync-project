@@ -1,6 +1,9 @@
 package main
 
 import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"image/color"
@@ -26,8 +29,9 @@ type TitleScene struct {
 }
 
 func NewTitleScene(game *Game) *TitleScene {
-	hasSave := false
-	for i := 1; i <= maxSaveSlots; i++ {
+	_, autoSaveErr := LoadGame(0)
+	hasSave := autoSaveErr == nil
+	for i := 1; !hasSave && i <= maxSaveSlots; i++ {
 		if runtimeFileExists(saveFilePath(i)) {
 			hasSave = true
 			break
@@ -37,6 +41,20 @@ func NewTitleScene(game *Game) *TitleScene {
 	initialIndex := 0
 	if hasSave {
 		initialIndex = 1
+	}
+	menuCount := 3
+	if runtime.GOOS != "js" {
+		menuCount++
+	}
+	initialIndex = game.rememberedIndex(game.LastTitleMenuIndex)
+	if initialIndex < 0 || initialIndex >= menuCount {
+		initialIndex = 0
+		if hasSave {
+			initialIndex = 1
+		}
+	}
+	if initialIndex == 1 && !hasSave {
+		initialIndex = 0
 	}
 
 	return &TitleScene{
@@ -89,16 +107,19 @@ func (s *TitleScene) Update(dt float64) Scene {
 	}
 	if isMenuDownPressed() {
 		s.menuIndex = (s.menuIndex + 1) % menuCount
+		s.game.LastTitleMenuIndex = s.menuIndex
 		s.game.Audio.PlaySEByKey("cursor")
 	}
 	if isMenuUpPressed() {
 		s.menuIndex = (s.menuIndex - 1 + menuCount) % menuCount
+		s.game.LastTitleMenuIndex = s.menuIndex
 		s.game.Audio.PlaySEByKey("cursor")
 	}
 
 	tapped := false
 	if idx, ok := s.hitTestMainMenu(); ok {
 		s.menuIndex = idx
+		s.game.LastTitleMenuIndex = s.menuIndex
 		tapped = true
 	}
 
@@ -140,6 +161,7 @@ func (s *TitleScene) Update(dt float64) Scene {
 			return s
 		case 2:
 			s.game.Audio.PlaySEByKey("decide")
+			s.game.Audio.PlaySEByKey("menu_open")
 			options := NewMenuScene(s.game, s)
 			options.menuState = menuStateOption
 			options.titleOptions = true
@@ -266,6 +288,8 @@ type SaveData struct {
 	BossDefeatedFlags   [4]bool           `json:"boss_defeated_flags"`
 	PlayTime            float64           `json:"play_time"`
 	SavedAt             string            `json:"saved_at"`
+	AutoSaveGeneration  uint64            `json:"auto_save_generation,omitempty"`
+	AutoSaveChecksum    string            `json:"auto_save_checksum,omitempty"`
 
 	Inventory                []InventorySlot       `json:"inventory"`
 	OpenedChests             map[string]bool       `json:"opened_chests"`
@@ -289,18 +313,109 @@ func saveFilePath(slot int) string {
 	return fmt.Sprintf("save_%d.json", slot)
 }
 
+const autoSaveBackupCount uint64 = 3
+
+func autoSaveBackupPath(generation uint64) string {
+	return fmt.Sprintf("save_auto_%d.json", generation%autoSaveBackupCount)
+}
+
 func thumbFilePath(slot int) string {
 	return fmt.Sprintf("save_thumb_%d.png", slot)
 }
 
 func LoadGame(slot int) (*SaveData, error) {
-	file, err := readRuntimeFile(saveFilePath(slot))
+	if slot == 0 {
+		return loadAutoSave()
+	}
+	return loadGameFile(saveFilePath(slot))
+}
+
+func loadAutoSave() (*SaveData, error) {
+	paths := []string{saveFilePath(0)}
+	for generation := uint64(0); generation < autoSaveBackupCount; generation++ {
+		paths = append(paths, autoSaveBackupPath(generation))
+	}
+
+	var candidates []*SaveData
+	var lastErr error
+	for _, path := range paths {
+		if !runtimeFileExists(path) {
+			continue
+		}
+		data, err := loadGameFile(path)
+		if err != nil {
+			lastErr = err
+			loadTrace("オートセーブ世代を読み込めません (%s): %v", path, err)
+			continue
+		}
+		if data.CurrentMap == "" {
+			lastErr = fmt.Errorf("%s: current map is missing", path)
+			loadTrace("オートセーブを読み込めません: %v", lastErr)
+			continue
+		}
+		candidates = append(candidates, data)
+	}
+	if latest := newestAutoSave(candidates); latest != nil {
+		return latest, nil
+	}
+	if lastErr == nil {
+		lastErr = fmt.Errorf("auto save not found")
+	}
+	return nil, lastErr
+}
+
+func newestAutoSave(candidates []*SaveData) *SaveData {
+	var latest *SaveData
+	for _, candidate := range candidates {
+		if candidate != nil && (latest == nil || candidate.AutoSaveGeneration > latest.AutoSaveGeneration) {
+			latest = candidate
+		}
+	}
+	return latest
+}
+
+func marshalAutoSaveData(data SaveData) ([]byte, error) {
+	data.AutoSaveChecksum = ""
+	content, err := json.MarshalIndent(data, "", "  ")
+	if err != nil {
+		return nil, err
+	}
+	checksum := sha256.Sum256(content)
+	data.AutoSaveChecksum = hex.EncodeToString(checksum[:])
+	return json.MarshalIndent(data, "", "  ")
+}
+
+func verifyAutoSaveChecksum(data SaveData) error {
+	if data.AutoSaveChecksum == "" {
+		return nil
+	}
+	expected, err := hex.DecodeString(data.AutoSaveChecksum)
+	if err != nil {
+		return fmt.Errorf("invalid checksum encoding: %w", err)
+	}
+	data.AutoSaveChecksum = ""
+	content, err := json.MarshalIndent(data, "", "  ")
+	if err != nil {
+		return err
+	}
+	actual := sha256.Sum256(content)
+	if !bytes.Equal(expected, actual[:]) {
+		return fmt.Errorf("checksum mismatch")
+	}
+	return nil
+}
+
+func loadGameFile(path string) (*SaveData, error) {
+	file, err := readRuntimeFile(path)
 	if err != nil {
 		return nil, err
 	}
 	var data SaveData
 	if err := json.Unmarshal(file, &data); err != nil {
 		return nil, err
+	}
+	if err := verifyAutoSaveChecksum(data); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	var raw map[string]json.RawMessage
 	if err := json.Unmarshal(file, &raw); err != nil {
@@ -359,8 +474,8 @@ type LoadSlotScene struct {
 	backScene         Scene
 	slotIndex         int
 	slotScrollTop     int
-	slotData          [maxSaveSlots]*SaveData
-	slotThumbs        [maxSaveSlots]*ebiten.Image
+	slotData          [saveSlotCount]*SaveData
+	slotThumbs        [saveSlotCount]*ebiten.Image
 	slotDrag          dragScrollState
 	slotScrollBarDrag dragScrollState
 	slotDragAccum     float64
@@ -372,11 +487,11 @@ func NewLoadSlotScene(game *Game, backScene Scene) *LoadSlotScene {
 		backScene: backScene,
 		slotIndex: 0,
 	}
-	for i := range maxSaveSlots {
-		s.slotData[i], _ = LoadGame(i + 1)
-		game.loadThumb(i+1, func(img *ebiten.Image) { s.slotThumbs[i] = img })
+	for i := range saveSlotCount {
+		s.slotData[i], _ = LoadGame(i)
+		game.loadThumb(i, func(img *ebiten.Image) { s.slotThumbs[i] = img })
 	}
-	for i := range maxSaveSlots {
+	for i := range saveSlotCount {
 		if s.slotData[i] != nil {
 			s.slotIndex = i
 			break
@@ -392,12 +507,12 @@ func (s *LoadSlotScene) Update(dt float64) Scene {
 		return s.backScene
 	}
 	if isMenuUpPressed() {
-		s.slotIndex = (s.slotIndex - 1 + maxSaveSlots) % maxSaveSlots
+		s.slotIndex = (s.slotIndex - 1 + saveSlotCount) % saveSlotCount
 		s.slotScrollTop = clampSlotScrollTop(s.slotScrollTop, s.slotIndex)
 		s.game.Audio.PlaySEByKey("cursor")
 	}
 	if isMenuDownPressed() {
-		s.slotIndex = (s.slotIndex + 1) % maxSaveSlots
+		s.slotIndex = (s.slotIndex + 1) % saveSlotCount
 		s.slotScrollTop = clampSlotScrollTop(s.slotScrollTop, s.slotIndex)
 		s.game.Audio.PlaySEByKey("cursor")
 	}
@@ -437,7 +552,6 @@ func (s *LoadSlotScene) Update(dt float64) Scene {
 			s.game.Audio.PlaySEByKey("error")
 			return s
 		}
-		s.game.Audio.PlaySEByKey("game_start")
 		s.game.TotalPlayTime = d.PlayTime
 		s.game.PlayerHP = d.PlayerHP
 		s.game.PlayerMaxHP = d.PlayerMaxHP

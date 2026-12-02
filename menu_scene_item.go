@@ -225,12 +225,23 @@ func (m *MenuScene) updateItemList() {
 func (m *MenuScene) beginItemTarget(itemID string) {
 	m.pendingItemID = itemID
 	if def, ok := GetItemDef(itemID); ok {
-		allowSingle, allowAll := itemTargetModes(def)
-		switch {
-		case !allowSingle:
+		m.itemTargetIndex = 0
+		if def.Target == TargetAll {
 			m.itemTargetIndex = partySize
-		case !allowAll && m.itemTargetIndex == partySize:
-			m.itemTargetIndex = 0
+		} else if def.Revive {
+			for i := range partySize {
+				if m.game.PlayerHP[i] <= 0 {
+					m.itemTargetIndex = i
+					break
+				}
+			}
+		} else {
+			for i := range partySize {
+				if m.game.PlayerHP[i] > 0 {
+					m.itemTargetIndex = i
+					break
+				}
+			}
 		}
 	}
 	m.menuState = menuStateItemTarget
@@ -238,6 +249,20 @@ func (m *MenuScene) beginItemTarget(itemID string) {
 
 func itemTargetModes(def ItemDef) (allowSingle, allowAll bool) {
 	return def.Target != TargetAll, def.Target == TargetAll || def.Target == TargetBoth
+}
+
+func clampMenuItemTargetIndex(index, partyCount int, allowSingle, allowAll bool) int {
+	if !allowSingle {
+		return partyCount
+	}
+	cycleLen := partyCount
+	if allowAll {
+		cycleLen++
+	}
+	if cycleLen <= 0 {
+		return 0
+	}
+	return max(0, min(index, cycleLen-1))
 }
 
 func (m *MenuScene) updateItemTarget() {
@@ -256,6 +281,15 @@ func (m *MenuScene) updateItemTarget() {
 	}
 	allowSingle, allowAll := itemTargetModes(def)
 	def.CureDebuff = false
+	if allowSingle && m.itemTargetIndex >= 0 && m.itemTargetIndex < partySize {
+		m.itemTargetIndex = firstValidTarget(m.itemTargetIndex, partySize, func(i int) bool {
+			if def.Revive {
+				return m.game.PlayerHP[i] <= 0
+			}
+			return m.game.PlayerHP[i] > 0
+		})
+	}
+	m.itemTargetIndex = clampMenuItemTargetIndex(m.itemTargetIndex, partySize, allowSingle, allowAll)
 
 	items := m.menuItems()
 	m.syncItemListFirstVisible(len(items))
@@ -293,18 +327,12 @@ func (m *MenuScene) updateItemTarget() {
 	}
 
 	tappedIdx, tappedOk := m.hitTestPartyRowsWithAll(allowAll)
-	hitPartyArea := tappedOk
 	if tappedOk && tappedIdx < partySize && !allowSingle {
 		tappedOk = false
 	}
-	tapped := tapSelectOrConfirm(tappedIdx, tappedOk, &m.itemTargetIndex, m.game.Audio)
+	tapped := tapSelect(tappedIdx, tappedOk, &m.itemTargetIndex, m.game.Audio)
 
 	if !isConfirmKeyPressed() && !tapped {
-		if !hitPartyArea && len(justPressedTouchPoints()) > 0 {
-			m.game.Audio.PlaySEByKey("cancel")
-			m.pendingItemID = ""
-			m.menuState = menuStateItemList
-		}
 		return
 	}
 
@@ -337,6 +365,7 @@ func (m *MenuScene) updateItemTarget() {
 		m.game.Audio.PlaySEByKey("menu_heal")
 	}
 	m.game.ConsumeItem(m.pendingItemID, 1)
+	m.game.LastItemListIndex = m.itemListIndex
 
 	if m.game.ItemCount(m.pendingItemID) <= 0 {
 		m.pendingItemID = ""

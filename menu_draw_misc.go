@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"image"
 	"image/color"
 	"math"
 	"time"
@@ -252,20 +253,16 @@ func (m *MenuScene) drawMinimap(screen *ebiten.Image) {
 }
 
 const (
-	volumeGroupX float64 = 320
+	volumeGroupX float64 = optionBoxCenterX - volumeContentW/2
 	volumePanelY float64 = 60
 
-	volumeBarW float64 = 300
+	volumeBarW float64 = optionControlWidth
 	volumeBarH float64 = 30
 
-	volumeRowGapY float64 = volumeBarH + 12
+	volumeRowGapY float64 = volumeBarH + 24
 
-	volumeLabelBarGap   float64 = 110
+	volumeLabelBarGap   float64 = 210
 	volumeBarPercentGap float64 = 30
-
-	// volumeResetGapY はシステム設定の最後の行からリセットボタンまでの間隔。
-	// 画面右下に出る説明ヒント(menuDescOffsetY=30)と重ならない範囲に収めてある。
-	volumeResetGapY float64 = 40
 
 	volumeTrackH   float64 = 6
 	volumeKnobR    float64 = 6
@@ -288,17 +285,14 @@ const (
 	optionItemFontSize float64 = 23
 )
 
-// drawVolumeRow はBGM/効果音/全体音量の各行を同じ見た目で描画する共通処理。
-// バー本体は細いトラック線にし、現在値はつまみの丸で示す。
-// バー・つまみの色は選択中かどうかに関わらず常に白系(uiColorText)のまま。
-func (m *MenuScene) drawVolumeRow(screen *ebiten.Image, barY float64, label string, volume float64, selected bool) {
-	labelX := m.optionLayoutX(volumeGroupX)
-	barX := labelX + volumeLabelBarGap
-	midY := barY + volumeBarH/2
+// drawOptionSliderRow draws a labeled slider with a percentage value.
+func (m *MenuScene) drawOptionSliderRow(screen *ebiten.Image, rowCenterY float64, label string, volume float64, selected bool) {
+	labelX := m.optionLayoutX(optionCtrlLabelX)
+	barX := m.optionVolumeBarX()
 
 	knobCol := uiColorText
 
-	trackY := midY - volumeTrackH/2
+	trackY := rowCenterY - volumeTrackH/2
 	vector.FillRect(screen, float32(barX), float32(trackY), float32(volumeBarW), float32(volumeTrackH), color.RGBA{30, 30, 40, 255}, true)
 	fillW := volumeBarW * volume
 	if fillW > 0 {
@@ -310,40 +304,119 @@ func (m *MenuScene) drawVolumeRow(screen *ebiten.Image, barY float64, label stri
 		knobR = volumeKnobRSel
 	}
 	knobX := barX + fillW
-	vector.FillCircle(screen, float32(knobX), float32(midY), float32(knobR), knobCol, true)
+	vector.FillCircle(screen, float32(knobX), float32(rowCenterY), float32(knobR), knobCol, true)
 
 	labelCol := uiColorText
 	if selected {
 		labelCol = uiColorSelect
 	}
-	// ラベル列(labelX〜barX)の中央に文字を揃える。矢印はラベルの左に
-	// 添える形にして、選択の有無で文字位置がずれないようにする。
-	labelCenterX := labelX + volumeLabelBarGap/2
 	labelFace := m.game.FontFace(optionItemFontSize)
-	labelW, _ := text.Measure(label, labelFace, 0)
 	if selected {
 		arrowOp := &text.DrawOptions{}
-		arrowOp.GeoM.Translate(labelCenterX-labelW/2-6, midY)
-		arrowOp.PrimaryAlign = text.AlignEnd
+		arrowOp.GeoM.Translate(labelX-text.Advance("▶ ", labelFace), rowCenterY)
 		arrowOp.SecondaryAlign = text.AlignCenter
 		arrowOp.ColorScale.ScaleWithColor(labelCol)
 		text.Draw(screen, "▶", labelFace, arrowOp)
 	}
 	labelOp := &text.DrawOptions{}
-	labelOp.GeoM.Translate(labelCenterX, midY)
-	labelOp.PrimaryAlign = text.AlignCenter
+	labelOp.GeoM.Translate(labelX, rowCenterY)
 	labelOp.SecondaryAlign = text.AlignCenter
 	labelOp.ColorScale.ScaleWithColor(labelCol)
 	text.Draw(screen, label, labelFace, labelOp)
 
 	percentOp := &text.DrawOptions{}
-	percentOp.GeoM.Translate(barX+volumeBarW+volumeBarPercentGap, midY)
+	percentOp.GeoM.Translate(barX+volumeBarW+volumeBarPercentGap, rowCenterY)
 	percentOp.SecondaryAlign = text.AlignCenter
 	percentOp.ColorScale.ScaleWithColor(uiColorText)
 	text.Draw(screen, fmt.Sprintf("%d%%", int(volume*100+0.5)), labelFace, percentOp)
 }
 
+func (m *MenuScene) drawOptionToggleRow(screen *ebiten.Image, rowY float64, label string, value bool, selected bool) {
+	labelX := m.optionLayoutX(optionCtrlLabelX)
+	face := m.game.FontFace(optionItemFontSize)
+	labelCol := uiColorText
+	arrowCol := uiColorText
+	if selected {
+		labelCol = uiColorSelect
+		arrowCol = uiColorSelect
+		arrowOp := &text.DrawOptions{}
+		arrowOp.GeoM.Translate(labelX-text.Advance("▶ ", face), rowY)
+		arrowOp.SecondaryAlign = text.AlignCenter
+		arrowOp.ColorScale.ScaleWithColor(labelCol)
+		text.Draw(screen, "▶", face, arrowOp)
+	}
+
+	labelOp := &text.DrawOptions{}
+	labelOp.GeoM.Translate(labelX, rowY)
+	labelOp.SecondaryAlign = text.AlignCenter
+	labelOp.ColorScale.ScaleWithColor(labelCol)
+	text.Draw(screen, label, face, labelOp)
+
+	valueX := m.optionLayoutX(optionValueX)
+	valueLabel := "OFF"
+	if value {
+		valueLabel = "ON"
+	}
+	valueOp := &text.DrawOptions{}
+	valueOp.GeoM.Translate(valueX, rowY)
+	valueOp.PrimaryAlign = text.AlignCenter
+	valueOp.SecondaryAlign = text.AlignCenter
+	valueOp.ColorScale.ScaleWithColor(uiColorText)
+	text.Draw(screen, valueLabel, face, valueOp)
+
+	for dir, glyph := range []string{"◀", "▶"} {
+		x := optionArrowCenterX(m.optionVolumeBarX(), glyph, face, dir == 1)
+		arrowOp := &text.DrawOptions{}
+		arrowOp.GeoM.Translate(x, rowY)
+		arrowOp.PrimaryAlign = text.AlignCenter
+		arrowOp.SecondaryAlign = text.AlignCenter
+		arrowOp.ColorScale.ScaleWithColor(arrowCol)
+		text.Draw(screen, glyph, face, arrowOp)
+	}
+}
+
+func (m *MenuScene) drawBrightnessRow(screen *ebiten.Image, rowY float64, selected bool) {
+	labelX := m.optionLayoutX(optionCtrlLabelX)
+	face := m.game.FontFace(optionItemFontSize)
+	labelCol := uiColorText
+	if selected {
+		labelCol = uiColorSelect
+		arrowOp := &text.DrawOptions{}
+		arrowOp.GeoM.Translate(labelX-text.Advance("▶ ", face), rowY)
+		arrowOp.SecondaryAlign = text.AlignCenter
+		arrowOp.ColorScale.ScaleWithColor(labelCol)
+		text.Draw(screen, "▶", face, arrowOp)
+	}
+
+	labelOp := &text.DrawOptions{}
+	labelOp.GeoM.Translate(labelX, rowY)
+	labelOp.SecondaryAlign = text.AlignCenter
+	labelOp.ColorScale.ScaleWithColor(labelCol)
+	text.Draw(screen, "画面の明るさ", face, labelOp)
+
+	value := clampScreenBrightness(m.game.ScreenBrightness)
+	barX := m.optionVolumeBarX()
+	trackY := rowY - volumeTrackH/2
+	vector.FillRect(screen, float32(barX), float32(trackY), float32(volumeBarW), float32(volumeTrackH), color.RGBA{30, 30, 40, 255}, true)
+	fillW := volumeBarW * float64(value) / 100
+	if fillW > 0 {
+		vector.FillRect(screen, float32(barX), float32(trackY), float32(fillW), float32(volumeTrackH), uiColorText, true)
+	}
+	vector.FillCircle(screen, float32(barX+fillW), float32(rowY), float32(volumeKnobR), uiColorText, true)
+
+	percentOp := &text.DrawOptions{}
+	percentOp.GeoM.Translate(barX+volumeBarW+volumeBarPercentGap, rowY)
+	percentOp.SecondaryAlign = text.AlignCenter
+	percentOp.ColorScale.ScaleWithColor(uiColorText)
+	text.Draw(screen, fmt.Sprintf("%d%%", value), face, percentOp)
+}
+
 func (m *MenuScene) drawVolumePanel(screen *ebiten.Image) {
+	fullScreen := screen
+	viewport := m.optionViewportRect()
+	viewportRect := image.Rect(0, int(viewport.y), gameWidth, int(viewport.y+viewport.h))
+	screen = screen.SubImage(viewportRect).(*ebiten.Image)
+
 	var bgmVol, seVol, masterVol float64
 	if m.game.Audio != nil {
 		bgmVol = m.game.Audio.volume
@@ -353,14 +426,13 @@ func (m *MenuScene) drawVolumePanel(screen *ebiten.Image) {
 
 	onOptionRow := func(idx int) bool { return m.menuState == menuStateOption && m.optionIndex == idx }
 	onSpeedRow := onOptionRow(optionIdxMessageSpeed)
-	adjustingSpeed := onSpeedRow
 	onResetRow := m.optionIndex == optionIdxReset && (m.menuState == menuStateOption ||
 		m.menuState == menuStateOptionResetConfirm || m.menuState == menuStateOptionResetDone)
 	labelX := m.optionLayoutX(volumeGroupX)
 	lineW := volumeContentW
 	lineCol := uiColorText
 
-	headerY := volumePanelY + m.optionPanelHeadingOffset() - 34
+	headerY := m.optionScreenY(volumePanelY + m.optionPanelHeadingOffset() - 34)
 	headerOp := &text.DrawOptions{}
 	headerOp.GeoM.Translate(labelX, headerY)
 	headerOp.ColorScale.ScaleWithColor(uiColorText)
@@ -369,13 +441,25 @@ func (m *MenuScene) drawVolumePanel(screen *ebiten.Image) {
 	lineY1 := headerY + 24
 	fillRect(screen, labelX, lineY1, lineW, 1, lineCol)
 
-	masterBarY, bgmBarY, seBarY, displayRowY, speedRowY, descRowY, sysHeaderY, cursorRowY, resetY := m.optionRowPositions()
+	masterBarY, bgmBarY, seBarY, displayRowY, speedRowY, descRowY, sysHeaderY, cursorRowY, autoSaveRowY, brightnessRowY, resetDividerY, resetY := m.optionRowPositions()
+	masterBarY = m.optionScreenY(masterBarY)
+	bgmBarY = m.optionScreenY(bgmBarY)
+	seBarY = m.optionScreenY(seBarY)
+	displayRowY = m.optionScreenY(displayRowY)
+	speedRowY = m.optionScreenY(speedRowY)
+	descRowY = m.optionScreenY(descRowY)
+	sysHeaderY = m.optionScreenY(sysHeaderY)
+	cursorRowY = m.optionScreenY(cursorRowY)
+	autoSaveRowY = m.optionScreenY(autoSaveRowY)
+	brightnessRowY = m.optionScreenY(brightnessRowY)
+	resetDividerY = m.optionScreenY(resetDividerY)
+	resetY = m.optionScreenY(resetY)
 
-	m.drawVolumeRow(screen, masterBarY, "全体", masterVol, onOptionRow(optionIdxMaster))
-	m.drawVolumeRow(screen, bgmBarY, "BGM", bgmVol, onOptionRow(optionIdxBGM))
-	m.drawVolumeRow(screen, seBarY, "効果音", seVol, onOptionRow(optionIdxSE))
+	m.drawOptionSliderRow(screen, optionVolumeRowCenterY(masterBarY), "全体", masterVol, onOptionRow(optionIdxMaster))
+	m.drawOptionSliderRow(screen, optionVolumeRowCenterY(bgmBarY), "BGM", bgmVol, onOptionRow(optionIdxBGM))
+	m.drawOptionSliderRow(screen, optionVolumeRowCenterY(seBarY), "効果音", seVol, onOptionRow(optionIdxSE))
 
-	dispHeaderY := seBarY + volumeBarH + 30
+	dispHeaderY := seBarY + volumeBarH + 7 + optionSectionGapY
 	dispHeaderOp := &text.DrawOptions{}
 	dispHeaderOp.GeoM.Translate(labelX, dispHeaderY)
 	dispHeaderOp.ColorScale.ScaleWithColor(uiColorText)
@@ -387,27 +471,26 @@ func (m *MenuScene) drawVolumePanel(screen *ebiten.Image) {
 	if m.game.displayModeOptionVisible() {
 		displayLabelCol := uiColorText
 		onDisplayRow := onOptionRow(optionIdxDisplayMode)
-		adjustingDisplay := onDisplayRow
 		if onDisplayRow {
 			displayLabelCol = uiColorSelect
 		}
 		displayLabelFace := m.game.FontFace(optionItemFontSize)
 		if onDisplayRow {
 			arrowOp := &text.DrawOptions{}
-			arrowOp.GeoM.Translate(m.optionLayoutX(optionCtrlLabelX), displayRowY)
+			arrowOp.GeoM.Translate(m.optionLayoutX(optionCtrlLabelX)-text.Advance("▶ ", displayLabelFace), displayRowY)
 			arrowOp.SecondaryAlign = text.AlignCenter
 			arrowOp.ColorScale.ScaleWithColor(displayLabelCol)
 			text.Draw(screen, "▶", displayLabelFace, arrowOp)
 		}
 		displayLabelOp := &text.DrawOptions{}
-		displayLabelOp.GeoM.Translate(m.optionLayoutX(optionCtrlLabelX)+text.Advance("▶ ", displayLabelFace), displayRowY)
+		displayLabelOp.GeoM.Translate(m.optionLayoutX(optionCtrlLabelX), displayRowY)
 		displayLabelOp.SecondaryAlign = text.AlignCenter
 		displayLabelOp.ColorScale.ScaleWithColor(displayLabelCol)
 		text.Draw(screen, "画面モード", displayLabelFace, displayLabelOp)
 
 		displayValueX := m.optionLayoutX(optionValueX)
 		displayArrowCol := uiColorText
-		if adjustingDisplay {
+		if onDisplayRow {
 			displayArrowCol = uiColorSelect
 		}
 		displayValueOp := &text.DrawOptions{}
@@ -422,35 +505,34 @@ func (m *MenuScene) drawVolumePanel(screen *ebiten.Image) {
 		text.Draw(screen, displayModeLabel, m.game.FontFace(optionItemFontSize), displayValueOp)
 
 		leftOp := &text.DrawOptions{}
-		leftOp.GeoM.Translate(displayValueX-optionDisplayArrowGap, displayRowY)
+		leftOp.GeoM.Translate(optionArrowCenterX(m.optionVolumeBarX(), "◀", displayLabelFace, false), displayRowY)
 		leftOp.SecondaryAlign = text.AlignCenter
 		leftOp.PrimaryAlign = text.AlignCenter
 		leftOp.ColorScale.ScaleWithColor(displayArrowCol)
-		text.Draw(screen, "◀", m.game.FontFace(optionItemFontSize), leftOp)
+		text.Draw(screen, "◀", displayLabelFace, leftOp)
 
 		rightOp := &text.DrawOptions{}
-		rightOp.GeoM.Translate(displayValueX+optionDisplayArrowGap, displayRowY)
+		rightOp.GeoM.Translate(optionArrowCenterX(m.optionVolumeBarX(), "▶", displayLabelFace, true), displayRowY)
 		rightOp.SecondaryAlign = text.AlignCenter
 		rightOp.PrimaryAlign = text.AlignCenter
 		rightOp.ColorScale.ScaleWithColor(displayArrowCol)
-		text.Draw(screen, "▶", m.game.FontFace(optionItemFontSize), rightOp)
+		text.Draw(screen, "▶", displayLabelFace, rightOp)
 	}
 
 	speedLabelCol := uiColorText
-	onSpeedLabelRow := onSpeedRow
-	if onSpeedLabelRow {
+	if onSpeedRow {
 		speedLabelCol = uiColorSelect
 	}
 	speedLabelFace := m.game.FontFace(optionItemFontSize)
-	if onSpeedLabelRow {
+	if onSpeedRow {
 		arrowOp := &text.DrawOptions{}
-		arrowOp.GeoM.Translate(m.optionLayoutX(optionCtrlLabelX), speedRowY)
+		arrowOp.GeoM.Translate(m.optionLayoutX(optionCtrlLabelX)-text.Advance("▶ ", speedLabelFace), speedRowY)
 		arrowOp.SecondaryAlign = text.AlignCenter
 		arrowOp.ColorScale.ScaleWithColor(speedLabelCol)
 		text.Draw(screen, "▶", speedLabelFace, arrowOp)
 	}
 	speedLabelOp := &text.DrawOptions{}
-	speedLabelOp.GeoM.Translate(m.optionLayoutX(optionCtrlLabelX)+text.Advance("▶ ", speedLabelFace), speedRowY)
+	speedLabelOp.GeoM.Translate(m.optionLayoutX(optionCtrlLabelX), speedRowY)
 	speedLabelOp.SecondaryAlign = text.AlignCenter
 	speedLabelOp.ColorScale.ScaleWithColor(speedLabelCol)
 	text.Draw(screen, "メッセージ速度", speedLabelFace, speedLabelOp)
@@ -461,7 +543,7 @@ func (m *MenuScene) drawVolumePanel(screen *ebiten.Image) {
 	speedValueX := m.optionLayoutX(optionValueX)
 
 	arrowCol := uiColorText
-	if adjustingSpeed {
+	if onSpeedRow {
 		arrowCol = uiColorSelect
 	}
 
@@ -470,24 +552,24 @@ func (m *MenuScene) drawVolumePanel(screen *ebiten.Image) {
 	valueOp.SecondaryAlign = text.AlignCenter
 	valueOp.PrimaryAlign = text.AlignCenter
 	valueOp.ColorScale.ScaleWithColor(uiColorText)
-	text.Draw(screen, currentSpeedLabel, m.game.FontFace(optionItemFontSize), valueOp)
+	text.Draw(screen, currentSpeedLabel, speedLabelFace, valueOp)
 
 	if m.game.MessageSpeed > 0 {
 		leftOp := &text.DrawOptions{}
-		leftOp.GeoM.Translate(speedValueX-optionSpeedArrowGap, speedRowY)
+		leftOp.GeoM.Translate(optionArrowCenterX(m.optionVolumeBarX(), "◀", speedLabelFace, false), speedRowY)
 		leftOp.SecondaryAlign = text.AlignCenter
 		leftOp.PrimaryAlign = text.AlignCenter
 		leftOp.ColorScale.ScaleWithColor(arrowCol)
-		text.Draw(screen, "◀", m.game.FontFace(optionItemFontSize), leftOp)
+		text.Draw(screen, "◀", speedLabelFace, leftOp)
 	}
 
 	if m.game.MessageSpeed < 2 {
 		rightOp := &text.DrawOptions{}
-		rightOp.GeoM.Translate(speedValueX+optionSpeedArrowGap, speedRowY)
+		rightOp.GeoM.Translate(optionArrowCenterX(m.optionVolumeBarX(), "▶", speedLabelFace, true), speedRowY)
 		rightOp.SecondaryAlign = text.AlignCenter
 		rightOp.PrimaryAlign = text.AlignCenter
 		rightOp.ColorScale.ScaleWithColor(arrowCol)
-		text.Draw(screen, "▶", m.game.FontFace(optionItemFontSize), rightOp)
+		text.Draw(screen, "▶", speedLabelFace, rightOp)
 	}
 
 	if onSpeedRow {
@@ -499,7 +581,7 @@ func (m *MenuScene) drawVolumePanel(screen *ebiten.Image) {
 		// 全文の幅で左端を決め、そこから通常のメッセージ表示と同じように
 		// 左→右へ1文字ずつ流れる形にする（中央揃えは全文表示時の位置のみ）。
 		fullWidth := text.Advance(messageSpeedPreviewText, previewFace)
-		previewLeftX := m.optionLayoutX(optionBoxCenterX) - fullWidth/2
+		previewLeftX := m.optionLayoutX(optionRowContentCenterX) - fullWidth/2
 
 		descOp := &text.DrawOptions{}
 		descOp.GeoM.Translate(previewLeftX, descRowY)
@@ -515,55 +597,10 @@ func (m *MenuScene) drawVolumePanel(screen *ebiten.Image) {
 	lineY4 := sysHeaderY + 24
 	fillRect(screen, labelX, lineY4, lineW, 1, lineCol)
 
-	onCursorRow := onOptionRow(optionIdxCursorMemory)
-	adjustingCursor := onCursorRow
-	cursorLabelCol := uiColorText
-	if onCursorRow {
-		cursorLabelCol = uiColorSelect
-	}
-	cursorLabelFace := m.game.FontFace(optionItemFontSize)
-	if onCursorRow {
-		arrowOp := &text.DrawOptions{}
-		arrowOp.GeoM.Translate(m.optionLayoutX(optionCtrlLabelX), cursorRowY)
-		arrowOp.SecondaryAlign = text.AlignCenter
-		arrowOp.ColorScale.ScaleWithColor(cursorLabelCol)
-		text.Draw(screen, "▶", cursorLabelFace, arrowOp)
-	}
-	cursorLabelOp := &text.DrawOptions{}
-	cursorLabelOp.GeoM.Translate(m.optionLayoutX(optionCtrlLabelX)+text.Advance("▶ ", cursorLabelFace), cursorRowY)
-	cursorLabelOp.SecondaryAlign = text.AlignCenter
-	cursorLabelOp.ColorScale.ScaleWithColor(cursorLabelCol)
-	text.Draw(screen, "カーソル記憶", cursorLabelFace, cursorLabelOp)
-
-	cursorValueX := m.optionLayoutX(optionValueX)
-	cursorArrowCol := uiColorText
-	if adjustingCursor {
-		cursorArrowCol = uiColorSelect
-	}
-	cursorValueOp := &text.DrawOptions{}
-	cursorValueOp.GeoM.Translate(cursorValueX, cursorRowY)
-	cursorValueOp.SecondaryAlign = text.AlignCenter
-	cursorValueOp.PrimaryAlign = text.AlignCenter
-	cursorValueOp.ColorScale.ScaleWithColor(uiColorText)
-	cursorValueLabel := "OFF"
-	if m.game.RememberCursor {
-		cursorValueLabel = "ON"
-	}
-	text.Draw(screen, cursorValueLabel, m.game.FontFace(optionItemFontSize), cursorValueOp)
-
-	cursorLeftOp := &text.DrawOptions{}
-	cursorLeftOp.GeoM.Translate(cursorValueX-optionCursorArrowGap, cursorRowY)
-	cursorLeftOp.SecondaryAlign = text.AlignCenter
-	cursorLeftOp.PrimaryAlign = text.AlignCenter
-	cursorLeftOp.ColorScale.ScaleWithColor(cursorArrowCol)
-	text.Draw(screen, "◀", m.game.FontFace(optionItemFontSize), cursorLeftOp)
-
-	cursorRightOp := &text.DrawOptions{}
-	cursorRightOp.GeoM.Translate(cursorValueX+optionCursorArrowGap, cursorRowY)
-	cursorRightOp.SecondaryAlign = text.AlignCenter
-	cursorRightOp.PrimaryAlign = text.AlignCenter
-	cursorRightOp.ColorScale.ScaleWithColor(cursorArrowCol)
-	text.Draw(screen, "▶", m.game.FontFace(optionItemFontSize), cursorRightOp)
+	m.drawOptionToggleRow(screen, cursorRowY, "カーソル記憶", m.game.RememberCursor, onOptionRow(optionIdxCursorMemory))
+	m.drawOptionToggleRow(screen, autoSaveRowY, "オートセーブ", m.game.AutoSaveEnabled, onOptionRow(optionIdxAutoSave))
+	m.drawBrightnessRow(screen, brightnessRowY, onOptionRow(optionIdxBrightness))
+	fillRect(screen, labelX, resetDividerY, lineW, 1, lineCol)
 
 	resetCol := uiColorText
 	if onResetRow {
@@ -584,6 +621,11 @@ func (m *MenuScene) drawVolumePanel(screen *ebiten.Image) {
 	resetOp.PrimaryAlign = text.AlignCenter
 	resetOp.ColorScale.ScaleWithColor(resetCol)
 	text.Draw(screen, resetLabel, resetFace, resetOp)
+
+	if barX, trackY, trackHeight, thumbY, thumbH, _, ok := m.optionScrollBarGeometry(); ok {
+		fillRect(fullScreen, barX, trackY, scrollBarTrackWidth, trackHeight, scrollBarTrackColor)
+		fillRect(fullScreen, barX, thumbY, scrollBarCursorWidth, thumbH, scrollBarCursorColor)
+	}
 }
 
 func (m *MenuScene) drawMenuDescription(screen *ebiten.Image) {
@@ -622,6 +664,9 @@ func (m *MenuScene) drawMenuDescription(screen *ebiten.Image) {
 		desc = menuCommandDescriptions["ロード"]
 
 	case menuStateOption, menuStateOptionResetConfirm, menuStateOptionResetDone:
+		if m.optionIndex == optionIdxReset {
+			return
+		}
 		d, ok := menuOptionDescriptions[m.optionIndex]
 		if !ok {
 			return
@@ -633,7 +678,7 @@ func (m *MenuScene) drawMenuDescription(screen *ebiten.Image) {
 	case menuStateStatus:
 		desc = "キャラクターの詳細なステータスを確認できます"
 
-	case menuStateSkillSub:
+	case menuStateSkillSub, menuStateHealTarget:
 		skills := m.game.CharacterSkills(m.skillCharIndex)
 		if m.skillSubIndex < 0 || m.skillSubIndex >= len(skills) {
 			return
@@ -646,31 +691,20 @@ func (m *MenuScene) drawMenuDescription(screen *ebiten.Image) {
 		var descText string
 		mpCost := -1
 
-		if !m.skillLevelSelecting {
-			descText = skillShortDescription(sk.Name)
-			curLv := max(m.game.PlayerSkillLv[m.skillCharIndex][m.skillSubIndex], 1)
-			mpCost = sk.Levels[curLv-1].MPCost
-		} else {
-			lv := min(max(m.skillLevelCursor, 1), len(sk.Levels))
+		lv := min(max(m.skillLevelCursor, 1), len(sk.Levels))
 
-			curLv := max(m.game.PlayerSkillLv[m.skillCharIndex][m.skillSubIndex], 1)
+		curLv := max(m.game.PlayerSkillLv[m.skillCharIndex][m.skillSubIndex], 1)
 
-			descText = sk.Levels[lv-1].Description
-			mpCost = sk.Levels[lv-1].MPCost
-			if lv > curLv {
-				descText = descText + "　長押しで強化"
-			}
+		descText = sk.Levels[lv-1].Description
+		mpCost = sk.Levels[lv-1].MPCost
+		if lv > curLv {
+			descText = descText + "　長押しで強化"
 		}
 
 		if mpCost >= 0 {
 			desc = fmt.Sprintf("%s　MP:%d", descText, mpCost)
 		} else {
 			desc = descText
-		}
-	case menuStateHealTarget:
-		skills := m.game.CharacterSkills(m.skillCharIndex)
-		if si, lv := m.pendingSkill-1, m.pendingSkillLevel; si >= 0 && si < len(skills) && lv >= 1 && lv <= len(skills[si].Levels) {
-			desc = skills[si].Levels[lv-1].Description
 		}
 
 	case menuStateItemList:

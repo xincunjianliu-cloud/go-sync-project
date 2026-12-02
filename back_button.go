@@ -9,9 +9,9 @@ import (
 )
 
 const (
-	backBtnR            = 24.0
-	backBtnMarginLeft   = 22.0
-	backBtnMarginBottom = 40.0
+	backBtnR            = 36.0
+	backBtnMarginLeft   = 24.0
+	backBtnMarginBottom = 52.0
 	backBtnKeyGapY      = 4.0
 	backBtnBorderWidth  = 4.0
 )

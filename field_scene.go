@@ -377,12 +377,14 @@ type FieldScene struct {
 	walkCooldown      float64
 	safetyDistance    float64
 	encounterWeight   float64
+	autoSaveElapsed   float64
 
 	encounterEffectActive    bool
 	encounterEffectTimer     float64
 	encounterSnapshot        *ebiten.Image
 	encounterSnapshotPending bool
 	pendingBattleStart       func()
+	autoSaveThumbPending     bool
 	isCutscene               bool
 	cutsceneMessage          string
 	cutsceneHasBossID        bool
@@ -649,6 +651,7 @@ func newRoomScene(game *Game, mapPath string, startX, startY float64, targetSpaw
 		walkCooldown:      0,
 		safetyDistance:    64.0,
 		encounterWeight:   0.0,
+		autoSaveElapsed:   autoSaveIntervalSeconds,
 		justDefeatedBoss:  0,
 		CseFadeOutDelay:   0.3,
 		CseFadeInEarly:    0.5,
@@ -789,11 +792,44 @@ func SaveGame(slot int, mapPath string, x, y float64, hp [4]int) error {
 		UnlockedBlockDoors:       g.UnlockedBlockDoors,
 	}
 
-	file, err := json.MarshalIndent(data, "", "  ")
-	if err != nil {
+	path := saveFilePath(slot)
+	if slot == 0 {
+		if latest, err := LoadGame(0); err == nil {
+			if latest.AutoSaveGeneration == ^uint64(0) {
+				return fmt.Errorf("auto save generation exhausted")
+			}
+			data.AutoSaveGeneration = latest.AutoSaveGeneration + 1
+		} else {
+			data.AutoSaveGeneration = 1
+		}
+	}
+	var file []byte
+	var err error
+	if slot == 0 {
+		file, err = marshalAutoSaveData(data)
+		if err != nil {
+			return err
+		}
+		path = autoSaveBackupPath(data.AutoSaveGeneration)
+	} else {
+		file, err = json.MarshalIndent(data, "", "  ")
+		if err != nil {
+			return err
+		}
+	}
+	if err := writeRuntimeFileAtomic(path, file); err != nil {
 		return err
 	}
-	return writeRuntimeFile(saveFilePath(slot), file)
+	if slot == 0 {
+		saved, err := loadGameFile(path)
+		if err != nil {
+			return fmt.Errorf("verify auto save: %w", err)
+		}
+		if saved.AutoSaveGeneration != data.AutoSaveGeneration {
+			return fmt.Errorf("verify auto save: generation mismatch")
+		}
+	}
+	return nil
 }
 
 func (s *FieldScene) cameraPosition() (camX, camY float64) {
@@ -866,6 +902,7 @@ func (s *FieldScene) openChest(obj TiledObject, itemID string) {
 		return
 	}
 	s.game.OpenedChests[key] = true
+	s.requestAutoSave()
 	s.nearExamineEvent = false
 	s.game.Audio.PlaySEByKey("treasure_open")
 
@@ -917,6 +954,7 @@ func (s *FieldScene) openKeyChest(obj TiledObject, keyName string) {
 		return
 	}
 	s.game.OpenedChests[key] = true
+	s.requestAutoSave()
 	s.nearExamineEvent = false
 	s.game.Audio.PlaySEByKey("treasure_open")
 
@@ -931,6 +969,7 @@ func (s *FieldScene) openKeyChest(obj TiledObject, keyName string) {
 		s.game.Keys = make(map[string]int)
 	}
 	s.game.Keys[keyName]++
+	s.requestAutoSave()
 
 	subLabel := ""
 	if names, ok := loadWallKeyGroups()[keyName]; ok {
@@ -973,6 +1012,7 @@ func (s *FieldScene) updateWallFade(dt float64) {
 		s.wallFadeAlpha = 0
 		s.wallFadeActive = false
 		s.game.UnlockedWalls[s.wallFadeKey] = true
+		s.requestAutoSave()
 		s.invalidateMinimap()
 		s.game.Audio.PlaySEByKey("wall_disappear")
 		s.openCenterMessagePopup("閉ざされた壁が解放された！")
@@ -999,6 +1039,7 @@ func (s *FieldScene) pullLever(obj TiledObject) {
 		return
 	}
 	s.game.RaisedLevers[id] = !s.game.RaisedLevers[id]
+	s.requestAutoSave()
 	s.invalidateMinimap()
 	s.game.Audio.PlaySEByKey("switch")
 }

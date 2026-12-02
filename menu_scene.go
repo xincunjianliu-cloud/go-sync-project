@@ -21,8 +21,9 @@ const (
 	menuStateOptionResetConfirm = "optionResetConfirm"
 	menuStateOptionResetDone    = "optionResetDone"
 
-	maxSaveSlots = 20
-	slotsPerPage = 4
+	maxSaveSlots  = 20
+	saveSlotCount = maxSaveSlots + 1
+	slotsPerPage  = 4
 
 	bgmVolumeStep = 0.01
 
@@ -38,6 +39,8 @@ const defaultMessageSpeed = 1
 const defaultWindowWidth = gameWidth
 const defaultWindowHeight = gameHeight
 const defaultRememberCursor = true
+const defaultAutoSaveEnabled = true
+const defaultScreenBrightness = 50
 
 type MenuScene struct {
 	game              *Game
@@ -60,8 +63,8 @@ type MenuScene struct {
 
 	slotIndex         int
 	slotScrollTop     int
-	slotData          [maxSaveSlots]*SaveData
-	slotThumbs        [maxSaveSlots]*ebiten.Image
+	slotData          [saveSlotCount]*SaveData
+	slotThumbs        [saveSlotCount]*ebiten.Image
 	saveMode          bool
 	saveResultMsg     string
 	slotDrag          dragScrollState
@@ -72,18 +75,19 @@ type MenuScene struct {
 	volumeDragRow        int
 	volumeLeftHoldTicks  int
 	volumeRightHoldTicks int
+	optionScrollBarDrag  dragScrollState
+	optionScrollOffset   float64
 
 	confirmIndex           int
 	pendingSlot            int
 	showReturnTitleConfirm bool
 	inputLockTicks         int
 
-	upgradeProgress     float64
-	upgradeHoldArmed    bool
-	skillLevelCursor    int
-	skillLevelSelecting bool
-	pendingSkill        int
-	pendingSkillLevel   int
+	upgradeProgress   float64
+	upgradeHoldArmed  bool
+	skillLevelCursor  int
+	pendingSkill      int
+	pendingSkillLevel int
 
 	itemListIndex        int
 	itemListFirstVisible int
@@ -98,12 +102,13 @@ func NewMenuScene(game *Game, backScene Scene) *MenuScene {
 		field.startMinimapBuild()
 	}
 	return &MenuScene{
-		game:      game,
-		backScene: backScene,
-		menuIndex: game.rememberedIndex(game.LastMenuIndex),
-		commands:  []string{"アイテム", "スキル", "ステータス", "セーブ", "ロード", "オプション", "タイトルに戻る"},
-		menuState: menuStateMain,
-		slotIndex: game.rememberedIndex(game.LastSlotIndex),
+		game:          game,
+		backScene:     backScene,
+		menuIndex:     game.rememberedIndex(game.LastMenuIndex),
+		commands:      []string{"アイテム", "スキル", "ステータス", "セーブ", "ロード", "オプション", "タイトルに戻る"},
+		menuState:     menuStateMain,
+		itemListIndex: game.rememberedIndex(game.LastItemListIndex),
+		optionIndex:   optionIdxMaster,
 	}
 }
 
@@ -308,6 +313,7 @@ func (m *MenuScene) enterCommand(idx int) {
 	case 4:
 		m.enterSlotScreen(false)
 	case 5:
+		m.optionIndex = optionIdxMaster
 		m.menuState = menuStateOption
 	case 6:
 		m.confirmIndex = 1
@@ -365,14 +371,15 @@ func (m *MenuScene) updateStatus() {
 
 func (m *MenuScene) enterSlotScreen(save bool) {
 	m.saveMode = save
-	if m.slotIndex < 0 || m.slotIndex >= maxSaveSlots {
-		m.slotIndex = 0
+	m.slotIndex = 0
+	if save && m.slotIndex == 0 {
+		m.slotIndex = 1
 	}
 	m.slotScrollTop = clampSlotScrollTop(0, m.slotIndex)
 	m.slotDragAccum = 0
-	for i := range maxSaveSlots {
-		m.slotData[i], _ = LoadGame(i + 1)
-		m.game.loadThumb(i+1, func(img *ebiten.Image) { m.slotThumbs[i] = img })
+	for i := range saveSlotCount {
+		m.slotData[i], _ = LoadGame(i)
+		m.game.loadThumb(i, func(img *ebiten.Image) { m.slotThumbs[i] = img })
 	}
 	m.resetSlotDrag()
 	if save {
@@ -387,9 +394,9 @@ func (m *MenuScene) resetSlotDrag() {
 }
 
 func (m *MenuScene) reloadSlotData() {
-	for i := range maxSaveSlots {
-		m.slotData[i], _ = LoadGame(i + 1)
-		m.game.loadThumb(i+1, func(img *ebiten.Image) { m.slotThumbs[i] = img })
+	for i := range saveSlotCount {
+		m.slotData[i], _ = LoadGame(i)
+		m.game.loadThumb(i, func(img *ebiten.Image) { m.slotThumbs[i] = img })
 	}
 }
 
@@ -400,13 +407,13 @@ func (m *MenuScene) updateSlot() {
 		return
 	}
 	if isMenuUpRepeat() {
-		m.slotIndex = (m.slotIndex - 1 + maxSaveSlots) % maxSaveSlots
+		m.slotIndex = (m.slotIndex - 1 + saveSlotCount) % saveSlotCount
 		m.slotScrollTop = clampSlotScrollTop(m.slotScrollTop, m.slotIndex)
 		m.slotDragAccum = 0
 		m.game.Audio.PlaySEByKey("cursor")
 	}
 	if isMenuDownRepeat() {
-		m.slotIndex = (m.slotIndex + 1) % maxSaveSlots
+		m.slotIndex = (m.slotIndex + 1) % saveSlotCount
 		m.slotScrollTop = clampSlotScrollTop(m.slotScrollTop, m.slotIndex)
 		m.slotDragAccum = 0
 		m.game.Audio.PlaySEByKey("cursor")
@@ -449,17 +456,18 @@ func (m *MenuScene) updateSlot() {
 		return
 	}
 
-	slot := m.slotIndex + 1
-	m.game.LastSlotIndex = m.slotIndex
-
 	if m.saveMode {
+		if m.slotIndex == 0 {
+			m.game.Audio.PlaySEByKey("error")
+			return
+		}
 		if _, ok := m.backScene.(*FieldScene); !ok {
 			m.game.Audio.PlaySEByKey("error")
 			return
 		}
 		m.game.Audio.PlaySEByKey("decide")
-		m.pendingSlot = slot
-		m.confirmIndex = 0
+		m.pendingSlot = m.slotIndex
+		m.confirmIndex = 1
 		m.menuState = menuStateSaveConfirm
 		lockDialogInput(&m.inputLockTicks)
 	} else {
@@ -469,8 +477,8 @@ func (m *MenuScene) updateSlot() {
 			return
 		}
 		m.game.Audio.PlaySEByKey("decide")
-		m.pendingSlot = slot
-		m.confirmIndex = 0
+		m.pendingSlot = m.slotIndex
+		m.confirmIndex = 1
 		m.menuState = menuStateLoadConfirm
 		lockDialogInput(&m.inputLockTicks)
 	}
@@ -522,13 +530,14 @@ func (m *MenuScene) updateLoadConfirm() {
 		return
 	}
 
-	d := m.slotData[m.pendingSlot-1]
+	d := m.slotData[m.pendingSlot]
 	if d == nil {
 		m.game.Audio.PlaySEByKey("error")
 		m.resetSlotDrag()
 		m.menuState = menuStateLoadSlot
 		return
 	}
+	m.game.Audio.PlaySEByKey("game_start")
 	m.game.TotalPlayTime = d.PlayTime
 	m.game.PlayerHP = d.PlayerHP
 	m.game.PlayerMaxHP = d.PlayerMaxHP
@@ -576,7 +585,7 @@ func (m *MenuScene) updateSaveDone() {
 		return
 	}
 	m.reloadSlotData()
-	m.slotIndex = m.pendingSlot - 1
+	m.slotIndex = m.pendingSlot
 	m.resetSlotDrag()
 	m.menuState = menuStateSaveSlot
 }

@@ -1529,6 +1529,12 @@
          "name":"\u5730\u540d",
          "type":"string",
          "value":"\u30e1\u30a4\u30f3"
+        }, 
+        {
+         "name":"\u6226\u95d8\u80cc\u666f",
+         "propertytype":"\u6226\u95d8\u80cc\u666f",
+         "type":"string",
+         "value":"(\u3044\u3064\u3082\u306e)"
         }],
  "renderorder":"right-down",
  "tiledversion":"1.12.1",

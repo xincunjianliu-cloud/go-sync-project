@@ -289,9 +289,13 @@ func (m *MenuScene) Draw(screen *ebiten.Image) {
 		isDead := m.game.PlayerHP[i] <= 0
 
 		textColor := uiColorText
-		inSkillCharFlow := m.menuState == menuStateSkillCharSel ||
+		inSkillCharMode := m.menuState == menuStateSkillCharSel ||
 			m.menuState == menuStateSkillSub
-		if inSkillCharFlow && i == m.skillCharIndex {
+		selectedSkillChar := i == m.skillCharIndex &&
+			(inSkillCharMode || m.menuState == menuStateHealTarget)
+		committedSkillChar := i == m.skillCharIndex &&
+			(m.menuState == menuStateSkillSub || m.menuState == menuStateHealTarget)
+		if selectedSkillChar && inSkillCharMode {
 			textColor = uiColorSelect
 		}
 		if m.menuState == menuStateHealTarget &&
@@ -313,15 +317,40 @@ func (m *MenuScene) Draw(screen *ebiten.Image) {
 		img := m.game.PartyIconImgs[i]
 		iw := float64(img.Bounds().Dx())
 		ih := float64(img.Bounds().Dy())
+		iconX := statusX - iw + menuStatusIconOffsetX
+		iconY := itemY - ih/2 + menuStatusIconOffsetY
+		if selectedSkillChar {
+			spanLeft := iconX
+			spanRight := statusX + statusBlockW
+			backgroundAlpha := uint8(40)
+			if committedSkillChar {
+				backgroundAlpha = 70
+			}
+			fillRect(screen, spanLeft-4, itemY-6, spanRight-spanLeft+8, 88,
+				color.RGBA{41, 58, 94, backgroundAlpha})
+			if committedSkillChar {
+				fillRect(screen, spanLeft-4, itemY-6, menuLineWidth, 88, uiColorSelect)
+			}
+		}
+		if committedSkillChar {
+			fillRect(screen, iconX-menuLineWidth, iconY-menuLineWidth,
+				iw+menuLineWidth*2, menuLineWidth, uiColorSelect)
+			fillRect(screen, iconX-menuLineWidth, iconY+ih,
+				iw+menuLineWidth*2, menuLineWidth, uiColorSelect)
+			fillRect(screen, iconX-menuLineWidth, iconY-menuLineWidth,
+				menuLineWidth, ih+menuLineWidth*2, uiColorSelect)
+			fillRect(screen, iconX+iw, iconY-menuLineWidth,
+				menuLineWidth, ih+menuLineWidth*2, uiColorSelect)
+		}
 		iconOp := &ebiten.DrawImageOptions{}
-		iconOp.GeoM.Translate(statusX-iw+menuStatusIconOffsetX, itemY-ih/2+menuStatusIconOffsetY)
+		iconOp.GeoM.Translate(iconX, iconY)
 		if isDead {
 			iconOp.ColorScale.Scale(1, 1, 1, float32(alpha))
 		}
 		screen.DrawImage(img, iconOp)
 
 		prefix := "  "
-		if inSkillCharFlow && m.skillCharIndex == i {
+		if m.menuState == menuStateSkillCharSel && m.skillCharIndex == i {
 			prefix = "▶ "
 		}
 		if m.menuState == menuStateHealTarget &&
@@ -442,26 +471,15 @@ func (m *MenuScene) drawSkillSubMenu(screen *ebiten.Image) {
 		if !usable {
 			nameCol = uiColorDisabled
 		}
-		showNameArrow := false
 		if rowSelected {
 			if usable {
 				nameCol = uiColorSelect
 			}
-			if !m.skillLevelSelecting {
-				showNameArrow = true
-			}
 		}
 
 		nameFace := m.game.FontFace(skillNameFontSize)
-		if showNameArrow {
-			arrowOp := &text.DrawOptions{}
-			arrowOp.GeoM.Translate(skillNameX, rowCenterY)
-			arrowOp.SecondaryAlign = text.AlignCenter
-			arrowOp.ColorScale.ScaleWithColor(nameCol)
-			text.Draw(screen, "▶", nameFace, arrowOp)
-		}
 		nameOp := &text.DrawOptions{}
-		nameOp.GeoM.Translate(skillNameX+text.Advance("▶ ", nameFace), rowCenterY)
+		nameOp.GeoM.Translate(skillNameX, rowCenterY)
 		nameOp.SecondaryAlign = text.AlignCenter
 		nameOp.ColorScale.ScaleWithColor(nameCol)
 		text.Draw(screen, sk.Name, nameFace, nameOp)
@@ -477,7 +495,7 @@ func (m *MenuScene) drawSkillSubMenu(screen *ebiten.Image) {
 				}
 			}
 
-			selected := rowSelected && m.skillLevelSelecting && lv == m.skillLevelCursor
+			selected := rowSelected && lv == m.skillLevelCursor
 			if selected && usable && lv <= curLv {
 				col = uiColorSelect
 			}

@@ -10,39 +10,78 @@ import (
 const settingsFilePath = "settings.json"
 
 const windowResizeSettleTicks = 30
+const screenBrightnessSettingsVersion = 1
 
 type GameSettings struct {
-	BGMVolume      float64 `json:"bgmVolume"`
-	SEVolume       float64 `json:"seVolume"`
-	MasterVolume   float64 `json:"masterVolume"`
-	MessageSpeed   int     `json:"messageSpeed"`
-	Fullscreen     bool    `json:"fullscreen"`
-	WindowWidth    int     `json:"windowWidth"`
-	WindowHeight   int     `json:"windowHeight"`
-	RememberCursor bool    `json:"rememberCursor"`
+	BGMVolume               float64 `json:"bgmVolume"`
+	SEVolume                float64 `json:"seVolume"`
+	MasterVolume            float64 `json:"masterVolume"`
+	MessageSpeed            int     `json:"messageSpeed"`
+	Fullscreen              bool    `json:"fullscreen"`
+	WindowWidth             int     `json:"windowWidth"`
+	WindowHeight            int     `json:"windowHeight"`
+	RememberCursor          bool    `json:"rememberCursor"`
+	AutoSaveEnabled         bool    `json:"autoSaveEnabled"`
+	ScreenBrightness        int     `json:"screenBrightness"`
+	ScreenBrightnessVersion int     `json:"screenBrightnessVersion"`
 }
 
 func LoadSettings() GameSettings {
 	s := GameSettings{
-		BGMVolume:      defaultBGMVolume,
-		SEVolume:       defaultSEVolume,
-		MasterVolume:   defaultMasterVolume,
-		MessageSpeed:   defaultMessageSpeed,
-		Fullscreen:     defaultFullscreen,
-		WindowWidth:    defaultWindowWidth,
-		WindowHeight:   defaultWindowHeight,
-		RememberCursor: defaultRememberCursor,
+		BGMVolume:               defaultBGMVolume,
+		SEVolume:                defaultSEVolume,
+		MasterVolume:            defaultMasterVolume,
+		MessageSpeed:            defaultMessageSpeed,
+		Fullscreen:              defaultFullscreen,
+		WindowWidth:             defaultWindowWidth,
+		WindowHeight:            defaultWindowHeight,
+		RememberCursor:          defaultRememberCursor,
+		AutoSaveEnabled:         defaultAutoSaveEnabled,
+		ScreenBrightness:        defaultScreenBrightness,
+		ScreenBrightnessVersion: screenBrightnessSettingsVersion,
 	}
 	data, err := readRuntimeFile(settingsFilePath)
 	if err != nil {
 		return s
 	}
+	s.ScreenBrightnessVersion = 0
 	_ = json.Unmarshal(data, &s)
+	migrateScreenBrightnessSettings(&s)
 	if s.WindowWidth <= 0 || s.WindowHeight <= 0 {
 		s.WindowWidth = defaultWindowWidth
 		s.WindowHeight = defaultWindowHeight
 	}
+	s.ScreenBrightness = clampScreenBrightness(s.ScreenBrightness)
 	return s
+}
+
+func clampScreenBrightness(brightness int) int {
+	return max(0, min(brightness, 100))
+}
+
+func migrateScreenBrightnessSettings(s *GameSettings) {
+	if s.ScreenBrightnessVersion >= screenBrightnessSettingsVersion {
+		return
+	}
+	if s.ScreenBrightness == 100 {
+		s.ScreenBrightness = defaultScreenBrightness
+	}
+	s.ScreenBrightnessVersion = screenBrightnessSettingsVersion
+}
+
+const (
+	darkScreenBrightnessExponent   = 1.2
+	brightScreenBrightnessExponent = 0.8
+)
+
+func screenBrightnessGammaExponent(brightness int) float64 {
+	brightness = clampScreenBrightness(brightness)
+	if brightness <= defaultScreenBrightness {
+		return 1 + (float64(defaultScreenBrightness-brightness)/float64(defaultScreenBrightness))*
+			(darkScreenBrightnessExponent-1)
+	}
+	return 1 - (float64(brightness-defaultScreenBrightness)/float64(100-defaultScreenBrightness))*
+		(1-brightScreenBrightnessExponent)
 }
 
 func SaveSettings(s GameSettings) {
@@ -279,13 +318,16 @@ func (g *Game) SaveGameSettings() {
 		masterVol = g.Audio.masterVolume
 	}
 	SaveSettings(GameSettings{
-		BGMVolume:      vol,
-		SEVolume:       seVol,
-		MasterVolume:   masterVol,
-		MessageSpeed:   g.MessageSpeed,
-		Fullscreen:     g.Fullscreen,
-		WindowWidth:    g.WindowWidth,
-		WindowHeight:   g.WindowHeight,
-		RememberCursor: g.RememberCursor,
+		BGMVolume:               vol,
+		SEVolume:                seVol,
+		MasterVolume:            masterVol,
+		MessageSpeed:            g.MessageSpeed,
+		Fullscreen:              g.Fullscreen,
+		WindowWidth:             g.WindowWidth,
+		WindowHeight:            g.WindowHeight,
+		RememberCursor:          g.RememberCursor,
+		AutoSaveEnabled:         g.AutoSaveEnabled,
+		ScreenBrightness:        clampScreenBrightness(g.ScreenBrightness),
+		ScreenBrightnessVersion: screenBrightnessSettingsVersion,
 	})
 }

@@ -139,6 +139,7 @@ func (s *FieldScene) finishBlockStep() {
 		s.game.BlockPositions = make(map[string][2]float64)
 	}
 	s.game.BlockPositions[blockKey(s.currentMap, block.ID)] = [2]float64{block.X, block.Y}
+	s.requestAutoSave()
 }
 
 func lerp(a, b, t float64) float64 {

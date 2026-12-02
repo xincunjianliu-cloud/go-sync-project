@@ -9,7 +9,10 @@ import (
 )
 
 func readRuntimeFile(path string) ([]byte, error) {
-	v := js.Global().Get("localStorage").Call("getItem", path)
+	v, err := callLocalStorage("getItem", path)
+	if err != nil {
+		return nil, err
+	}
 	if v.IsNull() {
 		return nil, fmt.Errorf("%s: not found", path)
 	}
@@ -22,8 +25,27 @@ func readRuntimeFile(path string) ([]byte, error) {
 
 func writeRuntimeFile(path string, data []byte) error {
 	encoded := base64.StdEncoding.EncodeToString(data)
-	js.Global().Get("localStorage").Call("setItem", path, encoded)
-	return nil
+	_, err := callLocalStorage("setItem", path, encoded)
+	return err
+}
+
+func writeRuntimeFileAtomic(path string, data []byte) error {
+	return writeRuntimeFile(path, data)
+}
+
+func callLocalStorage(method string, args ...any) (value js.Value, err error) {
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			switch jsErr := recovered.(type) {
+			case js.Error:
+				err = fmt.Errorf("localStorage.%s: %v", method, jsErr)
+			default:
+				panic(recovered)
+			}
+		}
+	}()
+	value = js.Global().Get("localStorage").Call(method, args...)
+	return value, nil
 }
 
 func saveRuntimePNG(path string, pixels []byte, width, height int, done func(error)) {
@@ -74,6 +96,6 @@ func saveRuntimePNG(path string, pixels []byte, width, height int, done func(err
 }
 
 func runtimeFileExists(path string) bool {
-	v := js.Global().Get("localStorage").Call("getItem", path)
-	return !v.IsNull()
+	v, err := callLocalStorage("getItem", path)
+	return err == nil && !v.IsNull()
 }

@@ -80,8 +80,8 @@ type EndingScene struct {
 
 	slotIndex         int
 	slotScrollTop     int
-	slotData          [maxSaveSlots]*SaveData
-	slotThumbs        [maxSaveSlots]*ebiten.Image
+	slotData          [saveSlotCount]*SaveData
+	slotThumbs        [saveSlotCount]*ebiten.Image
 	slotDrag          dragScrollState
 	slotScrollBarDrag dragScrollState
 	slotDragAccum     float64
@@ -310,26 +310,26 @@ func (s *EndingScene) updateAskSave() {
 	}
 	s.game.Audio.PlaySEByKey("decide")
 	s.reloadSlotData()
-	s.slotIndex = 0
+	s.slotIndex = 1
 	s.slotScrollTop = 0
 	s.phase = endingPhaseSaveSlot
 }
 
 func (s *EndingScene) reloadSlotData() {
-	for i := range maxSaveSlots {
-		s.slotData[i], _ = LoadGame(i + 1)
-		s.game.loadThumb(i+1, func(img *ebiten.Image) { s.slotThumbs[i] = img })
+	for i := range saveSlotCount {
+		s.slotData[i], _ = LoadGame(i)
+		s.game.loadThumb(i, func(img *ebiten.Image) { s.slotThumbs[i] = img })
 	}
 }
 
 func (s *EndingScene) updateSaveSlot() {
 	if isMenuUpPressed() {
-		s.slotIndex = (s.slotIndex - 1 + maxSaveSlots) % maxSaveSlots
+		s.slotIndex = (s.slotIndex - 1 + saveSlotCount) % saveSlotCount
 		s.slotScrollTop = clampSlotScrollTop(s.slotScrollTop, s.slotIndex)
 		s.game.Audio.PlaySEByKey("cursor")
 	}
 	if isMenuDownPressed() {
-		s.slotIndex = (s.slotIndex + 1) % maxSaveSlots
+		s.slotIndex = (s.slotIndex + 1) % saveSlotCount
 		s.slotScrollTop = clampSlotScrollTop(s.slotScrollTop, s.slotIndex)
 		s.game.Audio.PlaySEByKey("cursor")
 	}
@@ -374,8 +374,12 @@ func (s *EndingScene) updateSaveSlot() {
 		return
 	}
 	s.game.Audio.PlaySEByKey("decide")
-	s.pendingSlot = s.slotIndex + 1
-	s.confirmIndex = 0
+	if s.slotIndex == 0 {
+		s.game.Audio.PlaySEByKey("error")
+		return
+	}
+	s.pendingSlot = s.slotIndex
+	s.confirmIndex = 1
 	s.phase = endingPhaseSlotConfirm
 	lockDialogInput(&s.inputLockTicks)
 }
@@ -426,12 +430,66 @@ func (s *EndingScene) updateSaveDone() {
 	if consumeDialogInputLock(&s.inputLockTicks) {
 		return
 	}
-	tapped := len(justPressedTouchPoints()) > 0
+	tapped := endingSaveDoneButtonTapped(justPressedTouchPoints())
 	if !isConfirmKeyPressed() && !tapped {
 		return
 	}
 	s.game.Audio.PlaySEByKey("decide")
 	s.nextScene = NewTitleScene(s.game)
+}
+
+func endingSaveDoneButtonRect() tapRect {
+	panel := confirmDialogRect()
+	const (
+		buttonWidth  = 200.0
+		buttonHeight = 42.0
+		buttonBottom = 14.0
+	)
+	return tapRect{
+		x: panel.x + (panel.w-buttonWidth)/2,
+		y: panel.y + panel.h - buttonBottom - buttonHeight,
+		w: buttonWidth,
+		h: buttonHeight,
+	}
+}
+
+func endingSaveDoneButtonTapped(points []touchPoint) bool {
+	button := endingSaveDoneButtonRect()
+	for _, point := range points {
+		if button.contains(point) {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *EndingScene) drawSaveDone(screen *ebiten.Image) {
+	panel := confirmDialogRect()
+	fillRect(screen, panel.x, panel.y, panel.w, panel.h, uiColorText)
+	fillRect(
+		screen,
+		panel.x+confirmPanelBorderWidth,
+		panel.y+confirmPanelBorderWidth,
+		panel.w-confirmPanelBorderWidth*2,
+		panel.h-confirmPanelBorderWidth*2,
+		uiColorConfirmBg,
+	)
+
+	messageOp := &text.DrawOptions{}
+	messageOp.GeoM.Translate(panel.x+panel.w/2, panel.y+48)
+	messageOp.PrimaryAlign = text.AlignCenter
+	messageOp.SecondaryAlign = text.AlignCenter
+	messageOp.ColorScale.ScaleWithColor(uiColorText)
+	text.Draw(screen, s.saveResultMsg, s.game.FontFace(confirmFontSize), messageOp)
+
+	button := endingSaveDoneButtonRect()
+	fillRect(screen, button.x, button.y, button.w, button.h, uiColorSelect)
+	buttonOp := &text.DrawOptions{}
+	buttonOp.GeoM.Translate(button.x+button.w/2, button.y+button.h/2)
+	buttonOp.PrimaryAlign = text.AlignCenter
+	buttonOp.SecondaryAlign = text.AlignCenter
+	buttonOp.ColorScale.ScaleWithColor(color.NRGBA{20, 20, 20, 255})
+	text.Draw(screen, "タイトルへ", s.game.FontFace(confirmFontSize), buttonOp)
 }
 
 func (s *EndingScene) Draw(screen *ebiten.Image) {
@@ -456,7 +514,7 @@ func (s *EndingScene) Draw(screen *ebiten.Image) {
 		return
 	case endingPhaseSaveDone:
 		drawSlotList(screen, s.game, s.slotIndex, s.slotData, s.slotThumbs, s.slotScrollTop, slotCardStartX-80, slotCardStartY, s.slotDragAccum)
-		drawConfirmDialog(screen, s.game, s.saveResultMsg, 0, confirmImageOffsetX, false)
+		s.drawSaveDone(screen)
 		return
 	}
 

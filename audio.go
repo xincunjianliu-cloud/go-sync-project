@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"errors"
+	"io"
 	"slices"
 	"strings"
 	"sync"
@@ -76,7 +77,7 @@ const (
 	seCritical      = "assets/se/se_critical.mp3"
 	seItemUse       = "assets/se/se_item_use.mp3"
 	seWallDisappear = "assets/se/se_wall_disappear.mp3"
-	seEnemyDefeated = seWallDisappear
+	seEnemyDefeated = "assets/se/se_enemy_defeated.mp3"
 	seLevelUp       = "assets/se/se_level_up.mp3"
 	seMapMove       = "assets/se/se_map_move.mp3"
 	seSwitch        = "assets/se/se_switch.mp3"
@@ -845,6 +846,42 @@ func (a *AudioManager) PlaySEByKey(key string) {
 	if path, ok := resolveSEKey(key); ok {
 		a.PlaySE(path)
 	}
+}
+
+func (a *AudioManager) PlaySEByKeyRepeated(key string, repetitions int) {
+	if a == nil || repetitions <= 0 {
+		return
+	}
+	path, ok := resolveSEKey(key)
+	if !ok {
+		return
+	}
+	if isWebBuild && !a.pcmSettled(path) {
+		a.requestPCMAt(path, prioSoon)
+		return
+	}
+	r, length, err := a.decodePCM(path)
+	if err != nil {
+		return
+	}
+	p, err := a.context.NewPlayer(repeatedPCMReader(r, length, repetitions))
+	if err != nil {
+		return
+	}
+	p.SetVolume(a.effectiveSEVolume())
+	p.Play()
+	a.sePlayers = append(a.sePlayers, p)
+}
+
+func repeatedPCMReader(r io.ReaderAt, length int64, repetitions int) io.Reader {
+	if length <= 0 || repetitions <= 0 {
+		return bytes.NewReader(nil)
+	}
+	readers := make([]io.Reader, repetitions)
+	for i := range readers {
+		readers[i] = io.NewSectionReader(r, 0, length)
+	}
+	return io.MultiReader(readers...)
 }
 
 func (a *AudioManager) Update(dt float64) {

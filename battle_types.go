@@ -8,6 +8,18 @@ import (
 	"github.com/hajimehoshi/ebiten/v2"
 )
 
+func firstValidTarget(last, count int, valid func(int) bool) int {
+	if last >= 0 && last < count && valid(last) {
+		return last
+	}
+	for i := range count {
+		if valid(i) {
+			return i
+		}
+	}
+	return 0
+}
+
 const (
 	partySize  = 4
 	maxEnemies = 4
@@ -611,6 +623,9 @@ type BattleScene struct {
 	lastCommandIndex [partySize]int
 	lastSkillIndex   [partySize]int
 	lastSkillLevel   [partySize][8]int
+	lastEnemyTarget  [partySize]int
+	lastHealTarget   [partySize]int
+	lastItemTarget   [partySize]int
 
 	attackAnimType int
 	skillGlowLevel int

@@ -24,7 +24,17 @@ func runFrames(g *Game, n int) {
 	}
 }
 func newLoadingTestGame(current Scene) *Game {
-	return &Game{currentScene: current, bootReady: true, Audio: &AudioManager{}}
+	return &Game{
+		currentScene:     current,
+		bootReady:        true,
+		Audio:            &AudioManager{},
+		WindowWidth:      defaultWindowWidth,
+		WindowHeight:     defaultWindowHeight,
+		AutoSaveEnabled:  defaultAutoSaveEnabled,
+		ScreenBrightness: defaultScreenBrightness,
+		lastWindowW:      defaultWindowWidth,
+		lastWindowH:      defaultWindowHeight,
+	}
 }
 
 func TestSceneTransitionWaitsForRevealGate(t *testing.T) {

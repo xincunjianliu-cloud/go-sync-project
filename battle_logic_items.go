@@ -73,7 +73,6 @@ func (s *BattleScene) updateItemMenu() {
 	}
 	s.game.Audio.PlaySEByKey("decide")
 	s.pendingItemID = def.ID
-	s.itemTargetIndex = 0
 	if def.Target == TargetOther {
 		s.useBattleItemWithoutTarget(def)
 		s.pendingItemID = ""
@@ -81,8 +80,29 @@ func (s *BattleScene) updateItemMenu() {
 	}
 	if def.Target == TargetAll {
 		s.itemTargetIndex = partySize
+	} else {
+		s.itemTargetIndex = s.restoredBattleItemTarget(def)
 	}
 	s.battlePhase = phaseItemTarget
+}
+
+func (s *BattleScene) restoredBattleItemTarget(def ItemDef) int {
+	if def.Target == TargetAll {
+		return partySize
+	}
+	last := 0
+	if s.waitingActor >= 0 && s.waitingActor < partySize {
+		last = s.lastItemTarget[s.waitingActor]
+	}
+	if def.Target == TargetBoth && last == partySize {
+		return partySize
+	}
+	return firstValidTarget(last, partySize, func(i int) bool {
+		if def.Revive {
+			return s.game.PlayerHP[i] <= 0
+		}
+		return s.game.PlayerHP[i] > 0
+	})
 }
 
 func (s *BattleScene) updateBattleItemScrollBar(itemCount, firstVisible, lastVisible int) bool {
@@ -151,6 +171,14 @@ func (s *BattleScene) updateItemTargetSelect() {
 		return
 	}
 	allowSingle, allowAll := itemTargetModes(def)
+	if allowSingle && s.itemTargetIndex >= 0 && s.itemTargetIndex < partySize {
+		s.itemTargetIndex = firstValidTarget(s.itemTargetIndex, partySize, func(i int) bool {
+			if def.Revive {
+				return s.game.PlayerHP[i] <= 0
+			}
+			return s.game.PlayerHP[i] > 0
+		})
+	}
 
 	cycleLen := partySize
 	if allowSingle && allowAll {
@@ -184,6 +212,7 @@ func (s *BattleScene) updateItemTargetSelect() {
 	if !isConfirmKeyPressed() && !tapped {
 		return
 	}
+	s.lastItemTarget[p] = s.itemTargetIndex
 
 	used := false
 	ctReductionTarget := -1
@@ -212,7 +241,6 @@ func (s *BattleScene) updateItemTargetSelect() {
 		return
 	}
 
-	s.game.Audio.PlaySEByKey("item_use")
 	s.finishUsingBattleItem(def, ctReductionTarget)
 	s.pendingItemID = ""
 }
@@ -277,16 +305,16 @@ func (s *BattleScene) useBattleItemWithoutTarget(def ItemDef) {
 			return
 		}
 		s.game.ConsumeItem(def.ID, 1)
-		s.fleeSucceeded = true
-		s.battleLog = "逃げきれた！"
-		s.battleLogTimer = 1.5
-		s.battlePhase = phaseMessage
+		s.game.Audio.PlaySEByKey("item_use")
+		s.game.Audio.PlaySEByKeyRepeated("dash", 3)
+		s.completeFlee()
 		return
 	}
 	s.finishUsingBattleItem(def, -1)
 }
 
 func (s *BattleScene) finishUsingBattleItem(def ItemDef, ctReductionTarget int) {
+	s.game.Audio.PlaySEByKey("item_use")
 	s.game.ConsumeItem(def.ID, 1)
 	s.addGaugePoint(def.GaugePoint)
 	s.battleLog = def.Name

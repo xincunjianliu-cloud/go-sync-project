@@ -540,7 +540,7 @@ func (s *BattleScene) updatePlayerMenu() Scene {
 	case cmdNormalAttack:
 		s.pendingSkill = 0
 		s.pendingSynergy = false
-		s.targetIndex = s.firstAliveEnemySlot()
+		s.targetIndex = s.restoredEnemyTarget(p)
 		s.battlePhase = phaseTargetSelect
 		return nil
 	case cmdSkill:
@@ -563,7 +563,7 @@ func (s *BattleScene) updatePlayerMenu() Scene {
 		if s.othersAllInWaitStance(p) {
 			s.pendingSkill = 0
 			s.pendingSynergy = true
-			s.targetIndex = s.firstAliveEnemySlot()
+			s.targetIndex = s.restoredEnemyTarget(p)
 			s.battlePhase = phaseTargetSelect
 			return nil
 		}
@@ -573,6 +573,7 @@ func (s *BattleScene) updatePlayerMenu() Scene {
 		s.tryStartNextActor()
 		return nil
 	case cmdFlee:
+		s.game.Audio.PlaySEByKeyRepeated("dash", 3)
 		if rand.Intn(100) >= s.fleeSuccessRate() {
 			s.resetPlayerGaugeTo(p, fleeFailReturnPosition)
 			s.waitingActor = -1
@@ -581,13 +582,17 @@ func (s *BattleScene) updatePlayerMenu() Scene {
 			s.battleLogTimer = 1.5
 			return nil
 		}
-		s.fleeSucceeded = true
-		s.battleLog = "逃げきれた！"
-		s.battleLogTimer = 1.5
-		s.battlePhase = phaseMessage
+		s.completeFlee()
 		return nil
 	}
 	return nil
+}
+
+func (s *BattleScene) completeFlee() {
+	s.fleeSucceeded = true
+	s.battleLog = "逃げきれた！"
+	s.battleLogTimer = 1.5
+	s.battlePhase = phaseMessage
 }
 
 func (s *BattleScene) playSkillLevelCursorSE(level int) {
@@ -615,12 +620,10 @@ func (s *BattleScene) updateSkillMenu() {
 
 	if isMenuDownPressed() {
 		s.skillIndex = s.nextUnlockedSkillIndex(p, s.skillIndex, 1, menuLen)
-		s.lastSkillIndex[p] = s.skillIndex
 		s.game.Audio.PlaySEByKey("cursor")
 	}
 	if isMenuUpPressed() {
 		s.skillIndex = s.nextUnlockedSkillIndex(p, s.skillIndex, -1, menuLen)
-		s.lastSkillIndex[p] = s.skillIndex
 		s.game.Audio.PlaySEByKey("cursor")
 	}
 
@@ -633,9 +636,6 @@ func (s *BattleScene) updateSkillMenu() {
 		}
 	}
 	tapped := tapSelectOrConfirm(tappedIdx, tappedOk, &s.skillIndex, s.game.Audio)
-	if tappedOk {
-		s.lastSkillIndex[p] = s.skillIndex
-	}
 
 	curLv := min(max(s.game.PlayerSkillLv[p][s.skillIndex], 1), len(skills[s.skillIndex].Levels))
 
@@ -694,6 +694,7 @@ func (s *BattleScene) updateSkillMenu() {
 	}
 	s.game.Audio.PlaySEByKey("decide")
 	s.pendingSkill = s.skillIndex + 1
+	s.lastSkillIndex[p] = s.skillIndex
 
 	if s.skillIndex < len(s.lastSkillLevel[p]) {
 		s.lastSkillLevel[p][s.skillIndex] = lv
@@ -704,7 +705,7 @@ func (s *BattleScene) updateSkillMenu() {
 		return
 	}
 	if data.targetsAlly() {
-		s.healTargetIndex = s.firstAllyTarget(data)
+		s.healTargetIndex = s.restoredHealTarget(p, data)
 		s.battlePhase = phaseHealSelect
 		return
 	}
@@ -712,7 +713,7 @@ func (s *BattleScene) updateSkillMenu() {
 	if data.Target == TargetAll {
 		s.targetIndex = maxEnemies
 	} else {
-		s.targetIndex = s.firstAliveEnemySlot()
+		s.targetIndex = s.restoredEnemyTarget(p)
 	}
 	s.battlePhase = phaseTargetSelect
 }

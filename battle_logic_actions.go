@@ -535,6 +535,15 @@ func (s *BattleScene) enemyTargetsForAttack(isAll bool) []int {
 	return []int{s.firstAliveEnemySlot()}
 }
 
+func (s *BattleScene) restoredEnemyTarget(p int) int {
+	if p < 0 || p >= partySize {
+		return s.firstAliveEnemySlot()
+	}
+	return firstValidTarget(s.lastEnemyTarget[p], len(s.enemies), func(i int) bool {
+		return s.enemies[i].HP > 0
+	})
+}
+
 func (s *BattleScene) updateTargetSelect() {
 	p := s.waitingActor
 
@@ -585,6 +594,7 @@ func (s *BattleScene) updateTargetSelect() {
 	if p < 0 || p >= partySize {
 		return
 	}
+	s.lastEnemyTarget[p] = s.targetIndex
 
 	if s.pendingSynergy {
 		s.enterWaitStance(p)
@@ -740,12 +750,25 @@ func (s *BattleScene) firstAllyTarget(data SkillLevelData) int {
 	if data.Target == TargetAll {
 		return partySize
 	}
-	for i := range partySize {
-		if s.allyTargetValid(data, i) {
-			return i
-		}
+	return firstValidTarget(0, partySize, func(i int) bool {
+		return s.allyTargetValid(data, i)
+	})
+}
+
+func (s *BattleScene) restoredHealTarget(p int, data SkillLevelData) int {
+	if data.Target == TargetAll {
+		return partySize
 	}
-	return 0
+	if data.Target == TargetBoth && p >= 0 && p < partySize && s.lastHealTarget[p] == partySize {
+		return partySize
+	}
+	last := 0
+	if p >= 0 && p < partySize {
+		last = s.lastHealTarget[p]
+	}
+	return firstValidTarget(last, partySize, func(i int) bool {
+		return s.allyTargetValid(data, i)
+	})
 }
 
 func (s *BattleScene) updateHealTargetSelect() {
@@ -808,6 +831,7 @@ func (s *BattleScene) updateHealTargetSelect() {
 		s.game.Audio.PlaySEByKey("error")
 		return
 	}
+	s.lastHealTarget[p] = s.healTargetIndex
 	// 回復・補助のアニメは最後に自分が効果を受ける部分まで描かれているので、
 	// 自分が対象に入っていない時はその手前で終える。
 	castRow, castFrames, cut := s.skillSpriteAnim(p, skillIdx)

@@ -61,6 +61,17 @@ func TestCreditRollDistanceUsesWideEngineGap(t *testing.T) {
 	}
 }
 
+func TestEndingSaveDoneButtonOnlyAcceptsButtonTaps(t *testing.T) {
+	button := endingSaveDoneButtonRect()
+	center := touchPoint{x: button.x + button.w/2, y: button.y + button.h/2}
+	if !endingSaveDoneButtonTapped([]touchPoint{center}) {
+		t.Fatal("tap inside the title button was not accepted")
+	}
+	if endingSaveDoneButtonTapped([]touchPoint{{x: 0, y: 0}}) {
+		t.Fatal("tap outside the title button was accepted")
+	}
+}
+
 func TestEnteringEndingLogo(t *testing.T) {
 	s := &EndingScene{
 		creditDuration: 98.5,

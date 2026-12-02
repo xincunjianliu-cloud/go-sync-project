@@ -159,13 +159,16 @@ type Game struct {
 	LastSkillSubIndex    int
 	LastSkillLevelCursor int
 	LastStatusCharIndex  int
-	LastSlotIndex        int
+	LastItemListIndex    int
+	LastTitleMenuIndex   int
 
 	Fullscreen   bool
 	WindowWidth  int
 	WindowHeight int
 
-	RememberCursor bool
+	RememberCursor   bool
+	AutoSaveEnabled  bool
+	ScreenBrightness int
 
 	lastWindowW             int
 	lastWindowH             int
@@ -238,7 +241,9 @@ type Game struct {
 	asyncImageFailed map[string]bool
 
 	// screenScratchImg はscreenScratchが使い回す画面サイズの画像。
-	screenScratchImg *ebiten.Image
+	screenScratchImg    *ebiten.Image
+	saveThumbSourceImg  *ebiten.Image
+	brightnessSourceImg *ebiten.Image
 
 	bootDecoded     chan bootResult
 	bootReady       bool
@@ -351,7 +356,8 @@ func (g *Game) ResetForNewGame() {
 	g.LastSkillSubIndex = 0
 	g.LastSkillLevelCursor = 0
 	g.LastStatusCharIndex = 0
-	g.LastSlotIndex = 0
+	g.LastItemListIndex = 0
+	g.LastTitleMenuIndex = 0
 
 	g.UpdateObjective()
 }
@@ -382,6 +388,8 @@ func NewGame() *Game {
 	g.WindowWidth = settings.WindowWidth
 	g.WindowHeight = settings.WindowHeight
 	g.RememberCursor = settings.RememberCursor
+	g.AutoSaveEnabled = settings.AutoSaveEnabled
+	g.ScreenBrightness = settings.ScreenBrightness
 
 	g.EnemyImgs = make(map[string]*ebiten.Image)
 	g.EnemyIconImgs = make(map[string]*ebiten.Image)
@@ -717,20 +725,39 @@ func (g *Game) Draw(screen *ebiten.Image) {
 		return
 	}
 
+	drawTarget := screen
+	applyBrightness := g.ScreenBrightness != defaultScreenBrightness
+	if applyBrightness {
+		if g.brightnessSourceImg == nil {
+			g.brightnessSourceImg = ebiten.NewImage(gameWidth, gameHeight)
+		} else {
+			g.brightnessSourceImg.Clear()
+		}
+		drawTarget = g.brightnessSourceImg
+	}
+
 	if g.currentScene != nil {
-		g.currentScene.Draw(screen)
-		if _, ok := g.currentScene.(*FieldScene); ok {
-			g.captureMenuEntryThumb(screen)
+		g.currentScene.Draw(drawTarget)
+		if field, ok := g.currentScene.(*FieldScene); ok {
+			g.captureFieldThumbnail(field)
+			if field.autoSaveThumbPending {
+				g.saveThumbToFile(0)
+				field.autoSaveThumbPending = false
+			}
 		}
 	}
 
 	if g.fadeAlpha > 0 {
-		fillRect(screen, 0, 0, float64(gameWidth), float64(gameHeight), color.NRGBA{0, 0, 0, uint8(255 * g.fadeAlpha)})
+		fillRect(drawTarget, 0, 0, float64(gameWidth), float64(gameHeight), color.NRGBA{0, 0, 0, uint8(255 * g.fadeAlpha)})
 	}
 
 	if g.isLoading() {
 		progress, ok := g.loadProgress()
-		drawLoadingIndicator(screen, g.loadingAnimTime, progress, ok)
+		drawLoadingIndicator(drawTarget, g.loadingAnimTime, progress, ok)
+	}
+
+	if applyBrightness {
+		drawWithScreenBrightness(screen, drawTarget, screenBrightnessGammaExponent(g.ScreenBrightness))
 	}
 }
 
@@ -782,6 +809,16 @@ func (g *Game) captureMenuEntryThumb(full *ebiten.Image) {
 	op := &ebiten.DrawImageOptions{}
 	op.GeoM.Scale(196.0/float64(gameWidth), 110.0/float64(gameHeight))
 	g.MenuEntryThumb.DrawImage(full, op)
+}
+
+func (g *Game) captureFieldThumbnail(field *FieldScene) {
+	if g.saveThumbSourceImg == nil {
+		g.saveThumbSourceImg = ebiten.NewImage(gameWidth, gameHeight)
+	} else {
+		g.saveThumbSourceImg.Clear()
+	}
+	field.drawWorld(g.saveThumbSourceImg)
+	g.captureMenuEntryThumb(g.saveThumbSourceImg)
 }
 
 func (g *Game) saveThumbToFile(slot int) {

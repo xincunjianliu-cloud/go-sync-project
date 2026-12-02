@@ -6,6 +6,16 @@ import (
 	"github.com/hajimehoshi/ebiten/v2"
 )
 
+func TestFirstValidTarget(t *testing.T) {
+	valid := func(i int) bool { return i == 1 || i == 3 }
+	if got := firstValidTarget(2, 4, valid); got != 1 {
+		t.Errorf("invalid saved target should fall back to top valid target: got %d, want 1", got)
+	}
+	if got := firstValidTarget(3, 4, valid); got != 3 {
+		t.Errorf("valid saved target should be retained: got %d, want 3", got)
+	}
+}
+
 func TestBattleItemScrollBarTrackCenteredInVisiblePanel(t *testing.T) {
 	panel := ebiten.NewImage(190, 253)
 	defer panel.Deallocate()

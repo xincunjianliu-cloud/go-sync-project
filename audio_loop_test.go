@@ -1,6 +1,24 @@
 package main
 
-import "testing"
+import (
+	"bytes"
+	"io"
+	"testing"
+)
+
+func TestRepeatedPCMReaderPlaysSoundThreeTimesInSequence(t *testing.T) {
+	sound := []byte{1, 2, 3, 4}
+	reader := repeatedPCMReader(bytes.NewReader(sound), int64(len(sound)), 3)
+
+	got, err := io.ReadAll(reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []byte{1, 2, 3, 4, 1, 2, 3, 4, 1, 2, 3, 4}
+	if !bytes.Equal(got, want) {
+		t.Fatalf("repeated sound = %v, want %v", got, want)
+	}
+}
 
 func TestSERegistryContainsOnlyConfiguredEvents(t *testing.T) {
 	want := map[string]bool{
@@ -40,8 +58,8 @@ func TestSERegistryContainsOnlyConfiguredEvents(t *testing.T) {
 			t.Errorf("SE key %q refers to missing asset %q: %v", key, path, err)
 		}
 	}
-	if seByKey["enemy_defeated"] != seByKey["wall_disappear"] {
-		t.Fatal("enemy_defeated and wall_disappear should use the same sound")
+	if seByKey["enemy_defeated"] != "assets/se/se_enemy_defeated.mp3" {
+		t.Fatalf("enemy_defeated sound = %q, want its dedicated asset", seByKey["enemy_defeated"])
 	}
 
 	for _, key := range []string{"menu_toggle", "heal", "battle_start", "door", "skill_attack"} {
