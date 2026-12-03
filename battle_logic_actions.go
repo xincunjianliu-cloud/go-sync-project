@@ -408,6 +408,7 @@ func (s *BattleScene) applyEnemyPendingHits() {
 func (s *BattleScene) checkBattleEnd() bool {
 	if s.allEnemiesDead() {
 		if !s.isWon {
+			s.balance.finish(s, balanceWon)
 			if idx, ok := bossIndexFromEnemyType(s.enemyType); ok {
 				s.game.BossDefeatedFlags[idx] = true
 				s.game.UpdateObjective()
@@ -478,6 +479,7 @@ func (s *BattleScene) checkBattleEnd() bool {
 	}
 
 	if len(s.alivePartyMembers()) == 0 {
+		s.balance.finish(s, balanceLost)
 		s.gameOverIdx = 0
 		s.isWon = false
 		s.battlePhase = phaseBattleEnd

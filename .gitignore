@@ -27,3 +27,6 @@
 
 # Tiledのセッション(開いていたファイルなど。PCごと)
 *.tiled-session
+
+# お試しモード(go run . -balance)で最後に選んだ条件
+/balance_test.json

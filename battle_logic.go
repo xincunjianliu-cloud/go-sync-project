@@ -239,6 +239,7 @@ func (s *BattleScene) Update(dt float64) Scene {
 	}
 
 	s.applyDebugCheats()
+	s.balance.tick(s, dt)
 
 	s.gaugeColorAnimTimer += dt
 	s.updateEnemyDeath(dt)
@@ -462,6 +463,9 @@ func (s *BattleScene) Update(dt float64) Scene {
 			}
 			return s
 		}
+		if s.balance != nil {
+			return s.balance.exit()
+		}
 		if moveBinaryChoiceIndex(&s.gameOverIdx, isMenuUpPressed(), isMenuDownPressed()) {
 			s.game.Audio.PlaySEByKey("cursor")
 		}
@@ -605,6 +609,9 @@ func (s *BattleScene) Update(dt float64) Scene {
 	case phaseMessage:
 		if s.battleLogTimer <= 0 {
 			if s.fleeSucceeded {
+				if s.balance != nil {
+					return s.balance.exit()
+				}
 				s.restoreDefeatedPartyHP()
 				field, _ := NewRoomSceneAfterBattle(s.game, s.originMap, s.originX, s.originY, s.originDir)
 				return field
@@ -629,6 +636,9 @@ func (s *BattleScene) Update(dt float64) Scene {
 	case phaseBattleEnd:
 		if !s.allEnemyDeathAnimDone() {
 			return s
+		}
+		if s.balance != nil {
+			return s.balance.exit()
 		}
 
 		switch s.resultSubPhase {

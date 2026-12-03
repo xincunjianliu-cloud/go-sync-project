@@ -645,6 +645,9 @@ type BattleScene struct {
 	tutorialOverlayImg *ebiten.Image
 	tutorialSceneImg   *ebiten.Image
 
+	// balance はお試しモード(balance_mode.go)の記録係。ふつうの戦闘ではnil。
+	balance *balanceRun
+
 	// skillSubMenuImg is the scratch buffer drawSkillSubMenuEnlarged (used
 	// only by the skill-upgrade tutorial mockup) renders into before
 	// compositing it back onto screen scaled up by battleSkillPanelScale.

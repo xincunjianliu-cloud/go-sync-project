@@ -477,7 +477,7 @@ func (s *BattleScene) drawBattleMessage(screen *ebiten.Image) {
 }
 
 func (s *BattleScene) drawDirectMessages(screen *ebiten.Image) {
-	if s.battlePhase == phaseBattleEnd && !s.isWon && s.battleLogTimer <= 0 {
+	if s.battlePhase == phaseBattleEnd && !s.isWon && s.battleLogTimer <= 0 && s.balance == nil {
 		winX, winY, winW, winH := 380.0, 235.0, 220.0, 80.0
 		fillRect(screen, winX, winY, winW, winH, color.RGBA{40, 10, 10, 220})
 		fillRect(screen, winX, winY, winW, 1, uiColorDanger)

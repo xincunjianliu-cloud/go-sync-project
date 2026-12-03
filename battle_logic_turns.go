@@ -594,6 +594,7 @@ func (s *BattleScene) updatePlayerMenu() Scene {
 
 func (s *BattleScene) completeFlee() {
 	s.fleeSucceeded = true
+	s.balance.finish(s, balanceFled)
 	s.battleLog = "逃げきれた！"
 	s.battleLogTimer = 1.5
 	s.battlePhase = phaseMessage

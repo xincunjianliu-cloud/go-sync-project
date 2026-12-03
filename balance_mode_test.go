@@ -1,0 +1,227 @@
+package main
+
+import (
+	"errors"
+	"maps"
+	"slices"
+	"strings"
+	"testing"
+
+	"my-rpg/internal/statsheet"
+)
+
+// keepStatTables はテストで差し替えた数値の表を、終わったら元に戻す。
+func keepStatTables(t *testing.T) {
+	players, exp, enemies, bosses := PlayerStatsByLevel, PlayerExpToNextByLevel, EnemyDatabase, BossDatabase
+	t.Cleanup(func() {
+		PlayerStatsByLevel, PlayerExpToNextByLevel, EnemyDatabase, BossDatabase = players, exp, enemies, bosses
+	})
+}
+
+// builtinSheet は今のゲームの数値と同じ中身のシート。
+func builtinSheet() *statsheet.Data {
+	names := map[Element]string{}
+	for name, e := range sheetElements {
+		names[e] = name
+	}
+	row := func(name string, e EnemyStats) statsheet.Enemy {
+		return statsheet.Enemy{
+			Name: name, Lv: e.Lv, Exp: e.Exp, HP: e.HP, MP: e.MP, PhysAtk: e.PhysAtk, MagicAtk: e.MagicAtk,
+			PhysDef: e.PhysDef, MagicDef: e.MagicDef, Spd: e.Spd, SP: e.SP,
+			Element: names[e.Element], Resist: e.ElementResist, Skills: e.SkillIDs,
+		}
+	}
+	d := &statsheet.Data{ExpToNext: PlayerExpToNextByLevel}
+	for lv := range PlayerStatsByLevel {
+		for i, p := range PlayerStatsByLevel[lv] {
+			d.Players[lv][i] = statsheet.Player(p)
+		}
+	}
+	for _, e := range EnemyDatabase {
+		d.Enemies = append(d.Enemies, row(e.Name, e))
+	}
+	for _, key := range slices.Sorted(maps.Keys(BossDatabase)) {
+		d.Bosses = append(d.Bosses, row(key, BossDatabase[key]))
+	}
+	return d
+}
+
+func TestApplyStatSheet(t *testing.T) {
+	keepStatTables(t)
+	d := builtinSheet()
+	if problems := unknownSheetEnemies(d); len(problems) > 0 {
+		t.Fatal(problems)
+	}
+	// 取り込んだ数値と同じシートなら、変わったことにならない(属性・技・
+	// ドロップまで取り込みと同じ形になる)。
+	if applyStatSheet(d) {
+		t.Error("同じ数値なのに変わったことになった")
+	}
+	d.Enemies[0].HP += 7
+	d.Players[4][1].PhysDef = 99
+	wantHP := d.Enemies[0].HP
+	if !applyStatSheet(d) {
+		t.Error("数値を変えたのに変わったことにならない")
+	}
+	if got := resolveEnemyStats(d.Enemies[0].Name).HP; got != wantHP {
+		t.Errorf("敵のHP = %d, want %d", got, wantHP)
+	}
+	g := &Game{}
+	g.applyBalanceParty(balanceSetup{Level: 5, SkillLv: 1})
+	if g.PlayerDef[1] != 99 {
+		t.Errorf("味方の防御 = %d, want 99", g.PlayerDef[1])
+	}
+
+	d.Enemies[0].Name = "スライムX"
+	if problems := unknownSheetEnemies(d); len(problems) != 1 || !strings.Contains(problems[0], "スライムX") {
+		t.Errorf("名前を変えた敵のまちがい = %v", problems)
+	}
+}
+
+func TestBalanceSetup(t *testing.T) {
+	b := balanceSetup{Level: 999, SkillLv: 99, Enemies: []string{"いない敵", EnemyDatabase[0].Name}}
+	b.normalize()
+	if b.Level != maxPlayerLevel || b.SkillLv != maxSkillLevel || len(b.Enemies) != 1 {
+		t.Errorf("normalize = %+v", b)
+	}
+	for range maxEnemies - 1 {
+		if !b.addEnemy(EnemyDatabase[1].Name) {
+			t.Fatal("足せるはずの敵を足せない")
+		}
+	}
+	if b.addEnemy(EnemyDatabase[1].Name) {
+		t.Error("上限を超えて足せた")
+	}
+	// ボスは1体だけ。ザコを選び直すとボスは外れる。
+	b.addEnemy("boss_2")
+	if !slices.Equal(b.Enemies, []string{"boss_2"}) || !b.Gauge {
+		t.Errorf("ボス2を選んだ後 = %+v", b)
+	}
+	b.addEnemy("boss_1")
+	if b.Gauge {
+		t.Error("ボス1はゲージが使えるようになる前の戦い")
+	}
+	b.addEnemy(EnemyDatabase[0].Name)
+	if !slices.Equal(b.Enemies, []string{EnemyDatabase[0].Name}) {
+		t.Errorf("ザコを選び直した後 = %v", b.Enemies)
+	}
+}
+
+// 画面に出す能力と、実際に戦うときの能力が同じ。覚えていない技は上げない。
+func TestBalancePartyStats(t *testing.T) {
+	setup := balanceSetup{Level: 5, SkillLv: maxSkillLevel}
+	g := &Game{}
+	g.applyBalanceParty(setup)
+	for i := range partySize {
+		st := setup.partyStats(i)
+		got := PlayerStats{g.PlayerMaxHP[i], g.PlayerMaxMP[i], g.PlayerAtk[i], g.PlayerMagicAtk[i],
+			g.PlayerDef[i], g.PlayerMagicDef[i], g.PlayerSpd[i], g.PlayerLuck[i]}
+		if got != st {
+			t.Errorf("%s: 戦闘 %+v, 画面 %+v", PlayerNames[i], got, st)
+		}
+		if g.PlayerHP[i] != g.PlayerMaxHP[i] || g.PlayerMP[i] != g.PlayerMaxMP[i] {
+			t.Errorf("%s が全回復していない", PlayerNames[i])
+		}
+		for j := range g.CharacterSkills(i) {
+			if !g.IsSkillUnlocked(i, j) && g.PlayerSkillLv[i][j] != 1 {
+				t.Errorf("%s: 覚えていない技%dのレベルが%d", PlayerNames[i], j, g.PlayerSkillLv[i][j])
+			}
+		}
+	}
+}
+
+func newBalanceTestBattle(setup balanceSetup) (*BattleScene, *BalanceScene) {
+	g := &Game{}
+	scene := &BalanceScene{game: g, setup: setup}
+	g.applyBalanceParty(setup)
+	s := NewBattleScene(g, "", 0, 0, 0, "enemy", setup.Enemies)
+	s.introActive = false
+	s.balance = &balanceRun{scene: scene, setup: setup}
+	return s, scene
+}
+
+// 勝つと経験値でレベルが上がってHPも増えるが、結果には決着の瞬間の値を残す。
+func TestBalanceResultWin(t *testing.T) {
+	s, scene := newBalanceTestBattle(balanceSetup{Level: 1, SkillLv: 1, Enemies: []string{EnemyDatabase[0].Name}})
+	if s.tutorialActive {
+		t.Error("お試しモードで戦闘の説明が出る")
+	}
+	g := s.game
+	g.PlayerHP = [partySize]int{10, 20, 30, 0}
+	maxHP := g.PlayerMaxHP
+	s.enemies[0].Exp = 99999
+	s.enemies[0].HP = 0
+	s.balance.tick(s, 12)
+	if !s.checkBattleEnd() {
+		t.Fatal("決着がつかない")
+	}
+	s.balance.tick(s, 5)
+	if g.PlayerLv[0] == 1 {
+		t.Fatal("レベルが上がらず、確かめたい場面になっていない")
+	}
+	if next := s.balance.exit(); next != Scene(scene) || scene.result == nil {
+		t.Fatal("お試しモードの画面に戻らない")
+	}
+	r := scene.result
+	if r.Outcome != balanceWon || r.Seconds != 12 || r.HP != [partySize]int{10, 20, 30, 0} || r.MaxHP != maxHP {
+		t.Errorf("結果 = %+v", r)
+	}
+}
+
+func TestBalanceResultLoseAndFlee(t *testing.T) {
+	setup := balanceSetup{Level: 1, SkillLv: 1, Enemies: []string{EnemyDatabase[0].Name, EnemyDatabase[1].Name}}
+	s, scene := newBalanceTestBattle(setup)
+	s.enemies[0].HP = -3
+	s.enemies[1].HP = 5
+	s.game.PlayerHP = [partySize]int{}
+	s.checkBattleEnd()
+	// 「全滅した…」の後は、リトライの選択を出さずに結果へ進む。
+	var next Scene = s
+	for range 60 * 5 {
+		if next = s.Update(1.0 / 60); next != Scene(s) {
+			break
+		}
+	}
+	if next != Scene(scene) {
+		t.Fatalf("負けた後の画面 = %T", next)
+	}
+	if r := scene.result; r.Outcome != balanceLost || !slices.Equal(r.EnemyHP, []int{0, 5}) || r.PartyHPRatio != 0 {
+		t.Errorf("結果 = %+v", r)
+	}
+
+	s, scene = newBalanceTestBattle(setup)
+	s.completeFlee()
+	for range 60 * 5 {
+		if next = s.Update(1.0 / 60); next != Scene(s) {
+			break
+		}
+	}
+	if next != Scene(scene) || scene.result.Outcome != balanceFled {
+		t.Errorf("逃げた後の画面 = %T, 結果 = %+v", next, scene.result)
+	}
+}
+
+func TestSheetProblemLines(t *testing.T) {
+	if got := sheetProblemLines(statsheet.Problems{"a", "b"}); !slices.Equal(got, []string{"a", "b"}) {
+		t.Errorf("まちがいの一覧 = %v", got)
+	}
+	if got := sheetProblemLines(errors.New("offline")); !slices.Equal(got, []string{"offline"}) {
+		t.Errorf("通信の失敗 = %v", got)
+	}
+}
+
+// ゲームに埋め込んだ設定から、4枚のシートの場所が読める。
+func TestStatSheetConfig(t *testing.T) {
+	cfg, err := statsheet.LoadConfig(statSheetConfig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, u := range []string{cfg.PlayerStatsURL, cfg.PlayerExpURL, cfg.EnemiesURL, cfg.BossesURL} {
+		if !strings.HasPrefix(u, "https://") {
+			t.Errorf("Web版から読めない場所: %q", u)
+		}
+	}
+	if maxPlayerLevel != statsheet.PlayerLevels || partySize != statsheet.PartySize {
+		t.Error("statsheetのレベル数・人数がゲームと違う")
+	}
+}

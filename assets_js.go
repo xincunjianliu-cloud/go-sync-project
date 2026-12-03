@@ -34,6 +34,16 @@ func assetURL(path string) string {
 }
 
 func loadAssetBytes(path string) ([]byte, error) {
+	data, err := fetchBytes(assetURL(path), nil)
+	if err != nil {
+		return nil, fmt.Errorf("asset読み込み失敗 %s: %w", path, err)
+	}
+	return data, nil
+}
+
+// fetchBytes はurlをブラウザのfetchで取得し、届くまで待つ。optsはfetchの
+// 2番目の引数(無ければnil)。
+func fetchBytes(url string, opts map[string]any) ([]byte, error) {
 	done := make(chan struct{})
 	var result []byte
 	var fetchErr error
@@ -43,7 +53,7 @@ func loadAssetBytes(path string) ([]byte, error) {
 		if !resp.Get("ok").Bool() {
 			// 待ちの解除はonBodyで行う(ここで解除すると、続くonBodyが
 			// 解放済みの関数を呼ぶことになる)。
-			fetchErr = fmt.Errorf("asset読み込み失敗 %s: status %d", path, resp.Get("status").Int())
+			fetchErr = fmt.Errorf("status %d", resp.Get("status").Int())
 			return nil
 		}
 		// 本文の受信が途中で失敗した場合も下のcatchに届くよう、Promiseを返す。
@@ -64,13 +74,13 @@ func loadAssetBytes(path string) ([]byte, error) {
 	defer onBody.Release()
 
 	catch := js.FuncOf(func(this js.Value, args []js.Value) any {
-		fetchErr = fmt.Errorf("asset読み込み失敗 %s: %s", path, args[0].Call("toString").String())
+		fetchErr = fmt.Errorf("%s", args[0].Call("toString").String())
 		close(done)
 		return nil
 	})
 	defer catch.Release()
 
-	js.Global().Call("fetch", assetURL(path)).Call("then", onResponse).Call("then", onBody).Call("catch", catch)
+	js.Global().Call("fetch", url, opts).Call("then", onResponse).Call("then", onBody).Call("catch", catch)
 	<-done
 
 	if fetchErr != nil {

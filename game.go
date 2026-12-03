@@ -455,7 +455,9 @@ func (g *Game) pumpBootAssets() {
 		}
 
 		g.currentScene = NewTitleScene(g)
-		if *devStartMap != "" {
+		if balanceMode {
+			g.currentScene = newBalanceScene(g)
+		} else if *devStartMap != "" {
 			g.startDevMap()
 		}
 		// 曲がまだ届いていなければ、届いてデコードでき次第フェードインする。

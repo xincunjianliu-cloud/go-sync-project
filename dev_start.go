@@ -20,6 +20,7 @@ var (
 	devStartMap    = flag.String("map", "", "このマップから始める(試し遊び用)")
 	devStartSpawn  = flag.String("spawn", "", "-map で始めるときの着地点の名前")
 	devNoEncounter = flag.Bool("noencounter", false, "歩いていて敵に出会わない(試し遊び用)")
+	devBalance     = flag.Bool("balance", false, "お試しモード(スプレッドシートの数値ですぐ戦う)で始める")
 )
 
 // parseDevFlags はコマンドラインを読み、-map をゲーム内のパス

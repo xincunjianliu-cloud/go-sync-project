@@ -344,12 +344,16 @@ func (g *Game) UpgradeSkill(charIdx, skillIdx int) bool {
 // SkillStatBonus totals the StatBonus of every skill level charIdx has
 // upgraded into, i.e. how far their stats sit above the level-up table.
 func (g *Game) SkillStatBonus(charIdx int) PlayerStats {
+	return skillStatBonus(charIdx, g.PlayerSkillLv[charIdx])
+}
+
+func skillStatBonus(charIdx int, levels [8]int) PlayerStats {
 	var total PlayerStats
-	for i, sk := range g.CharacterSkills(charIdx) {
-		if i >= len(g.PlayerSkillLv[charIdx]) {
+	for i, sk := range characterSkillSets[charIdx] {
+		if i >= len(levels) {
 			break
 		}
-		for lv := 2; lv <= g.PlayerSkillLv[charIdx][i] && lv <= len(sk.Levels); lv++ {
+		for lv := 2; lv <= levels[i] && lv <= len(sk.Levels); lv++ {
 			total = total.add(sk.Levels[lv-1].StatBonus)
 		}
 	}
