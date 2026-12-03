@@ -137,7 +137,7 @@ type Game struct {
 
 	MenuBgImg *ebiten.Image
 
-	TitleBgImg *ebiten.Image
+	TitleLogoImg *ebiten.Image
 
 	PartyIconImgs      [4]*ebiten.Image
 	StatusPortraitImgs [4]*ebiten.Image
@@ -243,10 +243,10 @@ type Game struct {
 }
 
 // bootResult はloadBootAssetsAsyncが読み込む、起動直後に最低限必要な
-// アセット(フォント・タイトル背景・タイトルBGM)の結果をUpdate()側へ渡す。
+// アセット(フォント・タイトルロゴ・タイトルBGM)の結果をUpdate()側へ渡す。
 type bootResult struct {
 	fontSource *text.GoTextFaceSource
-	titleBg    image.Image
+	titleLogo  image.Image
 }
 
 const mouseIdleHideDelay = 2.0
@@ -379,7 +379,7 @@ func NewGame() *Game {
 	g.initDisplayMode()
 	g.lastWindowW, g.lastWindowH = g.WindowWidth, g.WindowHeight
 
-	// フォント・タイトル背景は起動直後の表示に最低限必要なアセットだが、
+	// フォント・タイトルロゴは起動直後の表示に最低限必要なアセットだが、
 	// Web版はすべてネットワーク取得になる。順番に待つとフェッチ回数分の
 	// 往復時間が積み重なって初回表示が遅くなるため、並列にバックグラウンドで
 	// 取得する。完了までのUpdate/DrawはpumpBootAssets/drawLoadingIndicatorが
@@ -390,7 +390,7 @@ func NewGame() *Game {
 	return g
 }
 
-// loadBootAssetsAsync は起動直後に必要なフォント・タイトル背景を並列に
+// loadBootAssetsAsync は起動直後に必要なフォント・タイトルロゴを並列に
 // 先読みし、フォントソースの生成(CPUのみで完結しGPUテクスチャを作らないため
 // メインゴルーチン以外でも安全)まで済ませてbootDecodedへ送る。
 func (g *Game) loadBootAssetsAsync() {
@@ -401,7 +401,7 @@ func (g *Game) loadBootAssetsAsync() {
 	assetStore.request(bgmTitle, prioSoon)
 	prefetchAssetBytes([]string{
 		gameFontPath,
-		"assets/images/title/title_bg.png",
+		"assets/images/title/title_logo.png",
 	})
 
 	fontData, err := loadAssetBytesCached(gameFontPath)
@@ -413,13 +413,13 @@ func (g *Game) loadBootAssetsAsync() {
 		log.Fatal("フォントソースの生成に失敗しました: ", err)
 	}
 
-	titleBg, _ := decodeAssetImage("assets/images/title/title_bg.png")
+	titleLogo, _ := decodeAssetImage("assets/images/title/title_logo.png")
 
-	g.bootDecoded <- bootResult{fontSource: source, titleBg: titleBg}
+	g.bootDecoded <- bootResult{fontSource: source, titleLogo: titleLogo}
 }
 
 // pumpBootAssets はUpdate()から毎フレーム呼ばれ、起動直後のフォント・
-// タイトル背景の読み込み完了を待つ。完了したらタイトル画面を組み立てて
+// タイトルロゴの読み込み完了を待つ。完了したらタイトル画面を組み立てて
 // BGMを再生し、続けて戦闘・メニュー用画像のバックグラウンド読み込みを
 // 開始する。
 func (g *Game) pumpBootAssets() {
@@ -432,8 +432,8 @@ func (g *Game) pumpBootAssets() {
 			return
 		}
 		g.fontSource = item.fontSource
-		if item.titleBg != nil {
-			g.TitleBgImg = ebiten.NewImageFromImage(item.titleBg)
+		if item.titleLogo != nil {
+			g.TitleLogoImg = ebiten.NewImageFromImage(item.titleLogo)
 		}
 
 		g.currentScene = NewTitleScene(g)

@@ -169,6 +169,8 @@ const (
 	balRow2Y    = 116.0
 	balRowH     = 44.0
 	balControlX = balLeftX + 100
+	balStepW    = 64.0 // レベルと技のレベルのボタンの間隔
+	balToggleW  = 140.0
 	balTableY   = 166.0
 	balLineupY  = 304.0
 	balEnemyY   = 334.0
@@ -242,28 +244,29 @@ func (s *BalanceScene) setupButtons() []balanceButton {
 	add := func(b balanceButton) { out = append(out, b) }
 
 	for i, step := range []int{-5, -1, 1, 5} {
-		x := balControlX + float64(i)*72
+		x := balControlX + float64(i)*balStepW
 		if step > 0 {
-			x += 88 // 真ん中に今のレベルを出す
+			x += balStepW // 真ん中に今のレベルを出す
 		}
 		next := max(1, min(s.setup.Level+step, maxPlayerLevel))
 		add(balanceButton{
-			rect: tapRect{x, balRow1Y, 64, balRowH}, label: fmt.Sprintf("%+d", step),
+			rect: tapRect{x, balRow1Y, balStepW - balGridGap, balRowH}, label: fmt.Sprintf("%+d", step),
 			disabled: next == s.setup.Level, action: func() { s.setup.Level = next },
 		})
 	}
 	for lv := 1; lv <= maxSkillLevel; lv++ {
 		add(balanceButton{
-			rect: tapRect{balControlX + float64(lv-1)*64, balRow2Y, 56, balRowH}, label: fmt.Sprint(lv),
+			rect: tapRect{balControlX + float64(lv-1)*balStepW, balRow2Y, balStepW - balGridGap, balRowH}, label: fmt.Sprint(lv),
 			selected: s.setup.SkillLv == lv, action: func() { s.setup.SkillLv = lv },
 		})
 	}
-	gauge := "ゲージ なし"
-	if s.setup.Gauge {
-		gauge = "ゲージ あり"
-	}
+	toggleX := balLeftX + balLeftW - balToggleW
 	add(balanceButton{
-		rect: tapRect{balLeftX + balLeftW - 140, balRow2Y, 140, balRowH}, label: gauge,
+		rect: tapRect{toggleX, balRow1Y, balToggleW, balRowH}, label: "アイテム " + ariNashi(s.setup.Items),
+		selected: s.setup.Items, action: func() { s.setup.Items = !s.setup.Items },
+	})
+	add(balanceButton{
+		rect: tapRect{toggleX, balRow2Y, balToggleW, balRowH}, label: "ゲージ " + ariNashi(s.setup.Gauge),
 		selected: s.setup.Gauge, action: func() { s.setup.Gauge = !s.setup.Gauge },
 	})
 
@@ -406,7 +409,7 @@ func (s *BalanceScene) drawSetup(screen *ebiten.Image) {
 	const rowTextY = (balRowH - balFont) / 2
 	drawText(screen, "レベル", face, balLeftX, balRow1Y+rowTextY, uiColorText)
 	drawText(screen, "技のレベル", face, balLeftX, balRow2Y+rowTextY, uiColorText)
-	drawTextAligned(screen, fmt.Sprint(s.setup.Level), g.FontFace(balFontBig), balControlX+2*72+40, balRow1Y+balRowH/2, uiColorSelect, text.AlignCenter, text.AlignCenter)
+	drawTextAligned(screen, fmt.Sprint(s.setup.Level), g.FontFace(balFontBig), balControlX+2*balStepW+(balStepW-balGridGap)/2, balRow1Y+balRowH/2, uiColorSelect, text.AlignCenter, text.AlignCenter)
 
 	// 味方の能力。技を上げた分も足した、戦闘で実際に使う値を出す。
 	s.drawStatRow(screen, &balPartyTable, "", balPartyTable.labels, balTableY, balColorSub)
@@ -469,11 +472,8 @@ func (s *BalanceScene) drawResult(screen *ebiten.Image) {
 	sec := int(r.Seconds)
 	drawText(screen, fmt.Sprintf("時間 %d分%02d秒", sec/60, sec%60), face, 184, 70, uiColorText)
 	drawText(screen, fmt.Sprintf("味方全体の残りHP %d％", percent(r.PartyHPRatio)), face, 184, 98, uiColorText)
-	gauge := "なし"
-	if r.Setup.Gauge {
-		gauge = "あり"
-	}
-	drawText(screen, fmt.Sprintf("レベル %d  技のレベル %d  ゲージ %s", r.Setup.Level, r.Setup.SkillLv, gauge), face, 500, 70, balColorSub)
+	drawText(screen, fmt.Sprintf("レベル %d  技のレベル %d", r.Setup.Level, r.Setup.SkillLv), face, 500, 70, balColorSub)
+	drawText(screen, fmt.Sprintf("ゲージ %s  アイテム %s", ariNashi(r.Setup.Gauge), ariNashi(r.Setup.Items)), face, 500, 98, balColorSub)
 
 	y := balResultY
 	for i := range partySize {
@@ -507,6 +507,13 @@ func (s *BalanceScene) drawResultRow(screen *ebiten.Image, y float64, name strin
 	right(fmt.Sprintf("%d/%d", hp, maxHP), 610)
 	right(fmt.Sprintf("%d％", percent(ratio)), 686)
 	drawText(screen, extra, face, 720, y, balColorSub)
+}
+
+func ariNashi(on bool) string {
+	if on {
+		return "あり"
+	}
+	return "なし"
 }
 
 // percent は割合を%にする。少しでも残っていれば0%とは出さない。

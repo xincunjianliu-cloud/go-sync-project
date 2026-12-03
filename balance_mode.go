@@ -129,8 +129,12 @@ type balanceSetup struct {
 	Level   int      `json:"level"`
 	SkillLv int      `json:"skill_lv"` // 覚えている技すべてのレベル
 	Gauge   bool     `json:"gauge"`    // シナジーゲージが使える(ボス1を倒した後)か
+	Items   bool     `json:"items"`    // アイテムを持って戦うか
 	Enemies []string `json:"enemies"`  // 敵の名前。ボス戦は"boss_N"が1つだけ
 }
+
+// balanceItemCount は「アイテム あり」のとき、全種類を何個ずつ持つか。
+const balanceItemCount = 5
 
 const balanceSetupPath = "balance_test.json"
 
@@ -205,6 +209,7 @@ func (b *balanceSetup) addEnemy(name string) bool {
 }
 
 // applyBalanceParty は味方を、条件どおりのレベルと技で全回復の状態にする。
+// 持ち物も毎回そろえ直すので、前の戦闘で使った分や拾った分は残らない。
 func (g *Game) applyBalanceParty(setup balanceSetup) {
 	g.ResetForNewGame()
 	g.SeenBattleTutorial = true
@@ -217,6 +222,11 @@ func (g *Game) applyBalanceParty(setup balanceSetup) {
 		g.ApplyLevelUpGrowth(i)
 		g.PlayerHP[i] = g.PlayerMaxHP[i]
 		g.PlayerMP[i] = g.PlayerMaxMP[i]
+	}
+	if setup.Items {
+		for _, def := range ItemDatabase {
+			g.AddItem(def.ID, balanceItemCount)
+		}
 	}
 }
 

@@ -130,6 +130,27 @@ func TestBalancePartyStats(t *testing.T) {
 	}
 }
 
+// 「アイテム あり」は毎回同じ個数から始まり、「なし」なら何も持たない。
+func TestBalanceItems(t *testing.T) {
+	g := &Game{}
+	setup := balanceSetup{Level: 1, SkillLv: 1, Items: true}
+	for range 2 {
+		g.applyBalanceParty(setup)
+		for _, def := range ItemDatabase {
+			if n := g.ItemCount(def.ID); n != balanceItemCount {
+				t.Errorf("%sが%d個", def.Name, n)
+			}
+		}
+		g.ConsumeItem("potion", 2)
+		g.AddItem("ether", 3)
+	}
+	setup.Items = false
+	g.applyBalanceParty(setup)
+	if len(g.Inventory) != 0 {
+		t.Errorf("アイテムなしなのに持っている: %v", g.Inventory)
+	}
+}
+
 func newBalanceTestBattle(setup balanceSetup) (*BattleScene, *BalanceScene) {
 	g := &Game{}
 	scene := &BalanceScene{game: g, setup: setup}

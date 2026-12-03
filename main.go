@@ -7,7 +7,7 @@ import (
 )
 
 func main() {
-	ebiten.SetWindowTitle("七不思議討滅録")
+	ebiten.SetWindowTitle("Break Reflection")
 	ebiten.SetWindowResizingMode(ebiten.WindowResizingModeEnabled)
 	ebiten.SetWindowSize(gameWidth, gameHeight)
 	ebiten.SetWindowSizeLimits(windowMinWidth, windowMinHeight, -1, -1)

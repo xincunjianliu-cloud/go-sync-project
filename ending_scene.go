@@ -448,16 +448,14 @@ func (s *EndingScene) Draw(screen *ebiten.Image) {
 }
 
 func (s *EndingScene) drawEndingLogo(screen *ebiten.Image) {
-	if s.game == nil || s.game.TitleBgImg == nil {
+	if s.game == nil || s.game.TitleLogoImg == nil {
 		if !s.logoMissingWarned {
-			loadTrace("エンディングロゴを表示できません: assets/images/title/title_bg.png が未読み込みです")
+			loadTrace("エンディングロゴを表示できません: assets/images/title/title_logo.png が未読み込みです")
 			s.logoMissingWarned = true
 		}
 		return
 	}
-	op := &ebiten.DrawImageOptions{}
-	op.ColorScale.ScaleAlpha(float32(endingLogoAlpha(s.logoElapsed)))
-	screen.DrawImage(s.game.TitleBgImg, op)
+	drawTitleLogo(screen, s.game.TitleLogoImg, 0, endingLogoAlpha(s.logoElapsed))
 }
 
 func endingLogoAlpha(elapsed float64) float64 {

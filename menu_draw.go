@@ -193,7 +193,7 @@ func (m *MenuScene) drawReturnTitleConfirm(screen *ebiten.Image) {
 
 func (m *MenuScene) Draw(screen *ebiten.Image) {
 	if m.titleOptions {
-		screen.Fill(color.RGBA{0, 0, 0, 255})
+		screen.Fill(titleBackgroundColor)
 		drawBackButton(screen, m.game)
 
 		drawText(screen, "オプション", m.game.FontFace(titleMenuHeadingFontSize), titleMenuHeadingX, titleMenuHeadingY, uiColorText)

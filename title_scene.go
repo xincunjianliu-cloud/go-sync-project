@@ -175,12 +175,30 @@ const (
 	titleMenuHeadingFontSize = 30.0
 )
 
-func (s *TitleScene) Draw(screen *ebiten.Image) {
-	if s.game.TitleBgImg != nil {
-		screen.DrawImage(s.game.TitleBgImg, nil)
-	} else {
-		screen.Fill(color.RGBA{10, 10, 30, 255})
+// titleBackgroundColor はタイトル画面と、そこから開くオプション画面・ロード画面で共有する背景色（少し明るい黒）。
+var titleBackgroundColor = color.RGBA{28, 28, 28, 255}
+
+// titleLogoOffsetY はタイトル画面でロゴを画面中央から上へずらす量（下にメニューを置くため）。
+const titleLogoOffsetY = -120.0
+
+// drawTitleLogo は背景が透明なロゴ画像を画面中央に描く。offsetYで縦にだけずらせる。
+// エンディングの最後でも使う。
+func drawTitleLogo(screen, logo *ebiten.Image, offsetY, alpha float64) {
+	if logo == nil {
+		return
 	}
+	op := &ebiten.DrawImageOptions{}
+	op.GeoM.Translate(
+		float64((gameWidth-logo.Bounds().Dx())/2),
+		float64((gameHeight-logo.Bounds().Dy())/2)+offsetY,
+	)
+	op.ColorScale.ScaleAlpha(float32(alpha))
+	screen.DrawImage(logo, op)
+}
+
+func (s *TitleScene) Draw(screen *ebiten.Image) {
+	screen.Fill(titleBackgroundColor)
+	drawTitleLogo(screen, s.game.TitleLogoImg, titleLogoOffsetY, 1)
 
 	titleMenuFace := s.game.FontFace(22)
 	startY := 355.0
@@ -509,7 +527,7 @@ func (s *LoadSlotScene) Update(dt float64) Scene {
 }
 
 func (s *LoadSlotScene) Draw(screen *ebiten.Image) {
-	screen.Fill(color.RGBA{0, 0, 0, 255})
+	screen.Fill(titleBackgroundColor)
 	drawText(screen, "ロードメニュー", s.game.FontFace(titleMenuHeadingFontSize), titleMenuHeadingX, titleMenuHeadingY, uiColorText)
 	drawSlotList(screen, s.game, s.slotIndex, s.slotData, s.slotThumbs, s.slotScroll.offset, slotCardStartX-80, slotCardStartY, false)
 	drawBackButton(screen, s.game)

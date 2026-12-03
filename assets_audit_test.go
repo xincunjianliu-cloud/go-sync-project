@@ -94,7 +94,7 @@ func TestListUnreferencedImages(t *testing.T) {
 	if err := BuildObjectiveAndMapIndex(); err != nil {
 		t.Fatal(err)
 	}
-	used := map[string]bool{"assets/images/title/title_bg.png": true}
+	used := map[string]bool{"assets/images/title/title_logo.png": true}
 	for _, a := range deferredAssetAssignments() {
 		used[a.path] = true
 	}
