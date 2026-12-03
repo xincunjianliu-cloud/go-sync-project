@@ -229,15 +229,13 @@ func (s *FieldScene) skillUpgradeTutorialBox(page int) *battleTutorialBox {
 		windowW := float64(s.game.SkillPanelImg.Bounds().Dx())
 		windowX := battleSubCmdCenterX - windowW/2
 		windowY := battleSubCmdCenterY - float64(s.game.SkillPanelImg.Bounds().Dy())/2
-		lvFace := s.game.FontFace(battleSubSkillFontSize)
+		lvFace := s.game.FontFace(battleSubLevelFontSize)
 		lvW := text.Advance(skillLvText(skillUpgradeTutorialMockLevel), lvFace)
 		leftArrowW := text.Advance(skillLvLeftArrow, lvFace)
 		rightArrowW := text.Advance(skillLvRightArrow, lvFace)
-		blockLeftX, _ := battleSubPanelLevelPoint(windowX, windowY, 0)
-		leftX := blockLeftX
+		leftX, textY := battleSubPanelLevelPoint(windowX, windowY, 0)
 		lvX := leftX + leftArrowW + battleSubLvGap
 		blockRightX := lvX + lvW + battleSubLvGap + rightArrowW
-		_, textY := battleSubPanelTextPoint(windowX, windowY, 0)
 		rowH := lvFace.Metrics().HAscent + lvFace.Metrics().HDescent
 
 		// drawBattleLevelSwitchMockup draws this panel through

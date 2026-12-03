@@ -20,7 +20,7 @@ import (
 )
 
 const (
-	fontPath = "assets/fonts/k8x12.ttf"
+	fontPath = "assets/fonts/RocknRollOne-Regular.ttf"
 	outDir   = "web"
 	glyph    = "七"
 

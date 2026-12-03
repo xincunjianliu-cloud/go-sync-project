@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"image/color"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/hajimehoshi/ebiten/v2"
@@ -145,32 +144,67 @@ func (s *BalanceScene) Update(dt float64) Scene {
 type balanceButton struct {
 	rect     tapRect
 	label    string
-	sub      string // 2行目(小さい字)
+	sub      string   // 2行目
+	stats    []string // 空でなければ、labelを左に寄せて能力表の列に並べる
 	selected bool
 	strong   bool // 目立たせる(戦う など)
 	disabled bool
-	size     float64 // 字の大きさ(0なら16)
 	action   func()
 }
 
 const (
+	balFont    = 20.0
+	balFontBig = 30.0
+	balLineH   = 26.0
+)
+
+const (
 	balLeftX  = 16.0
-	balLeftW  = 440.0
-	balRightX = 472.0
-	balRightW = 472.0
+	balLeftW  = 568.0
+	balRightX = 600.0
+	balRightW = 344.0
 
-	balRow1Y   = 72.0
-	balRow2Y   = 126.0
-	balRowH    = 46.0
-	balTableY  = 186.0
-	balLineupY = 318.0
-	balFightY  = 478.0
-	balFightH  = 50.0
+	balStatusY  = 34.0
+	balRow1Y    = 66.0
+	balRow2Y    = 116.0
+	balRowH     = 44.0
+	balControlX = balLeftX + 100
+	balTableY   = 166.0
+	balLineupY  = 304.0
+	balEnemyY   = 334.0
+	balEnemyH   = 32.0
+	balEnemyGap = 3.0
+	balFightY   = 478.0
+	balFightH   = 50.0
 
-	balGridCols = 3
+	balGridCols = 2
 	balGridRows = 5
 	balGridGap  = 8.0
+
+	balHalfW  = 460.0
+	balHalfX2 = gameWidth - balLeftX - balHalfW
+
+	balResultY    = 140.0
+	balResultRowH = 34.0
+	balProblemY   = 72.0
+	balProblemH   = 28.0
 )
+
+// balStatTable は能力表1つ分の列。数値は列の右端にそろえる。
+type balStatTable struct {
+	nameW, colW float64
+	labels      []string
+}
+
+// 敵はMPを使わず運も無いので、味方とは列を分ける。どちらも4桁まで隣に
+// くっつかない。敵の名前の幅には、いちばん長い「ジャイアントバット1」が入る。
+var (
+	balPartyTable = balStatTable{80, 60, []string{"HP", "MP", "攻撃", "魔法", "防御", "魔防", "速さ", "運"}}
+	balEnemyTable = balStatTable{156, 63, []string{"HP", "攻撃", "魔法", "防御", "魔防", "速さ"}}
+)
+
+// colX は列iの右端。
+func (t *balStatTable) colX(i int) float64 { return balLeftX + t.nameW + float64(i+1)*t.colW }
 
 var (
 	balColorBg     = color.NRGBA{20, 22, 32, 255}
@@ -183,19 +217,21 @@ var (
 
 func (s *BalanceScene) buttons() []balanceButton {
 	reload := balanceButton{
-		rect: tapRect{780, 10, 164, 48}, label: "シートを読み直す", disabled: s.loading, action: s.reload,
+		rect: tapRect{780, 8, 164, 48}, label: "シートを読み直す", disabled: s.loading, action: s.reload,
 	}
+	left := tapRect{balLeftX, balFightY, balHalfW, balFightH}
+	right := tapRect{balHalfX2, balFightY, balHalfW, balFightH}
 	switch {
 	case len(s.problems) > 0:
 		return []balanceButton{
-			{rect: tapRect{balLeftX, balFightY, 450, balFightH}, label: "直したので読み直す", strong: true, disabled: s.loading, size: 20, action: s.reload},
-			{rect: tapRect{494, balFightY, 450, balFightH}, label: "直さずに続ける", size: 20, action: func() { s.problems = nil }},
+			{rect: left, label: "直したので読み直す", strong: true, disabled: s.loading, action: s.reload},
+			{rect: right, label: "直さずに続ける", action: func() { s.problems = nil }},
 		}
 	case s.result != nil:
 		return []balanceButton{
 			reload,
-			{rect: tapRect{balLeftX, balFightY, 450, balFightH}, label: "もう一度", strong: true, disabled: s.loading || len(s.setup.Enemies) == 0, size: 20, action: s.fight},
-			{rect: tapRect{494, balFightY, 450, balFightH}, label: "条件を変える", size: 20, action: func() { s.result = nil }},
+			{rect: left, label: "もう一度", strong: true, disabled: s.loading || len(s.setup.Enemies) == 0, action: s.fight},
+			{rect: right, label: "条件を変える", action: func() { s.result = nil }},
 		}
 	}
 	return append([]balanceButton{reload}, s.setupButtons()...)
@@ -206,19 +242,19 @@ func (s *BalanceScene) setupButtons() []balanceButton {
 	add := func(b balanceButton) { out = append(out, b) }
 
 	for i, step := range []int{-5, -1, 1, 5} {
-		x := balLeftX + 100 + float64(i)*66
+		x := balControlX + float64(i)*72
 		if step > 0 {
-			x += 80 // 真ん中に今のレベルを出す
+			x += 88 // 真ん中に今のレベルを出す
 		}
 		next := max(1, min(s.setup.Level+step, maxPlayerLevel))
 		add(balanceButton{
-			rect: tapRect{x, balRow1Y, 60, balRowH}, label: fmt.Sprintf("%+d", step),
+			rect: tapRect{x, balRow1Y, 64, balRowH}, label: fmt.Sprintf("%+d", step),
 			disabled: next == s.setup.Level, action: func() { s.setup.Level = next },
 		})
 	}
 	for lv := 1; lv <= maxSkillLevel; lv++ {
 		add(balanceButton{
-			rect: tapRect{balLeftX + 100 + float64(lv-1)*54, balRow2Y, 48, balRowH}, label: fmt.Sprint(lv),
+			rect: tapRect{balControlX + float64(lv-1)*64, balRow2Y, 56, balRowH}, label: fmt.Sprint(lv),
 			selected: s.setup.SkillLv == lv, action: func() { s.setup.SkillLv = lv },
 		})
 	}
@@ -227,20 +263,22 @@ func (s *BalanceScene) setupButtons() []balanceButton {
 		gauge = "ゲージ あり"
 	}
 	add(balanceButton{
-		rect: tapRect{balLeftX + balLeftW - 130, balRow2Y, 130, balRowH}, label: gauge,
+		rect: tapRect{balLeftX + balLeftW - 140, balRow2Y, 140, balRowH}, label: gauge,
 		selected: s.setup.Gauge, action: func() { s.setup.Gauge = !s.setup.Gauge },
 	})
 
 	for i, name := range s.setup.Enemies {
 		e, _ := balanceEnemyStats(name)
 		add(balanceButton{
-			rect:   tapRect{balLeftX, balLineupY + 20 + float64(i)*34, balLeftW, 31},
-			label:  fmt.Sprintf("%s  HP%d 攻%d/%d 防%d/%d 速%d", e.Name, e.HP, e.PhysAtk, e.MagicAtk, e.PhysDef, e.MagicDef, e.Spd),
+			rect:  tapRect{balLeftX, balEnemyY + float64(i)*(balEnemyH+balEnemyGap), balLeftW, balEnemyH},
+			label: e.Name,
+			stats: []string{fmt.Sprint(e.HP), fmt.Sprint(e.PhysAtk), fmt.Sprint(e.MagicAtk),
+				fmt.Sprint(e.PhysDef), fmt.Sprint(e.MagicDef), fmt.Sprint(e.Spd)},
 			action: func() { s.setup.Enemies = slices.Delete(s.setup.Enemies, i, i+1) },
 		})
 	}
 	add(balanceButton{
-		rect: tapRect{balLeftX, balFightY, balLeftW, balFightH}, label: "戦う", strong: true, size: 22,
+		rect: tapRect{balLeftX, balFightY, balLeftW, balFightH}, label: "戦う", strong: true,
 		disabled: s.loading || len(s.setup.Enemies) == 0, action: s.fight,
 	})
 
@@ -299,18 +337,18 @@ func (s *BalanceScene) pages() [][]string {
 
 func (s *BalanceScene) Draw(screen *ebiten.Image) {
 	screen.Fill(balColorBg)
-	g := s.game
+	face := s.game.FontFace(balFont)
 
 	title, titleColor := "お試しモード", uiColorSelect
 	if len(s.problems) > 0 {
 		title, titleColor = "シートを読めませんでした", uiColorDanger
 	}
-	drawText(screen, title, g.FontFace(22), balLeftX, 8, titleColor)
+	drawText(screen, title, face, balLeftX, 6, titleColor)
 	sub := s.status
 	if s.notice != "" {
 		sub = s.notice
 	}
-	drawText(screen, sub, g.FontFace(16), balLeftX, 38, balColorSub)
+	drawText(screen, sub, face, balLeftX, balStatusY, balColorSub)
 
 	switch {
 	case len(s.problems) > 0:
@@ -338,54 +376,70 @@ func (s *BalanceScene) drawButton(screen *ebiten.Image, b balanceButton) {
 	}
 	fillRect(screen, b.rect.x, b.rect.y, b.rect.w, b.rect.h, bg)
 	strokeRectInside(screen, b.rect, 2, line)
-	size := b.size
-	if size == 0 {
-		size = 16
-	}
+	face := s.game.FontFace(balFont)
 	cx, cy := b.rect.x+b.rect.w/2, b.rect.y+b.rect.h/2
-	if b.sub != "" {
-		drawTextAligned(screen, b.sub, s.game.FontFace(16), cx, cy+13, balColorSub, text.AlignCenter, text.AlignCenter)
-		cy -= 11
+	switch {
+	case b.stats != nil:
+		y := cy - balFont/2
+		s.drawStatRow(screen, &balEnemyTable, b.label, b.stats, y, fg)
+		drawText(screen, "×", face, b.rect.x+b.rect.w-24, y, balColorSub)
+		return
+	case b.sub != "":
+		drawTextAligned(screen, b.sub, face, cx, cy+balLineH/2, balColorSub, text.AlignCenter, text.AlignCenter)
+		cy -= balLineH / 2
 	}
-	drawTextAligned(screen, b.label, s.game.FontFace(size), cx, cy, fg, text.AlignCenter, text.AlignCenter)
+	drawTextAligned(screen, b.label, face, cx, cy, fg, text.AlignCenter, text.AlignCenter)
+}
+
+// drawStatRow は能力表の1行を描く。数値は右にそろえる。
+func (s *BalanceScene) drawStatRow(screen *ebiten.Image, t *balStatTable, name string, stats []string, y float64, clr color.Color) {
+	face := s.game.FontFace(balFont)
+	drawText(screen, name, face, balLeftX+6, y, clr)
+	for i, v := range stats {
+		drawTextAligned(screen, v, face, t.colX(i), y, clr, text.AlignEnd, text.AlignStart)
+	}
 }
 
 func (s *BalanceScene) drawSetup(screen *ebiten.Image) {
 	g := s.game
-	face := g.FontFace(16)
-	drawTextAligned(screen, "レベル", face, balLeftX, balRow1Y+balRowH/2, uiColorText, text.AlignStart, text.AlignCenter)
-	drawTextAligned(screen, fmt.Sprint(s.setup.Level), g.FontFace(30), balLeftX+100+2*66+37, balRow1Y+balRowH/2, uiColorSelect, text.AlignCenter, text.AlignCenter)
-	drawTextAligned(screen, "技のレベル", face, balLeftX, balRow2Y+balRowH/2, uiColorText, text.AlignStart, text.AlignCenter)
+	face := g.FontFace(balFont)
+	const rowTextY = (balRowH - balFont) / 2
+	drawText(screen, "レベル", face, balLeftX, balRow1Y+rowTextY, uiColorText)
+	drawText(screen, "技のレベル", face, balLeftX, balRow2Y+rowTextY, uiColorText)
+	drawTextAligned(screen, fmt.Sprint(s.setup.Level), g.FontFace(balFontBig), balControlX+2*72+40, balRow1Y+balRowH/2, uiColorSelect, text.AlignCenter, text.AlignCenter)
 
 	// 味方の能力。技を上げた分も足した、戦闘で実際に使う値を出す。
-	small := g.FontFace(16)
-	cols := []string{"HP", "MP", "攻", "魔", "防", "魔防", "速", "運"}
-	colX := func(i int) float64 { return balLeftX + 110 + float64(i)*47 }
-	for i, c := range cols {
-		drawTextAligned(screen, c, small, colX(i), balTableY, balColorSub, text.AlignEnd, text.AlignStart)
-	}
+	s.drawStatRow(screen, &balPartyTable, "", balPartyTable.labels, balTableY, balColorSub)
 	for i := range partySize {
-		y := balTableY + 24 + float64(i)*24
-		drawText(screen, PlayerNames[i], small, balLeftX, y, uiColorText)
 		st := s.setup.partyStats(i)
-		for j, v := range []int{st.HP, st.MP, st.PhysAtk, st.MagicAtk, st.PhysDef, st.MagicDef, st.Spd, st.Luck} {
-			drawTextAligned(screen, fmt.Sprint(v), small, colX(j), y, uiColorText, text.AlignEnd, text.AlignStart)
+		var cells []string
+		for _, v := range []int{st.HP, st.MP, st.PhysAtk, st.MagicAtk, st.PhysDef, st.MagicDef, st.Spd, st.Luck} {
+			cells = append(cells, fmt.Sprint(v))
 		}
+		s.drawStatRow(screen, &balPartyTable, PlayerNames[i], cells, balTableY+float64(i+1)*balLineH, uiColorText)
 	}
 
-	label := fmt.Sprintf("戦う相手 %d/%d(押すと外す) 攻・防は物理/魔法", len(s.setup.Enemies), maxEnemies)
 	if len(s.setup.Enemies) == 0 {
-		label = "右の一覧から、戦う相手を選んでください"
+		drawText(screen, "右の一覧から、戦う相手を選んでください", face, balLeftX, balLineupY, balColorSub)
+		return
 	}
-	drawText(screen, label, small, balLeftX, balLineupY, balColorSub)
+	label := fmt.Sprintf("戦う相手 %d/%d", len(s.setup.Enemies), maxEnemies)
+	s.drawStatRow(screen, &balEnemyTable, label, balEnemyTable.labels, balLineupY, balColorSub)
 }
 
 func (s *BalanceScene) drawProblems(screen *ebiten.Image) {
-	face := s.game.FontFace(16)
-	const top, lineH, maxLines = 72.0, 24.0, 16
+	face := s.game.FontFace(balFont)
+	for i, l := range problemLines(s.problems, face) {
+		drawText(screen, l, face, balLeftX, balProblemY+float64(i)*balProblemH, uiColorText)
+	}
+}
+
+// problemLines は画面に入るだけのまちがいを、折り返した行にして返す。
+func problemLines(problems []string, face text.Face) []string {
+	const maxLines = 14
 	var lines []string
 	shown := 0
-	for _, p := range s.problems {
+	for _, p := range problems {
 		wrapped := wrapByWidth("・"+p, face, gameWidth-balLeftX*2)
 		// 最後の1行は「ほか○件」のために空けておく。
 		if len(lines)+len(wrapped) > maxLines-1 {
@@ -394,12 +448,10 @@ func (s *BalanceScene) drawProblems(screen *ebiten.Image) {
 		lines = append(lines, wrapped...)
 		shown++
 	}
-	if rest := len(s.problems) - shown; rest > 0 {
+	if rest := len(problems) - shown; rest > 0 {
 		lines = append(lines, fmt.Sprintf("ほか%d件", rest))
 	}
-	for i, l := range lines {
-		drawText(screen, l, face, balLeftX, top+float64(i)*lineH, uiColorText)
-	}
+	return lines
 }
 
 func (s *BalanceScene) drawResult(screen *ebiten.Image) {
@@ -411,33 +463,32 @@ func (s *BalanceScene) drawResult(screen *ebiten.Image) {
 	case balanceFled:
 		outcome, clr = "逃げた", uiColorText
 	}
-	drawText(screen, outcome, g.FontFace(40), balLeftX, 76, clr)
+	drawText(screen, outcome, g.FontFace(balFontBig*4/3), balLeftX, 72, clr)
 
-	face := g.FontFace(20)
+	face := g.FontFace(balFont)
 	sec := int(r.Seconds)
-	drawText(screen, fmt.Sprintf("時間 %d分%02d秒", sec/60, sec%60), face, 200, 76, uiColorText)
-	drawText(screen, fmt.Sprintf("味方全体の残りHP %d%%", percent(r.PartyHPRatio)), face, 200, 104, uiColorText)
+	drawText(screen, fmt.Sprintf("時間 %d分%02d秒", sec/60, sec%60), face, 184, 70, uiColorText)
+	drawText(screen, fmt.Sprintf("味方全体の残りHP %d％", percent(r.PartyHPRatio)), face, 184, 98, uiColorText)
 	gauge := "なし"
 	if r.Setup.Gauge {
 		gauge = "あり"
 	}
-	drawTextAligned(screen, fmt.Sprintf("レベル%d 技%d ゲージ%s", r.Setup.Level, r.Setup.SkillLv, gauge),
-		g.FontFace(16), gameWidth-balLeftX, 80, balColorSub, text.AlignEnd, text.AlignStart)
+	drawText(screen, fmt.Sprintf("レベル %d  技のレベル %d  ゲージ %s", r.Setup.Level, r.Setup.SkillLv, gauge), face, 500, 70, balColorSub)
 
-	y := 152.0
+	y := balResultY
 	for i := range partySize {
 		s.drawResultRow(screen, y, PlayerNames[i], r.HP[i], r.MaxHP[i], fmt.Sprintf("MP %d/%d", r.MP[i], r.MaxMP[i]))
-		y += 34
+		y += balResultRowH
 	}
-	y += 14
+	y += 12
 	for i, name := range r.EnemyNames {
 		s.drawResultRow(screen, y, name, r.EnemyHP[i], r.EnemyMaxHP[i], "")
-		y += 34
+		y += balResultRowH
 	}
 }
 
 func (s *BalanceScene) drawResultRow(screen *ebiten.Image, y float64, name string, hp, maxHP int, extra string) {
-	face := s.game.FontFace(18)
+	face := s.game.FontFace(balFont)
 	ratio := 0.0
 	if maxHP > 0 {
 		ratio = max(0, float64(hp)/float64(maxHP))
@@ -447,12 +498,15 @@ func (s *BalanceScene) drawResultRow(screen *ebiten.Image, y float64, name strin
 		clr = uiColorDisabled
 	}
 	drawText(screen, name, face, balLeftX, y, clr)
-	const barX, barW = 220.0, 240.0
-	fillRect(screen, barX, y+4, barW, 12, balColorButton)
-	fillRect(screen, barX, y+4, barW*ratio, 12, balColorBar)
-	drawTextAligned(screen, fmt.Sprintf("%d/%d", hp, maxHP), face, 600, y, clr, text.AlignEnd, text.AlignStart)
-	drawTextAligned(screen, fmt.Sprintf("%d%%", percent(ratio)), face, 680, y, clr, text.AlignEnd, text.AlignStart)
-	drawText(screen, strings.TrimSpace(extra), face, 730, y, balColorSub)
+	const barX, barW, barH = 184.0, 270.0, 16.0
+	fillRect(screen, barX, y+4, barW, barH, balColorButton)
+	fillRect(screen, barX, y+4, barW*ratio, barH, balColorBar)
+	right := func(str string, x float64) {
+		drawTextAligned(screen, str, face, x, y, clr, text.AlignEnd, text.AlignStart)
+	}
+	right(fmt.Sprintf("%d/%d", hp, maxHP), 610)
+	right(fmt.Sprintf("%d％", percent(ratio)), 686)
+	drawText(screen, extra, face, 720, y, balColorSub)
 }
 
 // percent は割合を%にする。少しでも残っていれば0%とは出さない。

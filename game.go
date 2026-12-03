@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"fmt"
 	"image"
 	"image/color"
@@ -261,23 +260,6 @@ const (
 	FadeLoading
 )
 
-func (g *Game) FontFace(size float64) text.Face {
-	if f, ok := multiFaceCache[size]; ok {
-		return f
-	}
-	base := &text.GoTextFace{Source: g.fontSource, Size: size}
-	// triangleFallbackFace is listed first so its "▶"/"◀"/"▼" glyphs are
-	// always used, even though k8x12.ttf has its own (differently sized)
-	// "▼" outline — MultiFace resolves each rune to the first face that
-	// claims it.
-	mf, err := text.NewMultiFace(triangleFallbackFace(size), base)
-	if err != nil {
-		panic(err)
-	}
-	multiFaceCache[size] = mf
-	return mf
-}
-
 func generateLightMaskImage(size int) *ebiten.Image {
 	img := image.NewRGBA(image.Rect(0, 0, size, size))
 	cx, cy := float64(size)/2, float64(size)/2
@@ -418,15 +400,15 @@ func (g *Game) loadBootAssetsAsync() {
 	// 届いてデコードできた時点でフェードインさせる(pumpBootAssets)。
 	assetStore.request(bgmTitle, prioSoon)
 	prefetchAssetBytes([]string{
-		"assets/fonts/k8x12.ttf",
+		gameFontPath,
 		"assets/images/title/title_bg.png",
 	})
 
-	fontData, err := loadAssetBytesCached("assets/fonts/k8x12.ttf")
+	fontData, err := loadAssetBytesCached(gameFontPath)
 	if err != nil {
 		log.Fatal("フォントファイルの読み込みに失敗しました: ", err)
 	}
-	source, err := text.NewGoTextFaceSource(bytes.NewReader(fontData))
+	source, err := newGameFontSource(fontData)
 	if err != nil {
 		log.Fatal("フォントソースの生成に失敗しました: ", err)
 	}

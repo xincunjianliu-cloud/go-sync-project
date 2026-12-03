@@ -399,6 +399,7 @@ func (s *BattleScene) drawSkillSubMenu(screen *ebiten.Image) {
 
 	skillListFace := s.game.FontFace(battleSubSkillFontSize)
 	skillListArrowGap := text.Advance("▶ ", skillListFace)
+	lvFace := s.game.FontFace(battleSubLevelFontSize)
 
 	for i, sk := range skills {
 		if !s.game.IsSkillUnlocked(p, i) {
@@ -427,34 +428,32 @@ func (s *BattleScene) drawSkillSubMenu(screen *ebiten.Image) {
 
 		row := s.game.SkillDisplayRow(p, i)
 		baseX, baseY := battleSubPanelTextPoint(windowX, windowY, row)
+		baseY += battleSubSkillNameY
 		if selected {
 			drawText(screen, "▶", skillListFace, baseX-skillListArrowGap, baseY, arrowCol)
 		}
 		drawText(screen, label, skillListFace, baseX, baseY, textCol)
 
-		_, _, leftX, lvX, rightX, textY := s.skillLevelArrowRects(s.game.SkillDisplayRow(p, i), lv, skillListFace)
+		_, _, leftX, lvX, rightX, textY := s.skillLevelArrowRects(row, lv, lvFace)
 
-		drawText(screen, skillLvText(lv), skillListFace, lvX, textY, textCol)
+		drawText(screen, skillLvText(lv), lvFace, lvX, textY, textCol)
 
 		if curLv > 1 {
 			leftCol := textCol
 			if lv <= 1 {
 				leftCol = uiColorDisabled
 			}
-			drawText(screen, skillLvLeftArrow, skillListFace, leftX, textY, leftCol)
+			drawText(screen, skillLvLeftArrow, lvFace, leftX, textY, leftCol)
 
 			rightCol := textCol
 			if lv >= curLv {
 				rightCol = uiColorDisabled
 			}
-			drawText(screen, skillLvRightArrow, skillListFace, rightX, textY, rightCol)
+			drawText(screen, skillLvRightArrow, lvFace, rightX, textY, rightCol)
 		}
 
-		mpOp := &text.DrawOptions{}
-		mpX, _ := battleSubPanelMPPoint(windowX, windowY, row)
-		mpOp.GeoM.Translate(mpX, baseY)
-		mpOp.ColorScale.ScaleWithColor(textCol)
-		text.Draw(screen, costText, skillListFace, mpOp)
+		mpX, mpY := battleSubPanelMPPoint(windowX, windowY, row)
+		drawText(screen, costText, s.game.FontFace(battleSubMPFontSize), mpX, mpY, textCol)
 	}
 }
 

@@ -69,6 +69,10 @@ jobs:
           fi
           after=$(du -sb web/assets/images | cut -f1)
           echo "PNG: ${before} -> ${after} bytes"
+      - name: Remove unused kanji from the font
+        # 公開用のコピーだけ。使う漢字はコードと素材から毎回調べ直すので、文章を
+        # 変えても手直しはいらない。
+        run: go run ./tools/subsetfont web/assets/fonts/RocknRollOne-Regular.ttf
       - name: Write wasm size for the download progress bar
         # GitHub Pagesはwasmを圧縮して送るので、ブラウザ側では本来の大きさが
         # 分からない。index.htmlの__WASM_SIZE__を最終的なファイルサイズに置き換える。

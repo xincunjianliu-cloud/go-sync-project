@@ -550,26 +550,7 @@
          "draworder":"topdown",
          "id":19,
          "name":"\u3057\u304b\u3051",
-         "objects":[
-                {
-                 "height":32,
-                 "id":8,
-                 "name":"",
-                 "opacity":1,
-                 "properties":[
-                        {
-                         "name":"\u4e2d\u8eab",
-                         "propertytype":"\u30a2\u30a4\u30c6\u30e0",
-                         "type":"string",
-                         "value":"\u30d5\u30a1\u30a4\u30ca\u30eb\u3070\u3093\u305d\u3053\u30c9\u30ea\u30f3\u30af"
-                        }],
-                 "rotation":0,
-                 "type":"\u5b9d\u7bb1",
-                 "visible":true,
-                 "width":63,
-                 "x":33,
-                 "y":-30
-                }],
+         "objects":[],
          "opacity":1,
          "type":"objectgroup",
          "visible":true,

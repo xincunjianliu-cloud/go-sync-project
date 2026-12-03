@@ -12,8 +12,6 @@ import (
 const (
 	ctrlIconR        = 12.0
 	ctrlIconLabelGap = 6.0
-	ctrlCellW        = 78.0
-	ctrlMarginRight  = 16.0
 	ctrlMarginTop    = 18.0
 	ctrlKeyHintGapY  = 4.0
 
@@ -25,9 +23,11 @@ func ctrlRowY() float64 {
 	return ctrlMarginTop
 }
 
+// ctrlIconX はオート・ログ・スキップのアイコンの中心。右の文字の長さに合わせてある。
+var ctrlIconX = [...]float64{696, 788, 864}
+
 func ctrlIconXAt(index int) float64 {
-	startX := float64(gameWidth) - ctrlMarginRight - ctrlCellW*3 + ctrlIconR
-	return startX + ctrlCellW*float64(index)
+	return ctrlIconX[index]
 }
 
 func msgControlPanelRect() (x, y, w, h float64) {

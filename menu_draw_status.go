@@ -17,6 +17,7 @@ const (
 	slotNumOffsetX = 53.0
 	slotNumYRatio  = 0.5
 	slotNumSize    = 30.0
+	slotAutoSize   = 24.0
 
 	slotThumbOffsetX = 323.5
 	slotThumbYRatio  = 0.5
@@ -285,11 +286,11 @@ func drawSlotList(screen *ebiten.Image, g *Game, selectedIndex int, slotData [sa
 		numOp.PrimaryAlign = text.AlignCenter
 		numOp.SecondaryAlign = text.AlignCenter
 		numOp.ColorScale.ScaleWithColor(uiColorText)
-		slotLabel := fmt.Sprintf("%02d", i)
+		slotLabel, slotLabelSize := fmt.Sprintf("%02d", i), slotNumSize
 		if i == 0 {
-			slotLabel = "AUTO"
+			slotLabel, slotLabelSize = "AUTO", slotAutoSize
 		}
-		text.Draw(dst, slotLabel, g.FontFace(slotNumSize), numOp)
+		text.Draw(dst, slotLabel, g.FontFace(slotLabelSize), numOp)
 
 		thumbX := cardX + slotThumbOffsetX
 		thumbY := cardY + cardH*slotThumbYRatio - slotThumbH/2
@@ -310,7 +311,7 @@ func drawSlotList(screen *ebiten.Image, g *Game, selectedIndex int, slotData [sa
 			drawText(dst, d.SavedAt, slotTextFace, tx, ty+slotTextLineGap*2, uiColorText)
 
 			playTime := FormatPlayTime(d.PlayTime)
-			drawText(dst, playTime, slotTextFace, thumbX-text.Advance(playTime, slotTextFace)-slotTextThumbGap, ty+slotTextLineGap*2, uiColorText)
+			drawText(dst, playTime, slotTextFace, thumbX-text.Advance(playTime, slotTextFace)-slotTextThumbGap, ty+slotTextLineGap, uiColorText)
 		}
 	}
 

@@ -21,6 +21,13 @@ func (s *BattleScene) currentItemDescription() string {
 	return def.Description
 }
 
+// battleItemNameScaleX はアイテムの名前を横に縮める割合。長い名前だけ、個数に
+// 重ならない幅まで縮める。
+func battleItemNameScaleX(name, count string, face text.Face) float64 {
+	room := battleSubCountLocalX - text.Advance(count, face) - battleSubItemCountGap - battleSubTextLocalX
+	return min(1, room/text.Advance(name, face))
+}
+
 func (s *BattleScene) drawItemSubMenu(screen *ebiten.Image) {
 	windowX, windowY, _, _ := s.battleSubPanelOrigin()
 
@@ -55,20 +62,19 @@ func (s *BattleScene) drawItemSubMenu(screen *ebiten.Image) {
 		}
 
 		itemFace := s.game.FontFace(18)
-		row := i - firstVisible
 		baseX, rowY := battleSubPanelTextPoint(windowX, windowY, i)
 		baseY := rowY - scrollOffset*battleSubRowHeight
 		if selected {
 			drawText(dst, "▶", itemFace, baseX-text.Advance("▶ ", itemFace), baseY, labelCol)
 		}
-		drawText(dst, def.Name, itemFace, baseX, baseY, labelCol)
+		count := fmt.Sprintf("x%d", slot.Count)
+		nameOp := &text.DrawOptions{}
+		nameOp.GeoM.Scale(battleItemNameScaleX(def.Name, count, itemFace), 1)
+		nameOp.GeoM.Translate(baseX, baseY)
+		nameOp.ColorScale.ScaleWithColor(labelCol)
+		text.Draw(dst, def.Name, itemFace, nameOp)
 
-		countOp := &text.DrawOptions{}
-		countOp.PrimaryAlign = text.AlignEnd
-		countX, _ := battleSubPanelMPPoint(windowX, windowY, row)
-		countOp.GeoM.Translate(countX, baseY)
-		countOp.ColorScale.ScaleWithColor(labelCol)
-		text.Draw(dst, fmt.Sprintf("x%d", slot.Count), itemFace, countOp)
+		drawTextAligned(dst, count, itemFace, windowX+battleSubCountLocalX, baseY, labelCol, text.AlignEnd, text.AlignStart)
 	}
 
 	barX, trackY, trackHeight, thumbY, thumbH, ok := s.battleItemScrollBarGeometryAtOffset(len(items), firstVisible, min(firstVisible+visibleRows, len(items)), scrollOffset)

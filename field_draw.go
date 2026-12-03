@@ -751,7 +751,7 @@ func (s *FieldScene) drawChoiceUI(screen *ebiten.Image, camX, camY float64) {
 
 	drawText(screen, s.choiceQuestion, face, bx+10, by+10, uiColorText)
 
-	choiceArrowGap := text.Advance("▶", face)
+	choiceArrowGap := text.Advance("▶ ", face)
 	for i, opt := range s.choiceOptions {
 		baseX, baseY := bx+10, by+40+float64(i)*24
 		if i == s.choiceIndex {

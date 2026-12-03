@@ -19,13 +19,24 @@ const (
 	battleSubTextLocalX         = 7.0
 	battleSubLabelLocalY        = 18.0
 	battleSubRowHeight          = 35.0
-	battleSubMPLocalX           = 160.0
-	battleSubLevelLocalX        = 117.0
-	battleSubLvGap              = 2.0
-	battleSubLvHitPadX          = 5.0
+	battleSubCountLocalX        = 176.0 // アイテムの個数(右端)
+	battleSubItemCountGap       = 5.0   // 名前と個数の間
 	battleSubSkillFontSize      = 18.0
 	battleItemScrollBarRightGap = 6.0
 	battleItemScrollBarTrackH   = 198.5
+
+	// スキルの1行は、左に名前とその下のMP、右に「◀Lv1▶」を置く。縦の位置は
+	// battleSubPanelTextPointのyからのずれで、3つ合わせた真ん中がCenterYになる。
+	battleSubSkillCenterY  = 10.0
+	battleSubSkillNameY    = -6.0
+	battleSubSkillMPX      = 8.0 // 名前の左端から
+	battleSubSkillMPY      = 11.0
+	battleSubMPFontSize    = 14.0
+	battleSubLevelLocalX   = 140.0
+	battleSubLevelY        = battleSubSkillCenterY - battleSubLevelFontSize/2
+	battleSubLevelFontSize = 16.0
+	battleSubLvGap         = 1.0
+	battleSubLvHitPadX     = 8.0
 
 	skillLvLeftArrow  = "◀"
 	skillLvRightArrow = "▶"
@@ -46,14 +57,16 @@ func battleSubPanelTextPoint(windowX, windowY float64, row int) (x, y float64) {
 		windowY + battleSubLabelLocalY + float64(row)*battleSubRowHeight
 }
 
+// battleSubPanelMPPoint はスキルのMPの左上。
 func battleSubPanelMPPoint(windowX, windowY float64, row int) (x, y float64) {
-	_, textY := battleSubPanelTextPoint(windowX, windowY, row)
-	return windowX + battleSubMPLocalX, textY
+	textX, textY := battleSubPanelTextPoint(windowX, windowY, row)
+	return textX + battleSubSkillMPX, textY + battleSubSkillMPY
 }
 
+// battleSubPanelLevelPoint はスキルの「◀Lv1▶」の左上。
 func battleSubPanelLevelPoint(windowX, windowY float64, row int) (x, y float64) {
 	_, textY := battleSubPanelTextPoint(windowX, windowY, row)
-	return windowX + battleSubLevelLocalX, textY
+	return windowX + battleSubLevelLocalX, textY + battleSubLevelY
 }
 
 // battleSkillPanelPivot is the point drawSkillSubMenuEnlarged scales the panel
@@ -95,12 +108,13 @@ func (s *BattleScene) isTapOutsideBattleSubPanel() bool {
 	return false
 }
 
+// battleSubRowRect はスキル1行ぶんの押せる範囲。
 func (s *BattleScene) battleSubRowRect(row int) tapRect {
 	windowX, windowY, windowW, _ := s.battleSubPanelOrigin()
 	_, y := battleSubPanelTextPoint(windowX, windowY, row)
 	return tapRect{
 		x: windowX,
-		y: y - battleSubRowHeight/2,
+		y: y + battleSubSkillCenterY - battleSubRowHeight/2,
 		w: windowW,
 		h: battleSubRowHeight,
 	}
@@ -193,18 +207,16 @@ func (s *BattleScene) battleItemScrollBarGeometryAtOffset(itemCount, firstVisibl
 
 func (s *BattleScene) skillLevelArrowRects(row, lv int, face text.Face) (leftRect, rightRect tapRect, leftX, lvX, rightX, textY float64) {
 	windowX, windowY, _, _ := s.battleSubPanelOrigin()
-	_, textY = battleSubPanelTextPoint(windowX, windowY, row)
+	leftX, textY = battleSubPanelLevelPoint(windowX, windowY, row)
 
 	lvW := text.Advance(skillLvText(lv), face)
 	leftArrowW := text.Advance(skillLvLeftArrow, face)
 	rightArrowW := text.Advance(skillLvRightArrow, face)
 
-	blockLeftX, _ := battleSubPanelLevelPoint(windowX, windowY, row)
-	leftX = blockLeftX
 	lvX = leftX + leftArrowW + battleSubLvGap
 	rightX = lvX + lvW + battleSubLvGap
 
-	rowTopY := textY - battleSubRowHeight/2
+	rowTopY := s.battleSubRowRect(row).y
 	leftRect = tapRect{x: leftX - battleSubLvHitPadX, y: rowTopY, w: leftArrowW + battleSubLvHitPadX*2, h: battleSubRowHeight}
 	rightRect = tapRect{x: rightX - battleSubLvHitPadX, y: rowTopY, w: rightArrowW + battleSubLvHitPadX*2, h: battleSubRowHeight}
 	return
@@ -215,7 +227,7 @@ func (s *BattleScene) handleSkillLevelArrowTaps(p int, skills []SkillDef) bool {
 	if len(pts) == 0 {
 		return false
 	}
-	face := s.game.FontFace(battleSubSkillFontSize)
+	face := s.game.FontFace(battleSubLevelFontSize)
 	for i, sk := range skills {
 		if !s.game.IsSkillUnlocked(p, i) {
 			continue

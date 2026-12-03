@@ -10,27 +10,10 @@ import (
 	"golang.org/x/image/math/fixed"
 )
 
-// assets/fonts/k8x12.ttf has no glyph for "▶"/"◀" (U+25B6/U+25C0) — the
-// characters used throughout the UI as the selection cursor — so text.Draw
-// falls back to drawing nothing (an empty tofu box). See the
-// project_k8x12_font_glyph_coverage memory for how this was confirmed by
-// inspecting the font's cmap directly.
-//
-// triangleGlyphFace synthesizes those two glyphs procedurally instead of
-// requiring a second font file: Glyph() below draws a plain hard-edged
-// "play button" triangle from scratch (three straight edges converging to a
-// point) — it does NOT reuse k8x12.ttf's outline data in any way, only its
-// own hand-tuned proportions (triWidthRatio/triHeightRatio). Its vertical
-// center is placed to match the actual ink-center of ordinary text in this
-// font (measured from "あ"/"項"'s glyph bounds at ppem 14: center ≈
-// -0.375*size from the baseline).
-//
-// k8x12.ttf DOES have its own "▼" (U+25BC) glyph, but its size/weight didn't
-// match the synthesized "▶"/"◀" cursor, so "▼" is synthesized here too
-// (as downTriangleRune) using the same construction, rotated 90°, so all
-// three read as one consistent set. FontFace() in game.go lists this face
-// BEFORE the real font in its MultiFace so these three runes always resolve
-// here instead of falling through to k8x12.ttf's own "▼" outline.
+// triangleGlyphFace は「▶」「◀」「▼」だけを描く。選択中の印などに使うこの3つは、
+// フォントに▶◀が無いので、直線3本の三角形をここで描く。▼はフォントにもあるが、
+// 大きさをそろえるために、同じ描き方で向きだけ変えたものを使う。
+// FontFace(game_font.go)がフォントより先に並べる。
 type triangleGlyphFace struct {
 	size float64
 }
@@ -50,11 +33,11 @@ const (
 	// rendered — not used anymore).
 	triWidthRatio   = 0.45
 	triHeightRatio  = 0.5837
-	triCenterRatio  = -0.375 // ink-center target, matched to real text
+	triCenterRatio  = -0.297 // 漢字と数字の真ん中の高さ(下線から)
 	triTopRatio     = triCenterRatio - triHeightRatio/2
 	triAdvanceRatio = 0.53
-	triAscentRatio  = 0.8337
-	triDescentRatio = 0.1663
+	triAscentRatio  = gameFontAscent * gameFontScale / 1000
+	triDescentRatio = gameFontDescent * gameFontScale / 1000
 
 	// downAdvanceRatio gives "▼" some side padding beyond its own spread
 	// (downSpreadRatio below), matching the amount triAdvanceRatio adds
@@ -217,8 +200,6 @@ func (f *triangleGlyphFace) Glyph(dot fixed.Point26_6, r rune) (image.Rectangle,
 func floatToFixed(v float64) fixed.Int26_6 {
 	return fixed.Int26_6(math.Round(v * 64))
 }
-
-var multiFaceCache = map[float64]*text.MultiFace{}
 
 // triangleFallbackFace builds the "▶"/"◀"/"▼" face for the given size,
 // combined with the real font in FontFace().

@@ -22,7 +22,7 @@
     { "lines": ["デバッグ／テストプレイ", "たける"] },
     { "lines": ["ENGINE", "Ebitengine v2.9.9"] },
     { "lines": ["MAP EDITOR", "Tiled 1.12+"] },
-    { "lines": ["FONT", "k8x12", "Copyright (C) 2015–2021 Num Kadoma"] },
+    { "lines": ["FONT", "RocknRoll One", "Copyright 2020 The RocknRoll Project Authors"] },
     { "lines": ["Special Thanks", "やぎ", "はな", "あいら", "ゆいら", "たかやま"] }
   ]
 }

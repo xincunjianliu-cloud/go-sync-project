@@ -21,7 +21,7 @@ const (
 	menuStatusOffsetX  = 280.0
 	menuStatusStartY   = 40.0
 	menuStatusSpacingY = 116.0
-	menuStatusLevelX   = 110.0
+	menuStatusLevelX   = 138.0 // 「Lv 30」の右端
 
 	// アイコン画像のオフセット（右端合わせ/縦中央合わせの基準座標からのずれ）。
 	menuStatusIconOffsetX = -5.0
@@ -339,7 +339,7 @@ func (m *MenuScene) Draw(screen *ebiten.Image) {
 
 		drawText(screen, PlayerNames[i], nameFace, nameX, nameY, textColor)
 
-		drawText(screen, fmt.Sprintf("Lv %d", m.game.PlayerLv[i]), nameFace, statusX+menuStatusLevelX, itemY+partyNameOffsetY, textColor)
+		drawTextAligned(screen, fmt.Sprintf("Lv %d", m.game.PlayerLv[i]), nameFace, statusX+menuStatusLevelX, itemY+partyNameOffsetY, textColor, text.AlignEnd, text.AlignStart)
 
 		valueColor := uiColorText
 		if isDead {
@@ -381,7 +381,7 @@ const (
 	skillRowGapY      = 65.0
 	skillNameFontSize = cmdListFontSize
 
-	skillLevelStartX       = 710.0
+	skillLevelStartX       = 703.0
 	skillLevelGapX         = 90.0
 	skillLevelOffsetY      = 0.0
 	skillLevelFontSize     = 50.0

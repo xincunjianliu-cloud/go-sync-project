@@ -23,7 +23,7 @@
     const m = window.assetManifest;
     return (m && typeof m === "object" && m[path]) ? path + "?v=" + m[path] : path;
   }
-  for (const path of ["assets/fonts/k8x12.ttf", "assets/images/title/title_bg.png"]) {
+  for (const path of ["assets/fonts/RocknRollOne-Regular.ttf", "assets/images/title/title_bg.png"]) {
     const link = document.createElement("link");
     link.rel = "preload";
     link.as = "fetch";
