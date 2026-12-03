@@ -59,15 +59,9 @@ func (s *BattleScene) drawItemSubMenu(screen *ebiten.Image) {
 		baseX, rowY := battleSubPanelTextPoint(windowX, windowY, i)
 		baseY := rowY - scrollOffset*battleSubRowHeight
 		if selected {
-			arrowOp := &text.DrawOptions{}
-			arrowOp.GeoM.Translate(baseX-text.Advance("▶ ", itemFace), baseY)
-			arrowOp.ColorScale.ScaleWithColor(labelCol)
-			text.Draw(dst, "▶", itemFace, arrowOp)
+			drawText(dst, "▶", itemFace, baseX-text.Advance("▶ ", itemFace), baseY, labelCol)
 		}
-		op := &text.DrawOptions{}
-		op.GeoM.Translate(baseX, baseY)
-		op.ColorScale.ScaleWithColor(labelCol)
-		text.Draw(dst, def.Name, itemFace, op)
+		drawText(dst, def.Name, itemFace, baseX, baseY, labelCol)
 
 		countOp := &text.DrawOptions{}
 		countOp.PrimaryAlign = text.AlignEnd

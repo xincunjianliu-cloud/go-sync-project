@@ -348,10 +348,7 @@ func drawTutorialFrame(g *Game, screen, scene *ebiten.Image, box *battleTutorial
 		vector.StrokeRect(screen, float32(bx), float32(by), float32(bw), float32(bh), tutorialBoxBorderWidth, color.White, true)
 	}
 
-	titleOp := &text.DrawOptions{}
-	titleOp.GeoM.Translate(tutorialTitleX, tutorialTitleY)
-	titleOp.ColorScale.ScaleWithColor(color.White)
-	text.Draw(screen, title, g.FontFace(44), titleOp)
+	drawText(screen, title, g.FontFace(44), tutorialTitleX, tutorialTitleY, color.White)
 }
 
 func tutorialBodyLineSpacing(face text.Face) float64 {
@@ -437,7 +434,7 @@ func (s *BattleScene) drawBattleTutorial(screen *ebiten.Image) {
 	}
 	if s.tutorialKind == battleTutorialKindBasics && s.tutorialPage == battleTutorialPageItems {
 		ix, iy := itemButtonCenter()
-		drawItemIcon(scene, s.game.ItemButtonImg, ix, iy, true)
+		drawShortcutIcon(scene, s.game.ItemButtonImg, ix, iy, true)
 	}
 
 	s.dimSceneExceptBox(scene, box)
@@ -481,22 +478,13 @@ func (s *BattleScene) drawBattleTutorial(screen *ebiten.Image) {
 		y := bodyY + float64(i)*lineSpacing
 		if isCommandsPage {
 			if idx := strings.Index(line, "："); idx >= 0 {
-				labelOp := &text.DrawOptions{}
-				labelOp.GeoM.Translate(bodyX, y)
-				labelOp.ColorScale.ScaleWithColor(color.White)
-				text.Draw(screen, line[:idx], bodyFace, labelOp)
+				drawText(screen, line[:idx], bodyFace, bodyX, y, color.White)
 
-				descOp := &text.DrawOptions{}
-				descOp.GeoM.Translate(bodyX+labelDescGap, y)
-				descOp.ColorScale.ScaleWithColor(color.White)
-				text.Draw(screen, line[idx:], bodyFace, descOp)
+				drawText(screen, line[idx:], bodyFace, bodyX+labelDescGap, y, color.White)
 				continue
 			}
 		}
-		op := &text.DrawOptions{}
-		op.GeoM.Translate(bodyX, y)
-		op.ColorScale.ScaleWithColor(color.White)
-		text.Draw(screen, line, bodyFace, op)
+		drawText(screen, line, bodyFace, bodyX, y, color.White)
 	}
 
 	if math.Mod(s.gaugeColorAnimTimer, 1.0) < 0.6 {
@@ -505,10 +493,6 @@ func (s *BattleScene) drawBattleTutorial(screen *ebiten.Image) {
 			hint = "▼ 決定ではじめる"
 		}
 		hintFace := s.game.FontFace(18)
-		hintOp := &text.DrawOptions{}
-		hintOp.PrimaryAlign = text.AlignEnd
-		hintOp.GeoM.Translate(float64(gameWidth)-24, float64(gameHeight)-32)
-		hintOp.ColorScale.ScaleWithColor(uiColorText)
-		text.Draw(screen, hint, hintFace, hintOp)
+		drawTextAligned(screen, hint, hintFace, float64(gameWidth)-24, float64(gameHeight)-32, uiColorText, text.AlignEnd, text.AlignStart)
 	}
 }

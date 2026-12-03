@@ -1,11 +1,8 @@
 package main
 
 import (
-	"image/color"
-
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/text/v2"
-	"github.com/hajimehoshi/ebiten/v2/vector"
 )
 
 const (
@@ -54,26 +51,8 @@ func itemButtonCenter() (cx, cy float64) {
 	return
 }
 
-func drawIconSelectedRing(screen *ebiten.Image, cx, cy, r float64) {
-	vector.StrokeCircle(screen, float32(cx), float32(cy), float32(r+4), 2, color.White, true)
-}
-
-func drawRewindIcon(screen *ebiten.Image, img *ebiten.Image, cx, cy float64, selected bool) {
-	if img == nil {
-		return
-	}
-	w := float64(img.Bounds().Dx())
-	h := float64(img.Bounds().Dy())
-	op := &ebiten.DrawImageOptions{}
-	op.GeoM.Translate(cx-w/2, cy-h/2)
-	if !selected {
-		op.ColorScale.Scale(commandDimScale, commandDimScale, commandDimScale, 1)
-	}
-	screen.DrawImage(img, op)
-}
-
-// drawItemIcon dims the icon when not selected, matching drawCommandMenu.
-func drawItemIcon(screen *ebiten.Image, img *ebiten.Image, cx, cy float64, selected bool) {
+// drawShortcutIcon dims the icon when not selected, matching drawCommandMenu.
+func drawShortcutIcon(screen *ebiten.Image, img *ebiten.Image, cx, cy float64, selected bool) {
 	if img == nil {
 		return
 	}
@@ -130,25 +109,20 @@ func isItemButtonJustPressed() bool {
 func (s *BattleScene) drawBattleShortcutButtons(screen *ebiten.Image, rewindSelected, itemSelected bool) {
 	rx, ry := rewindButtonCenter(s.game)
 	if s.gaugeUnlocked {
-		drawRewindIcon(screen, s.game.RewindIconImg, rx, ry, rewindSelected)
+		drawShortcutIcon(screen, s.game.RewindIconImg, rx, ry, rewindSelected)
 	}
 
 	hasBattleItem := s.hasAnyBattleUsableItem()
 	if hasBattleItem {
 		ix, iy := itemButtonCenter()
-		drawItemIcon(screen, s.game.ItemButtonImg, ix, iy, itemSelected)
+		drawShortcutIcon(screen, s.game.ItemButtonImg, ix, iy, itemSelected)
 
 		if !s.game.MobileMode {
 			face := s.game.FontFace(ctrlLabelFontSize)
 
 			// The item button sits near the bottom edge, so its label goes to
 			// the left instead of below.
-			op := &text.DrawOptions{}
-			op.GeoM.Translate(ix-itemButtonR-4, iy)
-			op.PrimaryAlign = text.AlignEnd
-			op.SecondaryAlign = text.AlignCenter
-			op.ColorScale.ScaleWithColor(uiColorText)
-			text.Draw(screen, "I", face, op)
+			drawTextAligned(screen, "I", face, ix-itemButtonR-4, iy, uiColorText, text.AlignEnd, text.AlignCenter)
 		}
 	}
 
@@ -157,12 +131,7 @@ func (s *BattleScene) drawBattleShortcutButtons(screen *ebiten.Image, rewindSele
 		if s.game.RewindIconImg != nil {
 			iconW = float64(s.game.RewindIconImg.Bounds().Dx())
 		}
-		op := &text.DrawOptions{}
-		op.GeoM.Translate(rx-iconW/2-4, ry)
-		op.PrimaryAlign = text.AlignEnd
-		op.SecondaryAlign = text.AlignCenter
-		op.ColorScale.ScaleWithColor(uiColorText)
-		text.Draw(screen, "F", s.game.FontFace(ctrlLabelFontSize), op)
+		drawTextAligned(screen, "F", s.game.FontFace(ctrlLabelFontSize), rx-iconW/2-4, ry, uiColorText, text.AlignEnd, text.AlignCenter)
 	}
 }
 

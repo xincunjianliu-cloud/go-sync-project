@@ -157,13 +157,6 @@ func loadFieldPlayerConfigUncached(path string) (FieldPlayerConfig, *ebiten.Imag
 	return cfg, img, nil
 }
 
-func (cfg FieldPlayerConfig) CollisionRectAt(px, py float64) (left, top, right, bottom float64) {
-	width, offsetX := cfg.Collision.Width, cfg.Collision.OffsetX
-	cx := px + offsetX
-	cy := py + cfg.Collision.OffsetY
-	return cx, cy, cx + width, cy + cfg.Collision.Height
-}
-
 func (cfg FieldPlayerConfig) CollisionRectForDirAt(dir int, px, py float64) (left, top, right, bottom float64) {
 	offsetX := cfg.Collision.OffsetX
 	switch dir {

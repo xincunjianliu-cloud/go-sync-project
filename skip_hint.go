@@ -25,18 +25,9 @@ func skipHintCenter(game *Game) (cx, cy float64) {
 
 func drawSkipHint(screen *ebiten.Image, game *Game) {
 	cx, cy := skipHintCenter(game)
-	hintOp := &text.DrawOptions{}
-	hintOp.GeoM.Translate(cx, cy)
-	hintOp.PrimaryAlign = text.AlignCenter
-	hintOp.SecondaryAlign = text.AlignCenter
-	hintOp.ColorScale.ScaleWithColor(uiColorText)
-	text.Draw(screen, "Ctrl", game.FontFace(9), hintOp)
+	drawTextAligned(screen, "Ctrl", game.FontFace(9), cx, cy, uiColorText, text.AlignCenter, text.AlignCenter)
 
-	labelOp := &text.DrawOptions{}
-	labelOp.GeoM.Translate(cx+skipHintRadius+8, cy)
-	labelOp.SecondaryAlign = text.AlignCenter
-	labelOp.ColorScale.ScaleWithColor(uiColorText)
-	text.Draw(screen, "スキップ", game.FontFace(12), labelOp)
+	drawTextAligned(screen, "スキップ", game.FontFace(12), cx+skipHintRadius+8, cy, uiColorText, text.AlignStart, text.AlignCenter)
 }
 
 func drawRingOutline(screen *ebiten.Image, cx, cy, radius float64, col color.Color) {

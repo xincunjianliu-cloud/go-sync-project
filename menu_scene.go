@@ -23,7 +23,6 @@ const (
 
 	maxSaveSlots  = 20
 	saveSlotCount = maxSaveSlots + 1
-	slotsPerPage  = 4
 
 	bgmVolumeStep = 0.01
 
@@ -228,21 +227,12 @@ const (
 	partyRowHitW = 290
 )
 
-func (m *MenuScene) hitTestPartyRows() (int, bool) {
-	rects := make([]tapRect, partySize)
-	for i := range partySize {
-		itemY := menuStatusStartY + float64(i)*menuStatusSpacingY
-		rects[i] = tapRect{x: partyRowHitX, y: itemY - 20, w: partyRowHitW, h: 100}
-	}
-	return hitTestTapRects(rects)
-}
-
 func (m *MenuScene) allTargetRowRect() tapRect {
 	y := menuStatusStartY + partySize*menuStatusSpacingY - drawAllTargetRowYOffset
 	return tapRect{x: partyRowHitX, y: y - 20, w: partyRowHitW, h: 60}
 }
 
-func (m *MenuScene) hitTestPartyRowsWithAll(allowAll bool) (int, bool) {
+func (m *MenuScene) hitTestPartyRows(allowAll bool) (int, bool) {
 	rects := make([]tapRect, 0, partySize+1)
 	for i := range partySize {
 		itemY := menuStatusStartY + float64(i)*menuStatusSpacingY
@@ -381,17 +371,11 @@ func (m *MenuScene) updateStatus() {
 
 func (m *MenuScene) enterSlotScreen(save bool) {
 	m.saveMode = save
-	m.slotIndex = 0
-	if save && m.slotIndex == 0 {
-		m.slotIndex = 1
-	}
+	m.slotIndex = slotListFirstIndex(save)
 	m.slotScrollTop = clampSlotScrollTopForMode(0, m.slotIndex, save)
 	m.slotScrollTarget = float64(m.slotScrollTop)
 	m.slotDragAccum = 0
-	for i := range saveSlotCount {
-		m.slotData[i], _ = LoadGame(i)
-		m.game.loadThumb(i, func(img *ebiten.Image) { m.slotThumbs[i] = img })
-	}
+	loadSlots(m.game, &m.slotData, &m.slotThumbs)
 	m.resetSlotDrag()
 	if save {
 		m.menuState = menuStateSaveSlot
@@ -404,35 +388,13 @@ func (m *MenuScene) resetSlotDrag() {
 	m.slotDrag = dragScrollState{suppressUntilRelease: true}
 }
 
-func (m *MenuScene) reloadSlotData() {
-	for i := range saveSlotCount {
-		m.slotData[i], _ = LoadGame(i)
-		m.game.loadThumb(i, func(img *ebiten.Image) { m.slotThumbs[i] = img })
-	}
-}
-
 func (m *MenuScene) updateSlot(dt float64) {
 	if isEscapePressed() {
 		m.game.Audio.PlaySEByKey("cancel")
 		m.menuState = menuStateMain
 		return
 	}
-	if isMenuUpRepeat() {
-		next := stepSlotIndex(m.slotIndex, -1, m.saveMode)
-		if next != m.slotIndex {
-			m.slotIndex = next
-			m.game.Audio.PlaySEByKey("cursor")
-		}
-		m.slotScrollTarget = float64(clampSlotScrollTopForMode(int(m.slotScrollTarget), m.slotIndex, m.saveMode))
-	}
-	if isMenuDownRepeat() {
-		next := stepSlotIndex(m.slotIndex, 1, m.saveMode)
-		if next != m.slotIndex {
-			m.slotIndex = next
-			m.game.Audio.PlaySEByKey("cursor")
-		}
-		m.slotScrollTarget = float64(clampSlotScrollTopForMode(int(m.slotScrollTarget), m.slotIndex, m.saveMode))
-	}
+	updateSlotKeys(m.game, &m.slotIndex, &m.slotScrollTarget, m.saveMode)
 
 	tappedIndex, tapped := updateSlotListScroll(
 		dt, m.game, &m.slotScrollBarDrag, &m.slotDrag, &m.slotScrollTop, &m.slotDragAccum, &m.slotScrollTarget,
@@ -531,34 +493,7 @@ func (m *MenuScene) updateLoadConfirm() {
 		return
 	}
 	m.game.Audio.PlaySEByKey("game_start")
-	m.game.TotalPlayTime = d.PlayTime
-	m.game.PlayerHP = d.PlayerHP
-	m.game.PlayerMaxHP = d.PlayerMaxHP
-	m.game.PlayerMP = d.PlayerMP
-	m.game.PlayerMaxMP = d.PlayerMaxMP
-	m.game.PlayerAtk = d.PlayerAtk
-	m.game.PlayerMagicAtk = d.PlayerMagicAtk
-	m.game.PlayerDef = d.PlayerDef
-	m.game.PlayerMagicDef = d.PlayerMagicDef
-	m.game.PlayerSpd = d.PlayerSpd
-	m.game.PlayerLuck = d.PlayerLuck
-	m.game.PlayerSP = d.PlayerSP
-	m.game.PlayerSkillLv = d.PlayerSkillLv
-	m.game.setObjectiveProgress(d.BossDefeatedFlags, d.SeenEvents)
-	m.game.PlayerLv = d.PlayerLv
-	m.game.PlayerEXP = d.PlayerEXP
-	m.game.PlayerNextEXP = d.PlayerNextEXP
-	m.game.Inventory = d.Inventory
-	m.game.OpenedChests = d.OpenedChests
-	m.game.UnlockedWalls = d.UnlockedWalls
-	m.game.Keys = d.Keys
-	m.game.RaisedLevers = d.RaisedLevers
-	m.game.SeenAutoHealMapIntro = d.SeenAutoHealMapIntro
-	m.game.SeenBattleTutorial = d.SeenBattleTutorial
-	m.game.SeenGaugeTutorial = d.SeenGaugeTutorial
-	m.game.SeenSkillUpgradeTutorial = d.SeenSkillUpgradeTutorial
-	m.game.BlockPositions = d.BlockPositions
-	m.game.UnlockedBlockDoors = d.UnlockedBlockDoors
+	m.game.applySaveData(d)
 
 	m.game.ChangeSceneAtLoadPoint(d.CurrentMap, func() Scene {
 		field, err := NewRoomScene(m.game, d.CurrentMap, d.PlayerX, d.PlayerY, d.spawnPoint, d.PlayerDir)
@@ -577,7 +512,7 @@ func (m *MenuScene) updateSaveDone() {
 	if !m.pollMessageDialog() {
 		return
 	}
-	m.reloadSlotData()
+	loadSlots(m.game, &m.slotData, &m.slotThumbs)
 	m.slotIndex = m.pendingSlot
 	m.resetSlotDrag()
 	m.menuState = menuStateSaveSlot

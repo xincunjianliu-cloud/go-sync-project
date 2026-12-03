@@ -122,15 +122,9 @@ func (s *mapCheckScene) Draw(screen *ebiten.Image) {
 			issueCount++
 		}
 	}
-	title := &text.DrawOptions{}
-	title.GeoM.Translate(mapCheckMarginX, 24)
-	title.ColorScale.ScaleWithColor(color.NRGBA{255, 150, 150, 255})
-	text.Draw(screen, fmt.Sprintf("マップのまちがい %d件", issueCount), s.game.FontFace(24), title)
+	drawText(screen, fmt.Sprintf("マップのまちがい %d件", issueCount), s.game.FontFace(24), mapCheckMarginX, 24, color.NRGBA{255, 150, 150, 255})
 
-	sub := &text.DrawOptions{}
-	sub.GeoM.Translate(mapCheckMarginX, 56)
-	sub.ColorScale.ScaleWithColor(uiColorText)
-	text.Draw(screen, "このままでは GitHub のチェックで止まります。Tiled で直してから送ってください", s.game.FontFace(14), sub)
+	drawText(screen, "このままでは GitHub のチェックで止まります。Tiled で直してから送ってください", s.game.FontFace(14), mapCheckMarginX, 56, uiColorText)
 
 	face := s.game.FontFace(mapCheckFontSize)
 	end := min(s.scroll+s.visibleLines(), len(s.lines))
@@ -151,10 +145,7 @@ func (s *mapCheckScene) Draw(screen *ebiten.Image) {
 	if len(s.lines) > s.visibleLines() {
 		hint += "  ▲▼キー・ホイール: 続きを見る"
 	}
-	foot := &text.DrawOptions{}
-	foot.GeoM.Translate(mapCheckMarginX, float64(gameHeight)-36)
-	foot.ColorScale.ScaleWithColor(color.NRGBA{200, 200, 200, 255})
-	text.Draw(screen, hint, s.game.FontFace(14), foot)
+	drawText(screen, hint, s.game.FontFace(14), mapCheckMarginX, float64(gameHeight)-36, color.NRGBA{200, 200, 200, 255})
 }
 
 // shortMapPaths は画面に出すときに、マップのパスをファイル名だけにする。

@@ -548,29 +548,18 @@ func trimTrailingSilence(pcm []byte) []byte {
 	return pcm[:i]
 }
 
-func (a *AudioManager) loadStreamPlayer(path string) (*audio.Player, error) {
+// loadBGMPlayer はBGMのPlayerを作る(loopなら繰り返し、そうでなければ1回だけ流す)。
+func (a *AudioManager) loadBGMPlayer(path string, loop bool) (*audio.Player, error) {
 	a.touchBGM(path)
-	r, _, err := a.decodePCM(path)
+	pcm, length, err := a.decodePCM(path)
 	if err != nil {
 		return nil, err
+	}
+	var r io.Reader = pcm
+	if loop {
+		r = audio.NewInfiniteLoop(pcm, length)
 	}
 	p, err := a.context.NewPlayer(r)
-	if err != nil {
-		return nil, err
-	}
-	p.SetBufferSize(bgmBufferSize)
-	p.SetVolume(a.effectiveBGMVolume())
-	return p, nil
-}
-
-func (a *AudioManager) loadLoopPlayer(path string) (*audio.Player, error) {
-	a.touchBGM(path)
-	r, length, err := a.decodePCM(path)
-	if err != nil {
-		return nil, err
-	}
-	loop := audio.NewInfiniteLoop(r, length)
-	p, err := a.context.NewPlayer(loop)
 	if err != nil {
 		return nil, err
 	}
@@ -605,13 +594,7 @@ func (a *AudioManager) playBGM(path string, fadeIn float64) {
 
 	a.pendingBGM = path
 	a.startWhenDecoded(func() {
-		var p *audio.Player
-		var err error
-		if path == bgmEnding {
-			p, err = a.loadStreamPlayer(path)
-		} else {
-			p, err = a.loadLoopPlayer(path)
-		}
+		p, err := a.loadBGMPlayer(path, path != bgmEnding)
 		if err != nil {
 			return
 		}
@@ -637,7 +620,7 @@ func (a *AudioManager) PlayBGMWithIntro(introPath, loopPath string) {
 	// ループ部分もイントロと一緒に先にデコードしておき、イントロ終了時の
 	// PlayBGM(loopPath)で待ちが発生しないようにする。
 	a.startWhenDecoded(func() {
-		p, err := a.loadStreamPlayer(introPath)
+		p, err := a.loadBGMPlayer(introPath, false)
 		if err != nil {
 			a.PlayBGM(loopPath)
 			return
@@ -801,13 +784,7 @@ func (a *AudioManager) updateSEPlayerVolumes() {
 }
 
 func clampVolume(v float64) float64 {
-	if v < 0 {
-		return 0
-	}
-	if v > 1 {
-		return 1
-	}
-	return v
+	return max(0, min(v, 1))
 }
 
 // PlaySE は短い効果音を1回再生する(BGMとは独立した一回限りのPlayerを使う)。
@@ -815,7 +792,12 @@ func clampVolume(v float64) float64 {
 // 差し替え前の既知の状態であり警告するようなバグではないため、
 // 黙って再生をスキップするだけにする。
 func (a *AudioManager) PlaySE(path string) {
-	if a == nil || path == "" {
+	a.playSE(path, 1)
+}
+
+// playSE はpathの効果音をrepetitions回続けて鳴らす。
+func (a *AudioManager) playSE(path string, repetitions int) {
+	if a == nil || path == "" || repetitions <= 0 {
 		return
 	}
 	if isWebBuild && !a.pcmSettled(path) {
@@ -825,9 +807,13 @@ func (a *AudioManager) PlaySE(path string) {
 		a.requestPCMAt(path, prioSoon)
 		return
 	}
-	r, _, err := a.decodePCM(path)
+	pcm, length, err := a.decodePCM(path)
 	if err != nil {
 		return
+	}
+	var r io.Reader = pcm
+	if repetitions > 1 {
+		r = repeatedPCMReader(pcm, length, repetitions)
 	}
 	p, err := a.context.NewPlayer(r)
 	if err != nil {
@@ -849,28 +835,9 @@ func (a *AudioManager) PlaySEByKey(key string) {
 }
 
 func (a *AudioManager) PlaySEByKeyRepeated(key string, repetitions int) {
-	if a == nil || repetitions <= 0 {
-		return
+	if path, ok := resolveSEKey(key); ok {
+		a.playSE(path, repetitions)
 	}
-	path, ok := resolveSEKey(key)
-	if !ok {
-		return
-	}
-	if isWebBuild && !a.pcmSettled(path) {
-		a.requestPCMAt(path, prioSoon)
-		return
-	}
-	r, length, err := a.decodePCM(path)
-	if err != nil {
-		return
-	}
-	p, err := a.context.NewPlayer(repeatedPCMReader(r, length, repetitions))
-	if err != nil {
-		return
-	}
-	p.SetVolume(a.effectiveSEVolume())
-	p.Play()
-	a.sePlayers = append(a.sePlayers, p)
 }
 
 func repeatedPCMReader(r io.ReaderAt, length int64, repetitions int) io.Reader {

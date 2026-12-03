@@ -38,6 +38,7 @@ func loadTiledMap(path string) (TiledMap, error) {
 	}
 	tmap.Layers = flattenLayerGroups(tmap.Layers)
 	applyTiledClasses(&tmap, path)
+	cacheObjProps(tmap.Layers)
 	tmap.tilesets, err = resolveMapTilesets(path, tmap.Tilesets)
 	if err != nil {
 		return TiledMap{}, fmt.Errorf("マップのタイルセット読み込み失敗 %s: %w", path, err)
@@ -50,6 +51,17 @@ func loadTiledMap(path string) (TiledMap, error) {
 	tiledMapCache[path] = tmap
 	tiledMapCacheMu.Unlock()
 	return tmap, nil
+}
+
+// cacheObjProps は全オブジェクトの名札を先に作っておく。しかけの判定は毎フレーム
+// 何度も名札を見るので、そのつど作り直すとゴミが大量に出て重い。
+func cacheObjProps(layers []TiledLayer) {
+	for li := range layers {
+		objs := layers[li].Objects
+		for oi := range objs {
+			objs[oi].props = objProps(objs[oi])
+		}
+	}
 }
 
 // peekTiledMap はパース済みのマップがキャッシュにあれば返す。loadTiledMapと

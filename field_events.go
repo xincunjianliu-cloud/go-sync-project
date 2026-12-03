@@ -1,6 +1,9 @@
 package main
 
-import "strings"
+import (
+	"iter"
+	"strings"
+)
 
 // マップのしかけレイヤーに置かれたオブジェクトのtype/textから種類を
 // 判定する処理をここに集約する。同じ文字列比較を複数ファイルにバラバラに
@@ -43,6 +46,23 @@ func isWalkOnTopLayer(layer TiledLayer) bool {
 // isEventsLayer はクラス「しかけレイヤー」にしたオブジェクトレイヤーか
 // (名札 eventlayer=true)。宝箱・ドアなどのしかけはここに置いたものだけが動く。
 func isEventsLayer(layer TiledLayer) bool { return layerFlag(layer, "eventlayer") }
+
+// eventObjects はしかけレイヤーに置かれたオブジェクトを、名札(objProps)と一緒に
+// 順に返す。
+func eventObjects(layers []TiledLayer) iter.Seq2[TiledObject, map[string]string] {
+	return func(yield func(TiledObject, map[string]string) bool) {
+		for _, layer := range layers {
+			if !isEventsLayer(layer) {
+				continue
+			}
+			for _, obj := range layer.Objects {
+				if !yield(obj, objProps(obj)) {
+					return
+				}
+			}
+		}
+	}
+}
 
 // isPlayerLayer はクラス「主人公の高さ」にしたレイヤーか(名札 playerlayer=true)。
 // 主人公はこのレイヤーの位置(重なり順)で描かれる。

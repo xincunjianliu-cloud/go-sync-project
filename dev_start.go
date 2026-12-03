@@ -49,18 +49,13 @@ func devSpawn(tmap TiledMap, requested string) (spawnName string, x, y float64) 
 		return requested, 0, 0
 	}
 	first := ""
-	for _, layer := range tmap.Layers {
-		if !isEventsLayer(layer) {
-			continue
+	for obj, p := range eventObjects(tmap.Layers) {
+		if obj.Name == "start_point" {
+			return obj.Name, 0, 0
 		}
-		for _, obj := range layer.Objects {
-			if obj.Name == "start_point" {
-				return obj.Name, 0, 0
-			}
-			if first == "" && obj.Name != "" {
-				if _, isDoor := objProps(obj)["targetmap"]; !isDoor {
-					first = obj.Name
-				}
+		if first == "" && obj.Name != "" {
+			if _, isDoor := p["targetmap"]; !isDoor {
+				first = obj.Name
 			}
 		}
 	}

@@ -8,12 +8,7 @@ import (
 )
 
 const (
-	msgWinX             = 0
-	msgWinY             = 450
-	msgWinWidth         = 960
-	msgWinHeight        = 90
 	msgTextSpeedDefault = 5
-	msgTextStartX       = msgWinX + 20
 
 	charaInsideX  = 0.0
 	charaOutsideX = -300.0
@@ -53,8 +48,7 @@ type MessageSystem struct {
 
 	Speed int
 
-	WindowImg   *ebiten.Image
-	WindowAlpha float32
+	WindowImg *ebiten.Image
 
 	// SpeakerSides は話者ごとの左(0)/右(1)固定指定(任意、BossDialogue.
 	// SpeakerSidesをそのまま渡す)。指定の無い話者は自動割り当てになる。
@@ -76,7 +70,6 @@ func (m *MessageSystem) speed() int {
 }
 func (m *MessageSystem) Start() {
 	m.msgStart = m.ticks
-
 }
 
 func (m *MessageSystem) Tick() {
@@ -197,10 +190,7 @@ func (m *MessageSystem) Draw(screen *ebiten.Image, cmd EventCommand, g *Game, si
 	if cmd.Speaker != "" && cmd.Speaker != systemSpeaker {
 		nameX := float64(gameWidth) * msgNameXRatio
 		nameY := float64(gameHeight) * msgNameYRatio
-		nameOp := &text.DrawOptions{}
-		nameOp.GeoM.Translate(nameX, nameY)
-		nameOp.ColorScale.ScaleWithColor(uiColorText)
-		text.Draw(screen, cmd.Speaker, g.FontFace(size), nameOp)
+		drawText(screen, cmd.Speaker, g.FontFace(size), nameX, nameY, uiColorText)
 	}
 
 	runes := []rune(cmd.Text)
@@ -219,10 +209,7 @@ func (m *MessageSystem) Draw(screen *ebiten.Image, cmd EventCommand, g *Game, si
 		if i >= 3 {
 			break
 		}
-		lineOp := &text.DrawOptions{}
-		lineOp.GeoM.Translate(startX, startY+float64(i)*lineSpacing)
-		lineOp.ColorScale.ScaleWithColor(uiColorText)
-		text.Draw(screen, line, fontFace, lineOp)
+		drawText(screen, line, fontFace, startX, startY+float64(i)*lineSpacing, uiColorText)
 	}
 
 	if count >= len(runes) && len(runes) > 0 {

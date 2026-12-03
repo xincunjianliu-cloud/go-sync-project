@@ -23,7 +23,7 @@ func (s *FieldScene) updateAutoSave(dt float64) {
 	s.autoSaveElapsed += dt
 	if s.autoSaveElapsed < autoSaveIntervalSeconds ||
 		s.isMsgActive || s.isChoiceActive || s.isCutscene ||
-		s.isMenuActive || s.encounterEffectActive || s.pendingBattleStart != nil ||
+		s.encounterEffectActive || s.pendingBattleStart != nil ||
 		s.pendingAutoHealMessage || s.isItemGetActive || s.wallFadeActive ||
 		s.isPushingBlock || s.blockStepActive {
 		return
@@ -86,6 +86,7 @@ func (s *FieldScene) applyFieldDebugCheats() bool {
 		return false
 	}
 	if inpututil.IsKeyJustPressed(ebiten.KeyE) {
+		s.game.captureFieldThumbnail(s)
 		s.game.ChangeSceneWithFade(NewEndingScene(s.game, s), fadeTimeBossOut)
 		return true
 	}
@@ -261,7 +262,7 @@ func (s *FieldScene) Update(dt float64) Scene {
 
 	if s.isCutscene || s.cseFadeMode == 2 || s.cseFadeMode == 3 || s.cseFadeMode == 4 {
 		if s.cseFadeMode == 2 {
-			s.cseFadeAlpha += s.cseFadeSpeed * dt
+			s.cseFadeAlpha += cseFadeSpeed * dt
 			if s.cseFadeAlpha >= 1.0 {
 				s.cseFadeAlpha = 1.0
 				s.cseFadeMode = 3
@@ -275,7 +276,7 @@ func (s *FieldScene) Update(dt float64) Scene {
 		}
 
 		if s.cseFadeMode == 4 {
-			s.cseFadeAlpha -= s.cseFadeSpeed * dt
+			s.cseFadeAlpha -= cseFadeSpeed * dt
 			if s.cseFadeAlpha <= 0 {
 				s.cseFadeAlpha = 0
 				s.cseFadeMode = 0
@@ -296,14 +297,9 @@ func (s *FieldScene) Update(dt float64) Scene {
 
 		if s.cseFadeMode == 3 {
 			s.cseDarkElapsed += dt
-			if s.cseDarkElapsed >= s.CseDarkDuration {
+			if s.cseDarkElapsed >= cseDarkDuration {
 				s.cseDarkElapsed = 0
 				s.cseFadeMode = 4
-				if s.cseFadeInSpeed > 0 {
-					s.cseFadeSpeed = s.cseFadeInSpeed
-				} else {
-					s.cseFadeSpeed = 1.0 / 0.4
-				}
 			}
 		}
 
@@ -346,9 +342,8 @@ func (s *FieldScene) Update(dt float64) Scene {
 				s.animCount = 0
 			}
 
-			if s.cseFadeMode == 1 && s.cseElapsed >= s.CseFadeOutDelay {
+			if s.cseFadeMode == 1 && s.cseElapsed >= cseFadeOutDelay {
 				s.cseFadeMode = 2
-				s.cseFadeSpeed = 1.0 / 0.4
 			}
 
 			if s.routeIndex >= len(s.cutsceneRoute) {
@@ -440,66 +435,60 @@ func (s *FieldScene) Update(dt float64) Scene {
 			return s
 		}
 
-		for _, layer := range s.tileMap.Layers {
-			if !isEventsLayer(layer) {
+		for obj, p := range eventObjects(s.tileMap.Layers) {
+			evType := p["type"]
+			evText := p["text"]
+			isKeyChest := isKeyChestObj(p)
+			isItemChest := isItemChestObj(p)
+			isChest := isKeyChest || isItemChest
+			isLockedWall := isLockedWallObj(p)
+			isLeverControlledWall := isLeverControlledWallObj(p)
+			isLever := isLeverObj(p)
+
+			if isLockedWall && s.wallIsOpen(obj) {
 				continue
 			}
-			for _, obj := range layer.Objects {
-				p := objProps(obj)
-				evType := p["type"]
-				evText := p["text"]
-				isKeyChest := isKeyChestObj(p)
-				isItemChest := isItemChestObj(p)
-				isChest := isKeyChest || isItemChest
-				isLockedWall := isLockedWallObj(p)
-				isLeverControlledWall := isLeverControlledWallObj(p)
-				isLever := isLeverObj(p)
+			if isLeverControlledWall {
+				continue
+			}
+			if isBlockObj(p) || isBlockSpotObj(p) || isBlockDoorObj(p) {
+				continue
+			}
 
-				if isLockedWall && s.wallIsOpen(obj) {
+			if isChest || isLockedWall || isLever {
+				if !objContainsMargin(obj, playerFootX, playerFootY, chestTriggerMargin) {
 					continue
 				}
-				if isLeverControlledWall {
-					continue
-				}
-				if isBlockObj(p) || isBlockSpotObj(p) || isBlockDoorObj(p) {
-					continue
-				}
+			} else if !objContains(obj, playerFootX, playerFootY) {
+				continue
+			}
 
-				if isChest || isLockedWall || isLever {
-					if !objContainsMargin(obj, playerFootX, playerFootY, chestTriggerMargin) {
-						continue
-					}
-				} else if !objContains(obj, playerFootX, playerFootY) {
-					continue
-				}
-
-				if evType == evTypeEvent && !strings.HasPrefix(evText, bossTextPrefix) {
-					if isKeyChest {
-						s.openKeyChest(obj, strings.TrimPrefix(evText, chestKeyTextPrefix))
-						return s
-					} else if isItemChest {
-						s.openChest(obj, strings.TrimPrefix(evText, chestTextPrefix))
-						return s
-					} else if isLockedWall {
-						s.examineWall(obj)
-						return s
-					} else if isLever {
-						s.pullLever(obj)
-						return s
-					} else if evText != "" {
-						key := chestKey(s.currentMap, obj)
-						seen := s.game.SeenEvents[key]
-						s.applyDialogue(resolveEventDialogue(evText, p["repeattext"], seen))
-						s.game.markEventSeen(key)
-						s.requestAutoSave()
-					} else {
-						s.applyDialogue(BossDialogue{Commands: []EventCommand{{Speaker: "", Text: "調べるとなにかあるかもしれない"}}})
-					}
-
-					s.msgIndex = 0
-					s.beginMessage()
+			if evType == evTypeEvent && !strings.HasPrefix(evText, bossTextPrefix) {
+				if isKeyChest {
+					s.openKeyChest(obj, strings.TrimPrefix(evText, chestKeyTextPrefix))
 					return s
+				} else if isItemChest {
+					s.openChest(obj, strings.TrimPrefix(evText, chestTextPrefix))
+					return s
+				} else if isLockedWall {
+					s.examineWall(obj)
+					return s
+				} else if isLever {
+					s.pullLever(obj)
+					return s
+				} else if evText != "" {
+					key := chestKey(s.currentMap, obj)
+					seen := s.game.SeenEvents[key]
+					s.applyDialogue(resolveEventDialogue(evText, p["repeattext"], seen))
+					s.game.markEventSeen(key)
+					s.requestAutoSave()
+				} else {
+					s.applyDialogue(BossDialogue{Commands: []EventCommand{{Speaker: "", Text: "調べるとなにかあるかもしれない"}}})
 				}
+
+				s.msgIndex = 0
+				s.beginMessage()
+				return s
 			}
 		}
 	}
@@ -581,7 +570,6 @@ func (s *FieldScene) Update(dt float64) Scene {
 	moved := actualMovedDist > 0
 
 	s.checkDoorProximity()
-	s.updateObjectiveGuide()
 	s.updateDarkness()
 	if !s.isPushingBlock {
 		s.updateBlockDoors()
@@ -592,10 +580,12 @@ func (s *FieldScene) Update(dt float64) Scene {
 		s.game.Audio.PlaySEByKey("menu_open")
 		s.requestAutoSave()
 		s.updateAutoSave(0)
+		s.game.captureFieldThumbnail(s)
 		if s.autoSaveThumbPending {
 			s.game.saveThumbToFile(0)
 			s.autoSaveThumbPending = false
 		}
+		s.updateObjectiveGuide()
 		return NewMenuScene(s.game, s)
 	}
 
@@ -621,113 +611,94 @@ func (s *FieldScene) Update(dt float64) Scene {
 			}
 		}
 
-		for _, layer := range s.tileMap.Layers {
-			if !isEventsLayer(layer) {
-				continue
-			}
-			for _, obj := range layer.Objects {
-				p := objProps(obj)
-				evType := p["type"]
-				evText := p["text"]
-				routeStr := p["route"]
+		for obj, p := range eventObjects(s.tileMap.Layers) {
+			evType := p["type"]
+			evText := p["text"]
+			routeStr := p["route"]
 
-				if isChestObj(p) {
-					if !s.game.OpenedChests[chestKey(s.currentMap, obj)] &&
-						objContainsMargin(obj, playerFootX, playerFootY, chestTriggerMargin) {
-						s.nearExamineEvent = true
-					}
-				} else if isLockedWallObj(p) {
-					if !s.wallIsOpen(obj) &&
-						objContainsMargin(obj, playerFootX, playerFootY, chestTriggerMargin) {
-						s.nearExamineEvent = true
-					}
-				} else if isLeverControlledWallObj(p) {
-				} else if isLeverObj(p) {
-					exhausted := p["oneway"] == "true" && s.game.RaisedLevers[p["id"]]
-					if !exhausted && objContainsMargin(obj, playerFootX, playerFootY, chestTriggerMargin) {
-						s.nearExamineEvent = true
-					}
-				} else if isBlockObj(p) || isBlockSpotObj(p) || isBlockDoorObj(p) {
-				} else if evType == evTypeEvent && objContains(obj, playerFootX, playerFootY) {
+			if isChestObj(p) {
+				if !s.game.OpenedChests[chestKey(s.currentMap, obj)] &&
+					objContainsMargin(obj, playerFootX, playerFootY, chestTriggerMargin) {
 					s.nearExamineEvent = true
 				}
+			} else if isLockedWallObj(p) {
+				if !s.wallIsOpen(obj) &&
+					objContainsMargin(obj, playerFootX, playerFootY, chestTriggerMargin) {
+					s.nearExamineEvent = true
+				}
+			} else if isLeverControlledWallObj(p) {
+			} else if isLeverObj(p) {
+				exhausted := p["oneway"] == "true" && s.game.RaisedLevers[p["id"]]
+				if !exhausted && objContainsMargin(obj, playerFootX, playerFootY, chestTriggerMargin) {
+					s.nearExamineEvent = true
+				}
+			} else if isBlockObj(p) || isBlockSpotObj(p) || isBlockDoorObj(p) {
+			} else if evType == evTypeEvent && objContains(obj, playerFootX, playerFootY) {
+				s.nearExamineEvent = true
+			}
 
-				if evType == evTypeTrigger {
-					bossID, hasBossID := objPropInt(obj, "bossid")
+			if evType == evTypeTrigger {
+				bossID, hasBossID := objPropInt(obj, "bossid")
 
-					if hasBossID && isBossDefeated(s.game, bossID) {
+				if hasBossID && isBossDefeated(s.game, bossID) {
+					continue
+				}
+
+				// ボスID無しのトリガーは1回きりの演出として扱う。踏むたびに
+				// 同じ台詞が流れるのは不自然なので、2回目以降セリフに切り替える
+				// のではなく、一度発火したら二度と発火しないようにする。
+				var triggerKey string
+				if !hasBossID {
+					triggerKey = chestKey(s.currentMap, obj)
+					if s.game.SeenEvents[triggerKey] {
 						continue
-					}
-
-					// ボスID無しのトリガーは1回きりの演出として扱う。踏むたびに
-					// 同じ台詞が流れるのは不自然なので、2回目以降セリフに切り替える
-					// のではなく、一度発火したら二度と発火しないようにする。
-					var triggerKey string
-					if !hasBossID {
-						triggerKey = chestKey(s.currentMap, obj)
-						if s.game.SeenEvents[triggerKey] {
-							continue
-						}
-					}
-
-					if s.bodySweepHitsRect(prevPx, prevPy, prevDir, obj.X, obj.Y, obj.Width, obj.Height) {
-
-						if hasBossID {
-							s.pendingCutsceneMsg = fmt.Sprintf("%s%d", bossTextPrefix, bossID)
-						} else {
-							s.pendingCutsceneMsg = evText
-							s.game.markEventSeen(triggerKey)
-							s.requestAutoSave()
-						}
-						s.cutsceneHasBossID = hasBossID
-
-						if routeStr == "" || routeStr == "<nil>" {
-							s.cutsceneMessage = s.pendingCutsceneMsg
-							s.cseFadeAlpha = 0
-							s.cseFadeMode = 2
-							s.cseFadeSpeed = 1.0 / 0.4
-							s.onDarkCallback = nil
-							s.onFadeCompleteCallback = func() {
-								s.applyCutsceneMessage()
-								s.msgIndex = 0
-								s.beginMessage()
-							}
-							return s
-						}
-
-						s.pendingCutsceneRoute = []MoveStep{}
-
-						steps, _ := parseRoute(strings.TrimSuffix(routeStr, "<nil>"))
-						if len(steps) > 0 {
-							s.pendingCutsceneRoute = append(s.pendingCutsceneRoute, steps...)
-						} else {
-							s.pendingCutsceneRoute = append(s.pendingCutsceneRoute, MoveStep{Dir: s.dir, Dist: 0})
-						}
-
-						totalDist := 0.0
-						for _, step := range s.pendingCutsceneRoute {
-							totalDist += step.Dist
-						}
-						s.cseTotalDuration = totalDist / 100.0
-
-						s.isCutscene = true
-						s.cutsceneMessage = s.pendingCutsceneMsg
-						s.cutsceneRoute = s.pendingCutsceneRoute
-						s.routeIndex = 0
-						s.currentStepDist = 0
-						s.cseElapsed = 0
-						s.cseFadeAlpha = 0
-						s.cseFadeMode = 1
-						return s
 					}
 				}
 
-				if evType == evTypeEnemy && objContains(obj, playerFootX, playerFootY) {
-					targetEnemiesStr = evText
-					targetMaxCount = 1
-					if n, ok := objPropInt(obj, "maxcount"); ok && n > 1 {
-						targetMaxCount = min(n, maxEnemies)
+				if s.bodySweepHitsRect(prevPx, prevPy, prevDir, obj.X, obj.Y, obj.Width, obj.Height) {
+
+					if hasBossID {
+						s.cutsceneMessage = fmt.Sprintf("%s%d", bossTextPrefix, bossID)
+					} else {
+						s.cutsceneMessage = evText
+						s.game.markEventSeen(triggerKey)
+						s.requestAutoSave()
 					}
+					s.cutsceneHasBossID = hasBossID
+
+					if routeStr == "" || routeStr == "<nil>" {
+						s.cseFadeAlpha = 0
+						s.cseFadeMode = 2
+						s.onDarkCallback = nil
+						s.onFadeCompleteCallback = func() {
+							s.applyCutsceneMessage()
+							s.msgIndex = 0
+							s.beginMessage()
+						}
+						return s
+					}
+
+					steps, _ := parseRoute(strings.TrimSuffix(routeStr, "<nil>"))
+					if len(steps) == 0 {
+						steps = []MoveStep{{Dir: s.dir, Dist: 0}}
+					}
+
+					s.isCutscene = true
+					s.cutsceneRoute = steps
+					s.routeIndex = 0
+					s.currentStepDist = 0
+					s.cseElapsed = 0
+					s.cseFadeAlpha = 0
+					s.cseFadeMode = 1
+					return s
+				}
+			}
+
+			if evType == evTypeEnemy && objContains(obj, playerFootX, playerFootY) {
+				targetEnemiesStr = evText
+				targetMaxCount = 1
+				if n, ok := objPropInt(obj, "maxcount"); ok && n > 1 {
+					targetMaxCount = min(n, maxEnemies)
 				}
 			}
 		}
@@ -886,25 +857,17 @@ func (s *FieldScene) rectHitsTerrainWith(left, top, right, bottom float64, allOp
 		return true
 	}
 
-	for _, layer := range s.tileMap.Layers {
-		if !isEventsLayer(layer) {
+	for obj, p := range eventObjects(s.tileMap.Layers) {
+		if !rectsOverlap(left, top, right, bottom, obj.X, obj.Y, obj.X+obj.Width, obj.Y+obj.Height) {
 			continue
 		}
-		for _, obj := range layer.Objects {
-			p := objProps(obj)
-			switch {
-			case isWallObj(p):
-				if (allOpen || s.wallIsOpen(obj)) && !isLeverWallVisualOnly(p) {
-					continue
-				}
-			case isBlockDoorObj(p):
-				if allOpen || s.blockDoorIsOpen(obj) {
-					continue
-				}
-			default:
-				continue
+		switch {
+		case isWallObj(p):
+			if isLeverWallVisualOnly(p) || (!allOpen && !s.wallIsOpen(obj)) {
+				return true
 			}
-			if rectsOverlap(left, top, right, bottom, obj.X, obj.Y, obj.X+obj.Width, obj.Y+obj.Height) {
+		case isBlockDoorObj(p):
+			if !allOpen && !s.blockDoorIsOpen(obj) {
 				return true
 			}
 		}
@@ -1159,40 +1122,34 @@ func (s *FieldScene) checkDoorProximity() {
 	px, py := s.px, s.py
 	s.nearDoorEvent = false
 
-	for _, layer := range s.tileMap.Layers {
-		if !isEventsLayer(layer) {
+	for obj, p := range eventObjects(s.tileMap.Layers) {
+		if !objContains(obj, px, py) {
 			continue
 		}
-		for _, obj := range layer.Objects {
-			if !objContains(obj, px, py) {
-				continue
-			}
-			p := objProps(obj)
-			targetMap := p["targetmap"]
-			targetPoint := p["targetpoint"]
+		targetMap := p["targetmap"]
+		targetPoint := p["targetpoint"]
 
-			if targetMap == "" {
-				continue
-			}
-
-			if bossID, ok := objPropInt(obj, "requireboss"); ok && bossID > 0 && !isBossDefeated(s.game, bossID) {
-				continue
-			}
-
-			s.nearDoorEvent = true
-			s.pendingDoorMap = targetMap
-			if s.preparedDoorMap != targetMap {
-				// ドアの前に立った時点で行き先の画像とBGMを準備し始め、
-				// 実際に移動するときの暗転が延びないようにする。
-				s.preparedDoorMap = targetMap
-				s.game.prepareMap(targetMap)
-			}
-			s.pendingDoorPoint = targetPoint
-			s.pendingDoorX = s.px
-			s.pendingDoorY = s.py
-			s.pendingDoorDir = s.dir
-			return
+		if targetMap == "" {
+			continue
 		}
+
+		if bossID, ok := objPropInt(obj, "requireboss"); ok && bossID > 0 && !isBossDefeated(s.game, bossID) {
+			continue
+		}
+
+		s.nearDoorEvent = true
+		s.pendingDoorMap = targetMap
+		if s.preparedDoorMap != targetMap {
+			// ドアの前に立った時点で行き先の画像とBGMを準備し始め、
+			// 実際に移動するときの暗転が延びないようにする。
+			s.preparedDoorMap = targetMap
+			s.game.prepareMap(targetMap)
+		}
+		s.pendingDoorPoint = targetPoint
+		s.pendingDoorX = s.px
+		s.pendingDoorY = s.py
+		s.pendingDoorDir = s.dir
+		return
 	}
 }
 

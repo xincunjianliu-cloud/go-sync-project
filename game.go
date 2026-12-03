@@ -15,11 +15,8 @@ import (
 )
 
 const (
-	gameWidth   = 960
-	gameHeight  = 540
-	maxProgress = 100.0
-	lineStartX  = 40.0
-	lineWidth   = 400.0
+	gameWidth  = 960
+	gameHeight = 540
 )
 
 const maxPlayerLevel = 50
@@ -138,13 +135,10 @@ type Game struct {
 	SaveThumbFrameImg    *ebiten.Image
 	TotalPlayTime        float64
 	MenuEntryThumb       *ebiten.Image
-	SaveThumbs           [5]*ebiten.Image
 
 	MenuBgImg *ebiten.Image
 
 	TitleBgImg *ebiten.Image
-
-	MenuSkillPanelImg *ebiten.Image
 
 	PartyIconImgs      [4]*ebiten.Image
 	StatusPortraitImgs [4]*ebiten.Image
@@ -736,12 +730,10 @@ func (g *Game) Draw(screen *ebiten.Image) {
 
 	if g.currentScene != nil {
 		g.currentScene.Draw(drawTarget)
-		if field, ok := g.currentScene.(*FieldScene); ok {
+		if field, ok := g.currentScene.(*FieldScene); ok && field.autoSaveThumbPending {
 			g.captureFieldThumbnail(field)
-			if field.autoSaveThumbPending {
-				g.saveThumbToFile(0)
-				field.autoSaveThumbPending = false
-			}
+			g.saveThumbToFile(0)
+			field.autoSaveThumbPending = false
 		}
 	}
 
@@ -809,6 +801,9 @@ func (g *Game) captureMenuEntryThumb(full *ebiten.Image) {
 	g.MenuEntryThumb.DrawImage(full, op)
 }
 
+// captureFieldThumbnail は今のフィールド画面(文字やボタンを除く)を、セーブスロットに
+// 出す小さな画像(MenuEntryThumb)に写す。マップ全体を描き直すので、セーブに
+// 使う直前(メニューを開く・オートセーブ・エンディング)にだけ呼ぶこと。
 func (g *Game) captureFieldThumbnail(field *FieldScene) {
 	if g.saveThumbSourceImg == nil {
 		g.saveThumbSourceImg = ebiten.NewImage(gameWidth, gameHeight)

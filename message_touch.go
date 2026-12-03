@@ -161,11 +161,7 @@ func isMessageAdvancePressed() bool {
 }
 
 func drawLabel(screen *ebiten.Image, game *Game, cx, cy float64, label string) {
-	op := &text.DrawOptions{}
-	op.GeoM.Translate(cx+ctrlIconR+ctrlIconLabelGap, cy)
-	op.SecondaryAlign = text.AlignCenter
-	op.ColorScale.ScaleWithColor(uiColorText)
-	text.Draw(screen, label, game.FontFace(ctrlLabelFontSize), op)
+	drawTextAligned(screen, label, game.FontFace(ctrlLabelFontSize), cx+ctrlIconR+ctrlIconLabelGap, cy, uiColorText, text.AlignStart, text.AlignCenter)
 }
 
 func drawKeyHintPC(screen *ebiten.Image, game *Game, cx, cy float64, label, key string) {
@@ -174,11 +170,7 @@ func drawKeyHintPC(screen *ebiten.Image, game *Game, cx, cy float64, label, key 
 	rightX := cx + ctrlIconR + ctrlIconLabelGap + labelW
 	midX := (leftX + rightX) / 2
 
-	op := &text.DrawOptions{}
-	op.GeoM.Translate(midX, cy+ctrlIconR+ctrlKeyHintGapY)
-	op.PrimaryAlign = text.AlignCenter
-	op.ColorScale.ScaleWithColor(uiColorText)
-	text.Draw(screen, key, game.FontFace(ctrlLabelFontSize), op)
+	drawTextAligned(screen, key, game.FontFace(ctrlLabelFontSize), midX, cy+ctrlIconR+ctrlKeyHintGapY, uiColorText, text.AlignCenter, text.AlignStart)
 }
 
 func drawMessageControlPanel(screen *ebiten.Image, game *Game, autoOn bool) {

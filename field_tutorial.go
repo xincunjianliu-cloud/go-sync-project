@@ -290,10 +290,7 @@ func (s *FieldScene) drawSkillUpgradeTutorial(screen *ebiten.Image) {
 	bodyX, bodyY := tutorialBodyOrigin(box, lines, bodyFace, lineSpacing)
 
 	for i, line := range lines {
-		op := &text.DrawOptions{}
-		op.GeoM.Translate(bodyX, bodyY+float64(i)*lineSpacing)
-		op.ColorScale.ScaleWithColor(color.White)
-		text.Draw(screen, line, bodyFace, op)
+		drawText(screen, line, bodyFace, bodyX, bodyY+float64(i)*lineSpacing, color.White)
 	}
 
 	if (s.wallAnimTick/30)%2 == 0 {
@@ -302,10 +299,6 @@ func (s *FieldScene) drawSkillUpgradeTutorial(screen *ebiten.Image) {
 			hint = "▼ 決定で閉じる"
 		}
 		hintFace := s.game.FontFace(18)
-		hintOp := &text.DrawOptions{}
-		hintOp.PrimaryAlign = text.AlignEnd
-		hintOp.GeoM.Translate(float64(gameWidth)-24, float64(gameHeight)-32)
-		hintOp.ColorScale.ScaleWithColor(uiColorText)
-		text.Draw(screen, hint, hintFace, hintOp)
+		drawTextAligned(screen, hint, hintFace, float64(gameWidth)-24, float64(gameHeight)-32, uiColorText, text.AlignEnd, text.AlignStart)
 	}
 }

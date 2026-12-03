@@ -261,37 +261,15 @@ func (s *BattleScene) drawUI(screen *ebiten.Image) {
 		}
 		numFace := s.game.FontFace(numFontSize)
 
-		for _, offset := range [][2]float64{{-2.0, 0}, {2.0, 0}, {0, -2.0}, {0, 2.0}} {
-			shadowOp := &text.DrawOptions{}
-			shadowOp.PrimaryAlign = text.AlignCenter
-			shadowOp.SecondaryAlign = text.AlignCenter
-			shadowOp.GeoM.Translate(pop.X+offset[0]+s.shakeX, drawY+offset[1]+s.shakeY)
-			shadowOp.ColorScale.ScaleWithColor(color.RGBA{0, 0, 0, alpha})
-			text.Draw(screen, msg, numFace, shadowOp)
-		}
-		op := &text.DrawOptions{}
-		op.PrimaryAlign = text.AlignCenter
-		op.SecondaryAlign = text.AlignCenter
-		op.GeoM.Translate(pop.X+s.shakeX, drawY+s.shakeY)
-		op.ColorScale.ScaleWithColor(mainColor)
-		text.Draw(screen, msg, numFace, op)
+		glyphs := text.AppendGlyphs(nil, msg, numFace, &text.LayoutOptions{PrimaryAlign: text.AlignCenter, SecondaryAlign: text.AlignCenter})
+		drawOutlinedGlyphs(screen, glyphs, pop.X+s.shakeX, drawY+s.shakeY, 2, mainColor, color.RGBA{0, 0, 0, alpha})
 
 		if pop.IsCrit {
 			critFace := s.game.FontFace(24.0)
 			const critLabelGapY = 48.0
-			labelOp := &text.DrawOptions{}
-			labelOp.PrimaryAlign = text.AlignCenter
-			labelOp.SecondaryAlign = text.AlignCenter
-			labelOp.GeoM.Translate(pop.X+1.0+s.shakeX, drawY-critLabelGapY+s.shakeY)
-			labelOp.ColorScale.ScaleWithColor(color.RGBA{0, 0, 0, alpha})
-			text.Draw(screen, "CRITICAL", critFace, labelOp)
+			drawTextAligned(screen, "CRITICAL", critFace, pop.X+1.0+s.shakeX, drawY-critLabelGapY+s.shakeY, color.RGBA{0, 0, 0, alpha}, text.AlignCenter, text.AlignCenter)
 
-			labelOp2 := &text.DrawOptions{}
-			labelOp2.PrimaryAlign = text.AlignCenter
-			labelOp2.SecondaryAlign = text.AlignCenter
-			labelOp2.GeoM.Translate(pop.X+s.shakeX, drawY-critLabelGapY-1.0+s.shakeY)
-			labelOp2.ColorScale.ScaleWithColor(color.RGBA{255, 130, 40, alpha})
-			text.Draw(screen, "CRITICAL", critFace, labelOp2)
+			drawTextAligned(screen, "CRITICAL", critFace, pop.X+s.shakeX, drawY-critLabelGapY-1.0+s.shakeY, color.RGBA{255, 130, 40, alpha}, text.AlignCenter, text.AlignCenter)
 		}
 	}
 
@@ -409,20 +387,6 @@ func (s *BattleScene) drawEnemyScanInfo(screen *ebiten.Image, slot int) {
 	}
 	msg := fmt.Sprintf("HP %d/%d\n弱点:%s", e.HP, e.MaxHP, weak)
 	face := s.game.FontFace(18)
-	for _, off := range [][2]float64{{-1, 0}, {1, 0}, {0, -1}, {0, 1}} {
-		op := &text.DrawOptions{}
-		op.PrimaryAlign = text.AlignCenter
-		op.SecondaryAlign = text.AlignEnd
-		op.LineSpacing = 20
-		op.GeoM.Translate(x+w/2+off[0]+s.shakeX, y-4+off[1]+s.shakeY)
-		op.ColorScale.ScaleWithColor(color.Black)
-		text.Draw(screen, msg, face, op)
-	}
-	op := &text.DrawOptions{}
-	op.PrimaryAlign = text.AlignCenter
-	op.SecondaryAlign = text.AlignEnd
-	op.LineSpacing = 20
-	op.GeoM.Translate(x+w/2+s.shakeX, y-4+s.shakeY)
-	op.ColorScale.ScaleWithColor(uiColorText)
-	text.Draw(screen, msg, face, op)
+	glyphs := text.AppendGlyphs(nil, msg, face, &text.LayoutOptions{PrimaryAlign: text.AlignCenter, SecondaryAlign: text.AlignEnd, LineSpacing: 20})
+	drawOutlinedGlyphs(screen, glyphs, x+w/2+s.shakeX, y-4+s.shakeY, 1, uiColorText, color.Black)
 }

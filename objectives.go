@@ -71,7 +71,6 @@ var objectiveDefs []objectiveDef
 var objectiveLocationIndex = map[string]ObjectiveLocation{}
 
 type mapDoor struct {
-	FromMap      string
 	ToMap        string
 	DoorX, DoorY float64
 }
@@ -109,42 +108,35 @@ func BuildObjectiveAndMapIndex() error {
 		}
 		yieldToBrowser()
 
-		for _, layer := range tmap.Layers {
-			if !isEventsLayer(layer) {
-				continue
-			}
-			for _, obj := range layer.Objects {
-				p := objProps(obj)
-				objectiveID := p["objectiveid"]
-				targetMap := p["targetmap"]
-				order, _ := objPropInt(obj, "objectiveorder")
-				bossID, hasBoss := objPropInt(obj, "bossid")
+		for obj, p := range eventObjects(tmap.Layers) {
+			objectiveID := p["objectiveid"]
+			targetMap := p["targetmap"]
+			order, _ := objPropInt(obj, "objectiveorder")
+			bossID, hasBoss := objPropInt(obj, "bossid")
 
-				if objectiveID != "" {
-					objectiveLocationIndex[objectiveID] = ObjectiveLocation{
-						MapPath: mapPath,
-						X:       obj.X + obj.Width/2,
-						Y:       obj.Y + obj.Height/2,
-					}
-					objectiveDefs = append(objectiveDefs, objectiveDef{
-						ID:      objectiveID,
-						Order:   order,
-						BossID:  bossID,
-						HasBoss: hasBoss,
-						SeenKey: chestKey(mapPath, obj),
-					})
+			if objectiveID != "" {
+				objectiveLocationIndex[objectiveID] = ObjectiveLocation{
+					MapPath: mapPath,
+					X:       obj.X + obj.Width/2,
+					Y:       obj.Y + obj.Height/2,
 				}
+				objectiveDefs = append(objectiveDefs, objectiveDef{
+					ID:      objectiveID,
+					Order:   order,
+					BossID:  bossID,
+					HasBoss: hasBoss,
+					SeenKey: chestKey(mapPath, obj),
+				})
+			}
 
-				if targetMap != "" {
-					mapConnectionGraph[mapPath] = append(mapConnectionGraph[mapPath], mapDoor{
-						FromMap: mapPath,
-						ToMap:   targetMap,
-						DoorX:   obj.X,
-						DoorY:   obj.Y,
-					})
-					if !visited[targetMap] {
-						queue = append(queue, targetMap)
-					}
+			if targetMap != "" {
+				mapConnectionGraph[mapPath] = append(mapConnectionGraph[mapPath], mapDoor{
+					ToMap: targetMap,
+					DoorX: obj.X,
+					DoorY: obj.Y,
+				})
+				if !visited[targetMap] {
+					queue = append(queue, targetMap)
 				}
 			}
 		}

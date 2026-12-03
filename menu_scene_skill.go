@@ -98,7 +98,7 @@ func (m *MenuScene) updateSkillCharSel() {
 		}
 	}
 	tapped := false
-	if idx, ok := m.hitTestPartyRows(); ok {
+	if idx, ok := m.hitTestPartyRows(false); ok {
 		if idx != m.skillCharIndex {
 			m.game.Audio.PlaySEByKey("cursor")
 		}
@@ -191,7 +191,7 @@ func (m *MenuScene) upgradeBlocked(skillIdx int) bool {
 }
 
 func (m *MenuScene) updateSkillSub() {
-	if idx, ok := m.hitTestPartyRows(); ok {
+	if idx, ok := m.hitTestPartyRows(false); ok {
 		if idx != m.skillCharIndex {
 			m.game.Audio.PlaySEByKey("decide")
 			m.enterSkillCharacter(idx)
@@ -266,12 +266,11 @@ func (m *MenuScene) updateSkillSub() {
 		return
 	}
 	if up, down := isMenuUpRepeat(), isMenuDownRepeat(); up || down {
-		next := m.skillSubIndex
+		dir := 1
 		if up {
-			next = nextUnlockedSkillIndex(m.game, m.skillCharIndex, m.skillSubIndex, -1, n)
-		} else {
-			next = nextUnlockedSkillIndex(m.game, m.skillCharIndex, m.skillSubIndex, 1, n)
+			dir = -1
 		}
+		next := nextUnlockedSkillIndex(m.game, m.skillCharIndex, m.skillSubIndex, dir, n)
 		if next != m.skillSubIndex {
 			m.skillSubIndex = next
 			m.skillLevelCursor = max(m.game.PlayerSkillLv[m.skillCharIndex][m.skillSubIndex], 1)
@@ -383,7 +382,7 @@ func (m *MenuScene) updateHealTarget() {
 			m.game.Audio.PlaySEByKey("cursor")
 		}
 	}
-	tappedIdx, tappedOk := m.hitTestPartyRowsWithAll(data.Target == TargetAll || data.Target == TargetBoth)
+	tappedIdx, tappedOk := m.hitTestPartyRows(data.Target == TargetAll || data.Target == TargetBoth)
 	tapped := tapSelect(tappedIdx, tappedOk, &m.healTargetIndex, m.game.Audio)
 	if !isConfirmKeyPressed() && !tapped {
 		return

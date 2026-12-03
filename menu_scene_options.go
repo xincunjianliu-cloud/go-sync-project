@@ -262,10 +262,6 @@ func (m *MenuScene) optionScreenY(y float64) float64 {
 	return y - m.optionScrollOffset
 }
 
-func (m *MenuScene) hitTestOptionList() (int, bool) {
-	return hitTestTapRects(m.optionListTapRects())
-}
-
 func (m *MenuScene) hitTestOptionListAt(p touchPoint) (int, bool) {
 	for i, rect := range m.optionListTapRects() {
 		if rect.contains(p) {

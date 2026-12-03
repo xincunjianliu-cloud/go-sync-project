@@ -121,37 +121,6 @@ func (s *BattleScene) hitTestBattleSubRowsFrom(firstRow, rowCount int) (int, boo
 	return 0, false
 }
 
-func (s *BattleScene) hitTestBattleItemRowsFrom(itemCount, firstVisible, lastVisible int) (int, bool) {
-	windowX, windowY, windowW, _ := s.battleSubPanelOrigin()
-	barX, _, _, _, _, hasScrollBar := s.battleItemScrollBarGeometry(itemCount, firstVisible, lastVisible)
-	rowRight := windowX + windowW
-	if hasScrollBar {
-		rowRight = min(rowRight, barX-itemScrollBarTouchPadX)
-	}
-	rects := battleItemRowTapRects(windowX, windowY, rowRight, firstVisible, lastVisible)
-	if row, ok := hitTestTapRects(rects); ok {
-		return firstVisible + row, true
-	}
-	return 0, false
-}
-
-func battleItemRowTapRects(windowX, windowY, rowRight float64, firstVisible, lastVisible int) []tapRect {
-	if lastVisible <= firstVisible {
-		return nil
-	}
-	rects := make([]tapRect, lastVisible-firstVisible)
-	for row := range rects {
-		_, y := battleSubPanelTextPoint(windowX, windowY, row)
-		rects[row] = tapRect{
-			x: windowX,
-			y: y - battleSubRowHeight/2,
-			w: rowRight - windowX,
-			h: battleSubRowHeight,
-		}
-	}
-	return rects
-}
-
 func (s *BattleScene) battleItemListViewport(itemCount int) tapRect {
 	windowX, windowY, windowW, windowH := s.battleSubPanelOrigin()
 	panelBottom := min(windowY+windowH, float64(gameHeight))
@@ -303,23 +272,8 @@ const (
 // text.AlignCenter centers the font's whole ascent+descent box instead, which
 // leaves glyphs visibly off-center inside a tight box like the "全体" row.
 func textInkCenterY(str string, face text.Face) float64 {
-	top, bottom := 0.0, 0.0
-	found := false
-	for _, g := range text.AppendGlyphs(nil, str, face, nil) {
-		if g.Image == nil {
-			continue
-		}
-		gTop := g.Y
-		gBottom := g.Y + float64(g.Image.Bounds().Dy())
-		if !found || gTop < top {
-			top = gTop
-		}
-		if !found || gBottom > bottom {
-			bottom = gBottom
-		}
-		found = true
-	}
-	if !found {
+	top, bottom, ok := glyphsInkY(text.AppendGlyphs(nil, str, face, nil))
+	if !ok {
 		m := face.Metrics()
 		return (m.HAscent + m.HDescent) / 2
 	}
@@ -354,11 +308,7 @@ func (s *BattleScene) drawAllTargetBox(screen *ebiten.Image, r tapRect, selected
 	centerY := r.y + r.h/2
 
 	if selected {
-		const bw = 2.0
-		fillRect(screen, r.x, r.y, r.w, bw, col)
-		fillRect(screen, r.x, r.y+r.h-bw, r.w, bw, col)
-		fillRect(screen, r.x, r.y, bw, r.h, col)
-		fillRect(screen, r.x+r.w-bw, r.y, bw, r.h, col)
+		strokeRectInside(screen, r, 2, col)
 
 		labelW := text.Advance(label, face)
 		arrowX := centerX - labelW/2 - text.Advance("▶ ", face)
@@ -366,11 +316,7 @@ func (s *BattleScene) drawAllTargetBox(screen *ebiten.Image, r tapRect, selected
 		drawBattleTargetCursor(screen, arrowX, arrowY, face)
 	}
 
-	op := &text.DrawOptions{}
-	op.GeoM.Translate(centerX, centerY-textInkCenterY(label, face))
-	op.PrimaryAlign = text.AlignCenter
-	op.ColorScale.ScaleWithColor(col)
-	text.Draw(screen, label, face, op)
+	drawTextAligned(screen, label, face, centerX, centerY-textInkCenterY(label, face), col, text.AlignCenter, text.AlignStart)
 }
 
 func (s *BattleScene) drawAllTargetRow(screen *ebiten.Image, selected bool) {
@@ -434,14 +380,6 @@ func (s *BattleScene) partyPortraitPixelHit(i int, p touchPoint) bool {
 		return false
 	}
 	return lx >= minX && lx <= maxX
-}
-
-func (s *BattleScene) hitTestHealTargets(allowAll bool) (int, bool) {
-	return s.hitTestPartyTargets(allowAll)
-}
-
-func (s *BattleScene) hitTestItemTargets(allowAll bool) (int, bool) {
-	return s.hitTestPartyTargets(allowAll)
 }
 
 // hitTestPartyTargets resolves a tap/click against the party portraits. It

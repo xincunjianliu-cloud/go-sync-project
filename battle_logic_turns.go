@@ -101,9 +101,6 @@ func (s *BattleScene) updateRewind(dt float64) {
 	if s.rewindTimer <= 0 {
 		s.rewindTimer = 0
 		s.rewindActive = false
-		for i := range partySize {
-			s.rewindExtraTurnAvailable[i] = false
-		}
 		s.battleLog = "巻き戻し効果が切れた"
 		s.battleLogTimer = battleLogDuration
 	}
@@ -414,7 +411,6 @@ func (s *BattleScene) actsBefore(a, b int) bool {
 
 func (s *BattleScene) openPlayerMenu(actor int) {
 	s.waitingActor = actor
-	s.activePlayer = actor + 1
 	s.pendingSynergy = false
 	s.commandTapArmed = false
 	s.rewindButtonArmed = false

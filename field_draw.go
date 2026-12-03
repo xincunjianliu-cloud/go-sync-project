@@ -371,33 +371,27 @@ func (s *FieldScene) drawEnemiesAndPlayer(screen *ebiten.Image, camX, camY float
 func (s *FieldScene) drawChests(screen *ebiten.Image, camX, camY float64) {
 	const chestFrameW, chestFrameH = 40, 32
 
-	for _, layer := range s.tileMap.Layers {
-		if !isEventsLayer(layer) {
+	for obj, p := range eventObjects(s.tileMap.Layers) {
+		if !isChestObj(p) {
 			continue
 		}
-		for _, obj := range layer.Objects {
-			p := objProps(obj)
-			if !isChestObj(p) {
-				continue
-			}
 
-			frame := 0
-			if s.game.OpenedChests[chestKey(s.currentMap, obj)] {
-				frame = 1
-			}
-
-			chestImg := s.game.ChestImg
-			if isKeyChestObj(p) && s.game.KeyChestImg != nil {
-				chestImg = s.game.KeyChestImg
-			}
-
-			sx := frame * chestFrameW
-			rect := image.Rect(sx, 0, sx+chestFrameW, chestFrameH)
-
-			op := &ebiten.DrawImageOptions{}
-			op.GeoM.Translate(obj.X+camX, obj.Y+camY)
-			screen.DrawImage(chestImg.SubImage(rect).(*ebiten.Image), op)
+		frame := 0
+		if s.game.OpenedChests[chestKey(s.currentMap, obj)] {
+			frame = 1
 		}
+
+		chestImg := s.game.ChestImg
+		if isKeyChestObj(p) && s.game.KeyChestImg != nil {
+			chestImg = s.game.KeyChestImg
+		}
+
+		sx := frame * chestFrameW
+		rect := image.Rect(sx, 0, sx+chestFrameW, chestFrameH)
+
+		op := &ebiten.DrawImageOptions{}
+		op.GeoM.Translate(obj.X+camX, obj.Y+camY)
+		screen.DrawImage(chestImg.SubImage(rect).(*ebiten.Image), op)
 	}
 }
 
@@ -409,45 +403,39 @@ const (
 )
 
 func (s *FieldScene) drawLockedWalls(screen *ebiten.Image, camX, camY float64) {
-	for _, layer := range s.tileMap.Layers {
-		if !isEventsLayer(layer) {
+	for obj, p := range eventObjects(s.tileMap.Layers) {
+		if !isLockedWallObj(p) {
 			continue
 		}
-		for _, obj := range layer.Objects {
-			p := objProps(obj)
-			if !isLockedWallObj(p) {
-				continue
-			}
-			if s.wallIsOpen(obj) {
-				continue
-			}
-
-			img := s.game.LockedWallImg
-			if img == nil {
-				continue
-			}
-
-			frameW := float64(img.Bounds().Dx()) / lockedWallFrameCount
-			frameH := float64(img.Bounds().Dy())
-			frame := (s.wallAnimTick / lockedWallTicksPerFrame) % lockedWallFrameCount
-			if frameW <= 0 || frameH <= 0 {
-				continue
-			}
-			sx := frame * int(frameW)
-			srcRect := image.Rect(sx, 0, sx+int(frameW), int(frameH))
-
-			op := &ebiten.DrawImageOptions{}
-			if obj.Width > 0 && obj.Height > 0 {
-				op.GeoM.Scale(obj.Width/frameW, obj.Height/frameH)
-			}
-			op.GeoM.Translate(obj.X+camX, obj.Y+camY)
-
-			if s.wallFadeActive && chestKey(s.currentMap, obj) == s.wallFadeKey {
-				op.ColorScale.ScaleAlpha(float32(s.wallFadeAlpha))
-			}
-
-			screen.DrawImage(img.SubImage(srcRect).(*ebiten.Image), op)
+		if s.wallIsOpen(obj) {
+			continue
 		}
+
+		img := s.game.LockedWallImg
+		if img == nil {
+			continue
+		}
+
+		frameW := float64(img.Bounds().Dx()) / lockedWallFrameCount
+		frameH := float64(img.Bounds().Dy())
+		frame := (s.wallAnimTick / lockedWallTicksPerFrame) % lockedWallFrameCount
+		if frameW <= 0 || frameH <= 0 {
+			continue
+		}
+		sx := frame * int(frameW)
+		srcRect := image.Rect(sx, 0, sx+int(frameW), int(frameH))
+
+		op := &ebiten.DrawImageOptions{}
+		if obj.Width > 0 && obj.Height > 0 {
+			op.GeoM.Scale(obj.Width/frameW, obj.Height/frameH)
+		}
+		op.GeoM.Translate(obj.X+camX, obj.Y+camY)
+
+		if s.wallFadeActive && chestKey(s.currentMap, obj) == s.wallFadeKey {
+			op.ColorScale.ScaleAlpha(float32(s.wallFadeAlpha))
+		}
+
+		screen.DrawImage(img.SubImage(srcRect).(*ebiten.Image), op)
 	}
 }
 
@@ -463,28 +451,22 @@ func (s *FieldScene) drawLevers(screen *ebiten.Image, camX, camY float64) {
 	}
 	const frameW, frameH = leverFrameW, leverFrameH
 
-	for _, layer := range s.tileMap.Layers {
-		if !isEventsLayer(layer) {
+	for obj, p := range eventObjects(s.tileMap.Layers) {
+		if !isLeverObj(p) {
 			continue
 		}
-		for _, obj := range layer.Objects {
-			p := objProps(obj)
-			if !isLeverObj(p) {
-				continue
-			}
 
-			frame := 0
-			if s.game.RaisedLevers[p["id"]] {
-				frame = 1
-			}
-
-			sx := frame * frameW
-			rect := image.Rect(sx, 0, sx+frameW, frameH)
-
-			op := &ebiten.DrawImageOptions{}
-			op.GeoM.Translate(obj.X+camX, obj.Y+camY)
-			screen.DrawImage(img.SubImage(rect).(*ebiten.Image), op)
+		frame := 0
+		if s.game.RaisedLevers[p["id"]] {
+			frame = 1
 		}
+
+		sx := frame * frameW
+		rect := image.Rect(sx, 0, sx+frameW, frameH)
+
+		op := &ebiten.DrawImageOptions{}
+		op.GeoM.Translate(obj.X+camX, obj.Y+camY)
+		screen.DrawImage(img.SubImage(rect).(*ebiten.Image), op)
 	}
 }
 
@@ -493,23 +475,17 @@ func (s *FieldScene) drawBlockSpots(screen *ebiten.Image, camX, camY float64) {
 	imgW := float64(img.Bounds().Dx())
 	imgH := float64(img.Bounds().Dy())
 
-	for _, layer := range s.tileMap.Layers {
-		if !isEventsLayer(layer) {
+	for obj, p := range eventObjects(s.tileMap.Layers) {
+		if !isBlockSpotObj(p) {
 			continue
 		}
-		for _, obj := range layer.Objects {
-			p := objProps(obj)
-			if !isBlockSpotObj(p) {
-				continue
-			}
 
-			op := &ebiten.DrawImageOptions{}
-			if obj.Width > 0 && obj.Height > 0 {
-				op.GeoM.Scale(obj.Width/imgW, obj.Height/imgH)
-			}
-			op.GeoM.Translate(obj.X+camX, obj.Y+camY)
-			screen.DrawImage(img, op)
+		op := &ebiten.DrawImageOptions{}
+		if obj.Width > 0 && obj.Height > 0 {
+			op.GeoM.Scale(obj.Width/imgW, obj.Height/imgH)
 		}
+		op.GeoM.Translate(obj.X+camX, obj.Y+camY)
+		screen.DrawImage(img, op)
 	}
 }
 
@@ -539,26 +515,20 @@ func (s *FieldScene) drawBlockDoors(screen *ebiten.Image, camX, camY float64) {
 		return
 	}
 
-	for _, layer := range s.tileMap.Layers {
-		if !isEventsLayer(layer) {
+	for obj, p := range eventObjects(s.tileMap.Layers) {
+		if !isBlockDoorObj(p) {
 			continue
 		}
-		for _, obj := range layer.Objects {
-			p := objProps(obj)
-			if !isBlockDoorObj(p) {
-				continue
-			}
-			if s.blockDoorIsOpen(obj) {
-				continue
-			}
-
-			op := &ebiten.DrawImageOptions{}
-			if obj.Width > 0 && obj.Height > 0 {
-				op.GeoM.Scale(obj.Width/imgW, obj.Height/imgH)
-			}
-			op.GeoM.Translate(obj.X+camX, obj.Y+camY)
-			screen.DrawImage(img, op)
+		if s.blockDoorIsOpen(obj) {
+			continue
 		}
+
+		op := &ebiten.DrawImageOptions{}
+		if obj.Width > 0 && obj.Height > 0 {
+			op.GeoM.Scale(obj.Width/imgW, obj.Height/imgH)
+		}
+		op.GeoM.Translate(obj.X+camX, obj.Y+camY)
+		screen.DrawImage(img, op)
 	}
 }
 
@@ -666,10 +636,7 @@ func (s *FieldScene) drawPromptWithIcon(screen *ebiten.Image, icon *ebiten.Image
 	)
 	screen.DrawImage(icon, imgOp)
 
-	op := &text.DrawOptions{}
-	op.GeoM.Translate(textX, textY)
-	op.ColorScale.ScaleWithColor(uiColorText)
-	text.Draw(screen, label, face, op)
+	drawText(screen, label, face, textX, textY, uiColorText)
 }
 
 const (
@@ -755,16 +722,10 @@ func (s *FieldScene) drawItemGetPopup(screen *ebiten.Image) {
 	}
 	topY := by + boxH/2 - blockH/2
 
-	labelOp := &text.DrawOptions{}
-	labelOp.GeoM.Translate(bx+boxW/2-textW/2, topY)
-	labelOp.ColorScale.ScaleWithColor(uiColorText)
-	text.Draw(screen, label, labelFace, labelOp)
+	drawText(screen, label, labelFace, bx+boxW/2-textW/2, topY, uiColorText)
 
 	if s.itemGetSubLabel != "" {
-		subOp := &text.DrawOptions{}
-		subOp.GeoM.Translate(bx+boxW/2-subW/2, topY+textH+6)
-		subOp.ColorScale.ScaleWithColor(uiColorText)
-		text.Draw(screen, s.itemGetSubLabel, s.game.FontFace(subLabelFontSize), subOp)
+		drawText(screen, s.itemGetSubLabel, s.game.FontFace(subLabelFontSize), bx+boxW/2-subW/2, topY+textH+6, uiColorText)
 	}
 }
 
@@ -788,23 +749,14 @@ func (s *FieldScene) drawChoiceUI(screen *ebiten.Image, camX, camY float64) {
 
 	face := s.game.FontFace(14)
 
-	questionOp := &text.DrawOptions{}
-	questionOp.GeoM.Translate(bx+10, by+10)
-	questionOp.ColorScale.ScaleWithColor(uiColorText)
-	text.Draw(screen, s.choiceQuestion, face, questionOp)
+	drawText(screen, s.choiceQuestion, face, bx+10, by+10, uiColorText)
 
 	choiceArrowGap := text.Advance("▶", face)
 	for i, opt := range s.choiceOptions {
 		baseX, baseY := bx+10, by+40+float64(i)*24
 		if i == s.choiceIndex {
-			arrowOp := &text.DrawOptions{}
-			arrowOp.GeoM.Translate(baseX, baseY)
-			arrowOp.ColorScale.ScaleWithColor(uiColorText)
-			text.Draw(screen, "▶", face, arrowOp)
+			drawText(screen, "▶", face, baseX, baseY, uiColorText)
 		}
-		optOp := &text.DrawOptions{}
-		optOp.GeoM.Translate(baseX+choiceArrowGap, baseY)
-		optOp.ColorScale.ScaleWithColor(uiColorText)
-		text.Draw(screen, opt, face, optOp)
+		drawText(screen, opt, face, baseX+choiceArrowGap, baseY, uiColorText)
 	}
 }

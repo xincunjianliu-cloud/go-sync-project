@@ -3,9 +3,17 @@ package main
 import (
 	"math/rand"
 	"slices"
-	"strconv"
-	"strings"
 )
+
+// partyPopPosition と enemyPopPosition は、ダメージや回復の数字を出す頭の上の位置。
+func (s *BattleScene) partyPopPosition(i int) (x, y float64) {
+	return s.partyScreenX[i] + spriteFrameW/2, s.partyScreenY[i] - partyDamagePopOffsetY
+}
+
+func (s *BattleScene) enemyPopPosition(slot int) (x, y float64) {
+	x, y, w, h := s.enemyDrawRect(slot)
+	return x + w/2, y - h*damagePopHeadOffsetRatio
+}
 
 func (s *BattleScene) executeRewind() {
 	if s.game.Audio != nil {
@@ -184,13 +192,12 @@ func (s *BattleScene) tryWaitSynergy() bool {
 			s.game.Audio.PlaySEByKey("critical")
 		}
 		s.applyDamageToEnemySlot(slot, dmg)
-		ex, ey, ew, eh := s.enemyDrawRect(slot)
+		x, y := s.enemyPopPosition(slot)
 		s.spawnDamagePop(DamagePop{
 			Value:  dmg,
-			X:      ex + ew/2,
-			Y:      ey - eh*damagePopHeadOffsetRatio,
+			X:      x,
+			Y:      y,
 			Vy:     -180.0,
-			Timer:  0.0,
 			IsCrit: s.lastRollWasCrit,
 		})
 	}
@@ -212,13 +219,18 @@ func (s *BattleScene) tryWaitSynergy() bool {
 	return true
 }
 
-func (s *BattleScene) rollEnemyAction() {
-	var aliveList []int
+func (s *BattleScene) alivePartyMembers() []int {
+	var alive []int
 	for i := range partySize {
 		if s.game.PlayerHP[i] > 0 {
-			aliveList = append(aliveList, i)
+			alive = append(alive, i)
 		}
 	}
+	return alive
+}
+
+func (s *BattleScene) rollEnemyAction() {
+	aliveList := s.alivePartyMembers()
 	if len(aliveList) == 0 {
 		return
 	}
@@ -310,8 +322,7 @@ func (s *BattleScene) applyEnemyPendingHits() {
 	s.rewindSnapshot.valid = false
 	for _, hit := range s.pendingEnemyHits {
 		target := hit.target
-		targetX := s.partyScreenX[target] + spriteFrameW/2
-		targetY := s.partyScreenY[target] - partyDamagePopOffsetY
+		targetX, targetY := s.partyPopPosition(target)
 
 		if hit.evaded {
 			s.evadeOffsetX[target] = evadeDodgeShiftX
@@ -397,14 +408,9 @@ func (s *BattleScene) applyEnemyPendingHits() {
 func (s *BattleScene) checkBattleEnd() bool {
 	if s.allEnemiesDead() {
 		if !s.isWon {
-			if after, ok := strings.CutPrefix(s.enemyType, "boss_"); ok {
-				numStr := after
-				if bossNum, err := strconv.Atoi(numStr); err == nil {
-					if bossNum >= 1 && bossNum <= 4 {
-						s.game.BossDefeatedFlags[bossNum-1] = true
-						s.game.UpdateObjective()
-					}
-				}
+			if idx, ok := bossIndexFromEnemyType(s.enemyType); ok {
+				s.game.BossDefeatedFlags[idx] = true
+				s.game.UpdateObjective()
 			}
 
 			for i := range partySize {
@@ -471,14 +477,7 @@ func (s *BattleScene) checkBattleEnd() bool {
 		return true
 	}
 
-	allDead := true
-	for i := range partySize {
-		if s.game.PlayerHP[i] > 0 {
-			allDead = false
-			break
-		}
-	}
-	if allDead {
+	if len(s.alivePartyMembers()) == 0 {
 		s.gameOverIdx = 0
 		s.isWon = false
 		s.battlePhase = phaseBattleEnd
@@ -501,13 +500,8 @@ func (s *BattleScene) restoreDefeatedPartyHP() {
 func (s *BattleScene) exitBattleToField() {
 	s.restoreDefeatedPartyHP()
 	field, _ := NewRoomSceneAfterBattle(s.game, s.originMap, s.originX, s.originY, s.originDir)
-	if after, ok := strings.CutPrefix(s.enemyType, "boss_"); ok {
-		numStr := after
-		if bossNum, err := strconv.Atoi(numStr); err == nil {
-			if bossNum >= 1 && bossNum <= 4 {
-				field.justDefeatedBoss = bossNum
-			}
-		}
+	if idx, ok := bossIndexFromEnemyType(s.enemyType); ok {
+		field.justDefeatedBoss = idx + 1
 	}
 	if !s.game.SeenSkillUpgradeTutorial && partyHasEnoughSPToUpgrade(s.game) {
 		s.game.SeenSkillUpgradeTutorial = true
@@ -540,6 +534,21 @@ func (s *BattleScene) enemyTargetsForAttack(isAll bool) []int {
 	return []int{s.firstAliveEnemySlot()}
 }
 
+// moveTargetCursor は押された上下キーのぶん、optionsの中で対象を動かす。
+// 今の対象がoptionsに無ければ先頭から数える。
+func (s *BattleScene) moveTargetCursor(target *int, options []int) {
+	pos := max(slices.Index(options, *target), 0)
+	if isMenuDownPressed() {
+		pos = stepListIndex(pos, 1, len(options))
+	} else {
+		pos = stepListIndex(pos, -1, len(options))
+	}
+	if options[pos] != *target {
+		*target = options[pos]
+		s.game.Audio.PlaySEByKey("cursor")
+	}
+}
+
 func (s *BattleScene) updateTargetSelect() {
 	p := s.waitingActor
 
@@ -552,22 +561,7 @@ func (s *BattleScene) updateTargetSelect() {
 		if s.currentTargetAllowsAll() {
 			options = append(append([]int(nil), alive...), maxEnemies)
 		}
-		curPos := 0
-		for i, slot := range options {
-			if slot == s.targetIndex {
-				curPos = i
-				break
-			}
-		}
-		if isMenuDownPressed() {
-			moveListIndex(&curPos, 1, len(options))
-		} else {
-			moveListIndex(&curPos, -1, len(options))
-		}
-		if next := options[curPos]; next != s.targetIndex {
-			s.targetIndex = next
-			s.game.Audio.PlaySEByKey("cursor")
-		}
+		s.moveTargetCursor(&s.targetIndex, options)
 	}
 
 	tappedIdx, tappedOk := s.hitTestEnemyTarget()
@@ -753,25 +747,10 @@ func (s *BattleScene) updateHealTargetSelect() {
 
 	options := allyTargetOptions(data)
 	if isMenuUpPressed() || isMenuDownPressed() {
-		curPos := 0
-		for i, idx := range options {
-			if idx == s.healTargetIndex {
-				curPos = i
-				break
-			}
-		}
-		if isMenuDownPressed() {
-			moveListIndex(&curPos, 1, len(options))
-		} else {
-			moveListIndex(&curPos, -1, len(options))
-		}
-		if next := options[curPos]; next != s.healTargetIndex {
-			s.healTargetIndex = next
-			s.game.Audio.PlaySEByKey("cursor")
-		}
+		s.moveTargetCursor(&s.healTargetIndex, options)
 	}
 
-	tappedIdx, tappedOk := s.hitTestHealTargets(data.Target != TargetSingle)
+	tappedIdx, tappedOk := s.hitTestPartyTargets(data.Target != TargetSingle)
 	if tappedOk && data.Target == TargetAll {
 		tappedIdx = partySize
 	}
@@ -918,10 +897,11 @@ func (s *BattleScene) revivePlayer(i, percent int) {
 	s.placeOnTimeline(i, 0)
 	s.playerPose[i] = poseIdle
 	s.playerAnimTimer[i] = 0
+	x, y := s.partyPopPosition(i)
 	s.spawnDamagePop(DamagePop{
 		Value:  hp,
-		X:      s.partyScreenX[i] + spriteFrameW/2,
-		Y:      s.partyScreenY[i] - partyDamagePopOffsetY,
+		X:      x,
+		Y:      y,
 		Vy:     -45.0,
 		IsHeal: true,
 	})
@@ -931,10 +911,11 @@ func (s *BattleScene) revivePlayer(i, percent int) {
 // shows it just below the HP heal popup.
 func (s *BattleScene) applySkillMPHeal(target, amount int) {
 	s.game.PlayerMP[target] = min(s.game.PlayerMP[target]+amount, s.game.PlayerMaxMP[target])
+	x, y := s.partyPopPosition(target)
 	s.spawnDamagePop(DamagePop{
 		Value:  amount,
-		X:      s.partyScreenX[target] + spriteFrameW/2,
-		Y:      s.partyScreenY[target] - partyDamagePopOffsetY + 30.0,
+		X:      x,
+		Y:      y + 30.0,
 		Vy:     -45.0,
 		Timer:  -0.12,
 		IsHeal: true,
@@ -981,11 +962,11 @@ func (s *BattleScene) counterAttack(p, slot int) {
 	dmg := s.rollDamage(float64(s.effectiveAtk(p)), power, float64(def), 1.0, s.game.PlayerLuck[p])
 	crit := s.lastRollWasCrit
 	s.applyDamageToEnemySlot(slot, dmg)
-	x, y, w, eh := s.enemyDrawRect(slot)
+	x, y := s.enemyPopPosition(slot)
 	s.spawnDamagePop(DamagePop{
 		Value:  dmg,
-		X:      x + w/2,
-		Y:      y - eh*damagePopHeadOffsetRatio,
+		X:      x,
+		Y:      y,
 		Vy:     -180.0,
 		Timer:  -0.2,
 		IsCrit: crit,
@@ -996,10 +977,11 @@ func (s *BattleScene) counterAttack(p, slot int) {
 // secondは巻き戻し中の2回目の回復で、1回目と重ならないよう少し上に遅れて出す。
 func (s *BattleScene) applySkillHeal(target, amount int, second bool) {
 	s.game.PlayerHP[target] = min(s.game.PlayerHP[target]+amount, s.game.PlayerMaxHP[target])
+	x, y := s.partyPopPosition(target)
 	pop := DamagePop{
 		Value:  amount,
-		X:      s.partyScreenX[target] + spriteFrameW/2,
-		Y:      s.partyScreenY[target] - partyDamagePopOffsetY,
+		X:      x,
+		Y:      y,
 		Vy:     -45.0,
 		IsHeal: true,
 	}

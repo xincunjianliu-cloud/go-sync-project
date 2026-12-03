@@ -28,37 +28,6 @@ func moveListIndex(index *int, delta, itemCount int) bool {
 	return true
 }
 
-func moveListIndexWithSE(index *int, delta, itemCount int, audio *AudioManager) bool {
-	if !moveListIndex(index, delta, itemCount) {
-		return false
-	}
-	audio.PlaySEByKey("cursor")
-	return true
-}
-
-// scrollTargetForIndex keeps the selected row inside the visible window.
-// The selection adjustment runs after the max-offset clamp, matching the
-// previous per-list code, so a selection can still land past maxOffset when
-// the visible row count is zero.
-func scrollTargetForIndex(target float64, index, itemCount, visibleRows int) float64 {
-	maxOffset := max(float64(itemCount-visibleRows), 0)
-	target = max(0, min(target, maxOffset))
-	first := int(math.Floor(target))
-	if index < first {
-		return float64(index)
-	}
-	if index >= first+visibleRows {
-		return float64(index - visibleRows + 1)
-	}
-	return target
-}
-
-func clampIndexToScroll(index int, scrollTarget float64, itemCount, visibleRows int) int {
-	first := int(math.Floor(scrollTarget))
-	last := min(first+visibleRows, itemCount)
-	return max(first, min(index, last-1))
-}
-
 func (r tapRect) contains(p touchPoint) bool {
 	return p.inRect(r.x, r.y, r.w, r.h)
 }

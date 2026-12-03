@@ -271,6 +271,14 @@ func (g *Game) ItemCount(itemID string) int {
 	return 0
 }
 
+// firstValidItemTarget はdefを使える味方を返す(使えるならlastのまま、だめなら先頭から探す)。
+// 復活アイテムは倒れている味方、それ以外は生きている味方に使える。
+func firstValidItemTarget(g *Game, def ItemDef, last int) int {
+	return firstValidTarget(last, partySize, func(i int) bool {
+		return (g.PlayerHP[i] <= 0) == def.Revive
+	})
+}
+
 func applyItemEffect(g *Game, def ItemDef, target int) (hpHealed int, mpHealed int, applied bool) {
 	if target < 0 || target >= partySize {
 		return 0, 0, false

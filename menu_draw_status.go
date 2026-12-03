@@ -94,16 +94,9 @@ var statusStatRows = []statusStatRow{
 func drawStatusRow(screen *ebiten.Image, g *Game, label, value string, labelX, valueX, y, lineX, lineW, fontSize, lineOffsetY float64) {
 	face := g.FontFace(fontSize)
 
-	labelOp := &text.DrawOptions{}
-	labelOp.GeoM.Translate(labelX, y)
-	labelOp.ColorScale.ScaleWithColor(uiColorText)
-	text.Draw(screen, label, face, labelOp)
+	drawText(screen, label, face, labelX, y, uiColorText)
 
-	valueOp := &text.DrawOptions{}
-	valueOp.GeoM.Translate(valueX, y)
-	valueOp.PrimaryAlign = text.AlignEnd
-	valueOp.ColorScale.ScaleWithColor(uiColorText)
-	text.Draw(screen, value, face, valueOp)
+	drawTextAligned(screen, value, face, valueX, y, uiColorText, text.AlignEnd, text.AlignStart)
 
 	fillRect(screen, lineX, y+lineOffsetY, lineW, 1, statusLineColor)
 }
@@ -119,11 +112,7 @@ func (m *MenuScene) drawStatusScreen(screen *ebiten.Image) {
 	op.GeoM.Translate(statusContentCenterX-iw/2, statusPortraitY-ih/2)
 	screen.DrawImage(img, op)
 
-	nameOp := &text.DrawOptions{}
-	nameOp.GeoM.Translate(statusContentCenterX, statusNameY)
-	nameOp.PrimaryAlign = text.AlignCenter
-	nameOp.ColorScale.ScaleWithColor(uiColorText)
-	text.Draw(screen, PlayerNames[i], g.FontFace(statusNameFontSize), nameOp)
+	drawTextAligned(screen, PlayerNames[i], g.FontFace(statusNameFontSize), statusContentCenterX, statusNameY, uiColorText, text.AlignCenter, text.AlignStart)
 
 	drawStatusRow(screen, g, "Lv", fmt.Sprintf("%d/%d", g.PlayerLv[i], maxPlayerLevel),
 		statusLevelX, statusLeftValueX, statusLvY, statusLeftLineX, statusLeftLineW,
@@ -174,18 +163,9 @@ func (m *MenuScene) drawStatusScreen(screen *ebiten.Image) {
 
 	leftArrowX, rightArrowX := statusPartyArrowX(g)
 
-	leftOp := &text.DrawOptions{}
-	leftOp.GeoM.Translate(leftArrowX, statusPartyIconY)
-	leftOp.SecondaryAlign = text.AlignCenter
-	leftOp.PrimaryAlign = text.AlignEnd
-	leftOp.ColorScale.ScaleWithColor(uiColorText)
-	text.Draw(screen, "◀", g.FontFace(18), leftOp)
+	drawTextAligned(screen, "◀", g.FontFace(18), leftArrowX, statusPartyIconY, uiColorText, text.AlignEnd, text.AlignCenter)
 
-	rightOp := &text.DrawOptions{}
-	rightOp.GeoM.Translate(rightArrowX, statusPartyIconY)
-	rightOp.SecondaryAlign = text.AlignCenter
-	rightOp.ColorScale.ScaleWithColor(uiColorText)
-	text.Draw(screen, "▶", g.FontFace(18), rightOp)
+	drawTextAligned(screen, "▶", g.FontFace(18), rightArrowX, statusPartyIconY, uiColorText, text.AlignStart, text.AlignCenter)
 }
 
 func statusPartyArrowX(g *Game) (leftX, rightX float64) {
@@ -230,8 +210,29 @@ func stepSlotIndex(currentIndex, direction int, saveMode bool) int {
 	return firstIndex + position
 }
 
-func clampSlotScrollTop(scrollTop, selectedIndex int) int {
-	return clampSlotScrollTopForMode(scrollTop, selectedIndex, false)
+// loadSlots はセーブスロット全部の中身と画像を読む。
+func loadSlots(game *Game, data *[saveSlotCount]*SaveData, thumbs *[saveSlotCount]*ebiten.Image) {
+	for i := range saveSlotCount {
+		data[i], _ = LoadGame(i)
+		game.loadThumb(i, func(img *ebiten.Image) { thumbs[i] = img })
+	}
+}
+
+// updateSlotKeys は上下キーで選ぶスロットを動かし、見える位置までスクロールさせる。
+func updateSlotKeys(game *Game, index *int, scrollTarget *float64, saveMode bool) {
+	move := func(dir int) {
+		if next := stepSlotIndex(*index, dir, saveMode); next != *index {
+			*index = next
+			game.Audio.PlaySEByKey("cursor")
+		}
+		*scrollTarget = float64(clampSlotScrollTopForMode(int(*scrollTarget), *index, saveMode))
+	}
+	if isMenuUpRepeat() {
+		move(-1)
+	}
+	if isMenuDownRepeat() {
+		move(1)
+	}
 }
 
 func clampSlotScrollTopForMode(scrollTop, selectedIndex int, saveMode bool) int {
@@ -302,26 +303,14 @@ func drawSlotList(screen *ebiten.Image, g *Game, selectedIndex int, slotData [sa
 		slotTextFace := g.FontFace(slotTextFontSize)
 
 		if d != nil {
-			locOp := &text.DrawOptions{}
-			locOp.GeoM.Translate(tx, ty)
-			locOp.ColorScale.ScaleWithColor(uiColorText)
-			text.Draw(dst, d.LocationName, slotTextFace, locOp)
+			drawText(dst, d.LocationName, slotTextFace, tx, ty, uiColorText)
 
-			lvOp := &text.DrawOptions{}
-			lvOp.GeoM.Translate(tx, ty+slotTextLineGap)
-			lvOp.ColorScale.ScaleWithColor(uiColorText)
-			text.Draw(dst, fmt.Sprintf("Lv %d", d.PlayerLv[0]), slotTextFace, lvOp)
+			drawText(dst, fmt.Sprintf("Lv %d", d.PlayerLv[0]), slotTextFace, tx, ty+slotTextLineGap, uiColorText)
 
-			dateOp := &text.DrawOptions{}
-			dateOp.GeoM.Translate(tx, ty+slotTextLineGap*2)
-			dateOp.ColorScale.ScaleWithColor(uiColorText)
-			text.Draw(dst, d.SavedAt, slotTextFace, dateOp)
+			drawText(dst, d.SavedAt, slotTextFace, tx, ty+slotTextLineGap*2, uiColorText)
 
 			playTime := FormatPlayTime(d.PlayTime)
-			timeOp := &text.DrawOptions{}
-			timeOp.GeoM.Translate(thumbX-text.Advance(playTime, slotTextFace)-slotTextThumbGap, ty+slotTextLineGap*2)
-			timeOp.ColorScale.ScaleWithColor(uiColorText)
-			text.Draw(dst, playTime, slotTextFace, timeOp)
+			drawText(dst, playTime, slotTextFace, thumbX-text.Advance(playTime, slotTextFace)-slotTextThumbGap, ty+slotTextLineGap*2, uiColorText)
 		}
 	}
 
@@ -394,16 +383,9 @@ func drawConfirmDialog(screen *ebiten.Image, game *Game, message string, selecte
 			if j == selectedIndex {
 				col = uiColorSelect
 				labelW := text.Advance(choice, choiceFace)
-				arrowOp := &text.DrawOptions{}
-				arrowOp.GeoM.Translate(centerX-labelW/2-text.Advance("▶ ", choiceFace), centerY)
-				arrowOp.ColorScale.ScaleWithColor(col)
-				text.Draw(screen, "▶", choiceFace, arrowOp)
+				drawText(screen, "▶", choiceFace, centerX-labelW/2-text.Advance("▶ ", choiceFace), centerY, col)
 			}
-			choiceOp := &text.DrawOptions{}
-			choiceOp.GeoM.Translate(centerX, centerY)
-			choiceOp.PrimaryAlign = text.AlignCenter
-			choiceOp.ColorScale.ScaleWithColor(col)
-			text.Draw(screen, choice, choiceFace, choiceOp)
+			drawTextAligned(screen, choice, choiceFace, centerX, centerY, col, text.AlignCenter, text.AlignStart)
 		}
 	}
 }

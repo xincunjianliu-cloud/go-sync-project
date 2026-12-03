@@ -225,23 +225,10 @@ func (m *MenuScene) updateItemList(dt float64) {
 func (m *MenuScene) beginItemTarget(itemID string) {
 	m.pendingItemID = itemID
 	if def, ok := GetItemDef(itemID); ok {
-		m.itemTargetIndex = 0
 		if def.Target == TargetAll {
 			m.itemTargetIndex = partySize
-		} else if def.Revive {
-			for i := range partySize {
-				if m.game.PlayerHP[i] <= 0 {
-					m.itemTargetIndex = i
-					break
-				}
-			}
 		} else {
-			for i := range partySize {
-				if m.game.PlayerHP[i] > 0 {
-					m.itemTargetIndex = i
-					break
-				}
-			}
+			m.itemTargetIndex = firstValidItemTarget(m.game, def, -1)
 		}
 	}
 	m.menuState = menuStateItemTarget
@@ -282,12 +269,7 @@ func (m *MenuScene) updateItemTarget(dt float64) {
 	allowSingle, allowAll := itemTargetModes(def)
 	def.CureDebuff = false
 	if allowSingle && m.itemTargetIndex >= 0 && m.itemTargetIndex < partySize {
-		m.itemTargetIndex = firstValidTarget(m.itemTargetIndex, partySize, func(i int) bool {
-			if def.Revive {
-				return m.game.PlayerHP[i] <= 0
-			}
-			return m.game.PlayerHP[i] > 0
-		})
+		m.itemTargetIndex = firstValidItemTarget(m.game, def, m.itemTargetIndex)
 	}
 	m.itemTargetIndex = clampMenuItemTargetIndex(m.itemTargetIndex, partySize, allowSingle, allowAll)
 
@@ -328,7 +310,7 @@ func (m *MenuScene) updateItemTarget(dt float64) {
 		}
 	}
 
-	tappedIdx, tappedOk := m.hitTestPartyRowsWithAll(allowAll)
+	tappedIdx, tappedOk := m.hitTestPartyRows(allowAll)
 	if tappedOk && tappedIdx < partySize && !allowSingle {
 		tappedOk = false
 	}

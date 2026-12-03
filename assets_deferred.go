@@ -362,7 +362,6 @@ func deferredAssetAssignments() []deferredAssetAssign {
 	}
 
 	add(assetTierField, "assets/images/menu/メニュー画面.png", func(g *Game, img *ebiten.Image) { g.MenuBgImg = img })
-	add(assetTierField, "assets/images/menu/メニュー画面拡張.png", func(g *Game, img *ebiten.Image) { g.MenuSkillPanelImg = img })
 	for i := range partySize {
 		add(assetTierField, fmt.Sprintf("assets/images/menu/party_icon_%d.png", i+1), func(g *Game, img *ebiten.Image) { g.PartyIconImgs[i] = img })
 	}

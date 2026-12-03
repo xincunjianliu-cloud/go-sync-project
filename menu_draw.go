@@ -85,15 +85,9 @@ func (m *MenuScene) drawCommandList(screen *ebiten.Image) {
 		col := uiColorText
 		if i == m.menuIndex {
 			col = uiColorSelect
-			arrowOp := &text.DrawOptions{}
-			arrowOp.GeoM.Translate(baseX, baseY)
-			arrowOp.ColorScale.ScaleWithColor(col)
-			text.Draw(screen, "▶", cmdFace, arrowOp)
+			drawText(screen, "▶", cmdFace, baseX, baseY, col)
 		}
-		cmdOp := &text.DrawOptions{}
-		cmdOp.GeoM.Translate(baseX+cmdArrowGap, baseY)
-		cmdOp.ColorScale.ScaleWithColor(col)
-		text.Draw(screen, cmdName, cmdFace, cmdOp)
+		drawText(screen, cmdName, cmdFace, baseX+cmdArrowGap, baseY, col)
 	}
 }
 
@@ -171,26 +165,30 @@ func (m *MenuScene) drawAllTargetRow(screen *ebiten.Image, statusX float64) {
 
 	if selected {
 		const bw = 2.0
-		fillRect(screen, boxX, boxY, boxW, bw, col)
-		fillRect(screen, boxX, boxY+drawAllTargetRowBoxH-bw, boxW, bw, col)
-		fillRect(screen, boxX, boxY, bw, drawAllTargetRowBoxH, col)
-		fillRect(screen, boxX+boxW-bw, boxY, bw, drawAllTargetRowBoxH, col)
+		strokeRectInside(screen, box, bw, col)
 
 		nameW := text.Advance("全体", nameFace)
-		arrowOp := &text.DrawOptions{}
-		arrowOp.GeoM.Translate(textCenterX-nameW/2-6, y)
-		arrowOp.PrimaryAlign = text.AlignEnd
-		arrowOp.SecondaryAlign = text.AlignCenter
-		arrowOp.ColorScale.ScaleWithColor(col)
-		text.Draw(screen, "▶", nameFace, arrowOp)
+		drawTextAligned(screen, "▶", nameFace, textCenterX-nameW/2-6, y, col, text.AlignEnd, text.AlignCenter)
 	}
 
-	nameOp := &text.DrawOptions{}
-	nameOp.GeoM.Translate(textCenterX, y)
-	nameOp.PrimaryAlign = text.AlignCenter
-	nameOp.SecondaryAlign = text.AlignCenter
-	nameOp.ColorScale.ScaleWithColor(col)
-	text.Draw(screen, "全体", nameFace, nameOp)
+	drawTextAligned(screen, "全体", nameFace, textCenterX, y, col, text.AlignCenter, text.AlignCenter)
+}
+
+// drawOptionScreen はオプション画面と、初期設定に戻すときの確認を描く。
+func (m *MenuScene) drawOptionScreen(screen *ebiten.Image) {
+	m.drawVolumePanel(screen)
+	switch m.menuState {
+	case menuStateOptionResetConfirm:
+		drawConfirmDialog(screen, m.game, "設定を初期値に戻しますか？", m.confirmIndex, confirmImageOffsetX)
+	case menuStateOptionResetDone:
+		drawConfirmDialog(screen, m.game, "初期設定に戻しました", 0, confirmImageOffsetX, false)
+	}
+}
+
+func (m *MenuScene) drawReturnTitleConfirm(screen *ebiten.Image) {
+	if m.showReturnTitleConfirm {
+		drawConfirmDialog(screen, m.game, "タイトル画面に戻りますか？\n※現在までの進行状況は失われます。", m.confirmIndex, confirmImageOffsetX)
+	}
 }
 
 func (m *MenuScene) Draw(screen *ebiten.Image) {
@@ -198,18 +196,9 @@ func (m *MenuScene) Draw(screen *ebiten.Image) {
 		screen.Fill(color.RGBA{0, 0, 0, 255})
 		drawBackButton(screen, m.game)
 
-		titleOp := &text.DrawOptions{}
-		titleOp.GeoM.Translate(titleMenuHeadingX, titleMenuHeadingY)
-		titleOp.ColorScale.ScaleWithColor(uiColorText)
-		text.Draw(screen, "オプション", m.game.FontFace(titleMenuHeadingFontSize), titleOp)
+		drawText(screen, "オプション", m.game.FontFace(titleMenuHeadingFontSize), titleMenuHeadingX, titleMenuHeadingY, uiColorText)
 
-		m.drawVolumePanel(screen)
-		if m.menuState == menuStateOptionResetConfirm {
-			drawConfirmDialog(screen, m.game, "設定を初期値に戻しますか？", m.confirmIndex, confirmImageOffsetX)
-		}
-		if m.menuState == menuStateOptionResetDone {
-			drawConfirmDialog(screen, m.game, "初期設定に戻しました", 0, confirmImageOffsetX, false)
-		}
+		m.drawOptionScreen(screen)
 		m.drawMenuDescription(screen)
 		return
 	}
@@ -229,53 +218,30 @@ func (m *MenuScene) Draw(screen *ebiten.Image) {
 	case menuStateStatus:
 		m.drawCommandList(screen)
 		m.drawStatusScreen(screen)
-		if m.showReturnTitleConfirm {
-			drawConfirmDialog(screen, m.game, "タイトル画面に戻りますか？\n※現在までの進行状況は失われます。", m.confirmIndex, confirmImageOffsetX)
-		}
+		m.drawReturnTitleConfirm(screen)
 		m.drawMenuDescription(screen)
 		return
 
-	case menuStateSaveConfirm, menuStateLoadConfirm:
+	case menuStateSaveSlot, menuStateLoadSlot, menuStateSaveConfirm, menuStateLoadConfirm, menuStateSaveDone:
 		m.drawCommandList(screen)
 		drawSlotList(screen, m.game, m.slotIndex, m.slotData, m.slotThumbs, m.slotScrollTop, slotCardStartX, slotCardStartY, m.slotDragAccum, m.saveMode)
-
-		line := "ロードしますか？\n※現在までの進行状況は失われます。"
-		if m.menuState == menuStateSaveConfirm {
-			line = "セーブしますか？\n※すでにセーブデータがある場合は上書きされます。"
-		}
-		drawConfirmDialog(screen, m.game, line, m.confirmIndex, confirmImageOffsetX)
-
-		m.drawMenuDescription(screen)
-		return
-
-	case menuStateSaveDone:
-		m.drawCommandList(screen)
-		drawSlotList(screen, m.game, m.slotIndex, m.slotData, m.slotThumbs, m.slotScrollTop, slotCardStartX, slotCardStartY, m.slotDragAccum, m.saveMode)
-		drawConfirmDialog(screen, m.game, m.saveResultMsg, 0, confirmImageOffsetX, false)
-		m.drawMenuDescription(screen)
-		return
-
-	case menuStateSaveSlot, menuStateLoadSlot:
-		m.drawCommandList(screen)
-		drawSlotList(screen, m.game, m.slotIndex, m.slotData, m.slotThumbs, m.slotScrollTop, slotCardStartX, slotCardStartY, m.slotDragAccum, m.saveMode)
-		if m.showReturnTitleConfirm {
-			drawConfirmDialog(screen, m.game, "タイトル画面に戻りますか？\n※現在までの進行状況は失われます。", m.confirmIndex, confirmImageOffsetX)
+		switch m.menuState {
+		case menuStateSaveConfirm:
+			drawConfirmDialog(screen, m.game, "セーブしますか？\n※すでにセーブデータがある場合は上書きされます。", m.confirmIndex, confirmImageOffsetX)
+		case menuStateLoadConfirm:
+			drawConfirmDialog(screen, m.game, "ロードしますか？\n※現在までの進行状況は失われます。", m.confirmIndex, confirmImageOffsetX)
+		case menuStateSaveDone:
+			drawConfirmDialog(screen, m.game, m.saveResultMsg, 0, confirmImageOffsetX, false)
+		default:
+			m.drawReturnTitleConfirm(screen)
 		}
 		m.drawMenuDescription(screen)
 		return
 
 	case menuStateOption, menuStateOptionResetConfirm, menuStateOptionResetDone:
 		m.drawCommandList(screen)
-		m.drawVolumePanel(screen)
-		if m.menuState == menuStateOptionResetConfirm {
-			drawConfirmDialog(screen, m.game, "設定を初期値に戻しますか？", m.confirmIndex, confirmImageOffsetX)
-		}
-		if m.menuState == menuStateOptionResetDone {
-			drawConfirmDialog(screen, m.game, "初期設定に戻しました", 0, confirmImageOffsetX, false)
-		}
-		if m.showReturnTitleConfirm {
-			drawConfirmDialog(screen, m.game, "タイトル画面に戻りますか？\n※現在までの進行状況は失われます。", m.confirmIndex, confirmImageOffsetX)
-		}
+		m.drawOptionScreen(screen)
+		m.drawReturnTitleConfirm(screen)
 		m.drawMenuDescription(screen)
 		return
 	}
@@ -363,26 +329,17 @@ func (m *MenuScene) Draw(screen *ebiten.Image) {
 		}
 		// 名前・カーソル・レベルはすべて同じフォント(partyNameFontSize、
 		// battle_types.go)と同じ基準（partyNameOffsetX/Y、常に0、縦方向の
-		// アラインも指定しない＝バトルのdrawBattleOutlinedTextと同じ既定値）
+		// アラインも指定しない＝バトルの名前と同じ既定値）
 		// をstatusX/itemYに適用しただけの位置（個別の位置調整はしない）。
 		nameFace := m.game.FontFace(partyNameFontSize)
 		nameX := statusX + partyNameOffsetX
 		nameY := itemY + partyNameOffsetY
 
-		prefixOp := &text.DrawOptions{}
-		prefixOp.GeoM.Translate(nameX-text.Advance(prefix, nameFace), nameY)
-		prefixOp.ColorScale.ScaleWithColor(textColor)
-		text.Draw(screen, prefix, nameFace, prefixOp)
+		drawText(screen, prefix, nameFace, nameX-text.Advance(prefix, nameFace), nameY, textColor)
 
-		nameOp := &text.DrawOptions{}
-		nameOp.GeoM.Translate(nameX, nameY)
-		nameOp.ColorScale.ScaleWithColor(textColor)
-		text.Draw(screen, PlayerNames[i], nameFace, nameOp)
+		drawText(screen, PlayerNames[i], nameFace, nameX, nameY, textColor)
 
-		levelOp := &text.DrawOptions{}
-		levelOp.GeoM.Translate(statusX+menuStatusLevelX, itemY+partyNameOffsetY)
-		levelOp.ColorScale.ScaleWithColor(textColor)
-		text.Draw(screen, fmt.Sprintf("Lv %d", m.game.PlayerLv[i]), nameFace, levelOp)
+		drawText(screen, fmt.Sprintf("Lv %d", m.game.PlayerLv[i]), nameFace, statusX+menuStatusLevelX, itemY+partyNameOffsetY, textColor)
 
 		valueColor := uiColorText
 		if isDead {
@@ -413,9 +370,7 @@ func (m *MenuScene) Draw(screen *ebiten.Image) {
 		m.drawItemListMenu(screen)
 	}
 
-	if m.showReturnTitleConfirm {
-		drawConfirmDialog(screen, m.game, "タイトル画面に戻りますか？\n※現在までの進行状況は失われます。", m.confirmIndex, confirmImageOffsetX)
-	}
+	m.drawReturnTitleConfirm(screen)
 
 	m.drawMenuDescription(screen)
 }
@@ -444,11 +399,7 @@ const (
 )
 
 func (m *MenuScene) drawSkillSubMenu(screen *ebiten.Image) {
-	spHeaderOp := &text.DrawOptions{}
-	spHeaderOp.GeoM.Translate(skillSPHeaderX, skillSPHeaderY)
-	spHeaderOp.PrimaryAlign = text.AlignEnd
-	spHeaderOp.ColorScale.ScaleWithColor(uiColorText)
-	text.Draw(screen, fmt.Sprintf("所持SP: %d", m.game.PlayerSP[m.skillCharIndex]), m.game.FontFace(skillSPHeaderFontSize), spHeaderOp)
+	drawTextAligned(screen, fmt.Sprintf("所持SP: %d", m.game.PlayerSP[m.skillCharIndex]), m.game.FontFace(skillSPHeaderFontSize), skillSPHeaderX, skillSPHeaderY, uiColorText, text.AlignEnd, text.AlignStart)
 
 	skills := m.game.CharacterSkills(m.skillCharIndex)
 
@@ -478,11 +429,7 @@ func (m *MenuScene) drawSkillSubMenu(screen *ebiten.Image) {
 		}
 
 		nameFace := m.game.FontFace(skillNameFontSize)
-		nameOp := &text.DrawOptions{}
-		nameOp.GeoM.Translate(skillNameX, rowCenterY)
-		nameOp.SecondaryAlign = text.AlignCenter
-		nameOp.ColorScale.ScaleWithColor(nameCol)
-		text.Draw(screen, sk.Name, nameFace, nameOp)
+		drawTextAligned(screen, sk.Name, nameFace, skillNameX, rowCenterY, nameCol, text.AlignStart, text.AlignCenter)
 
 		for lv := 1; lv <= len(sk.Levels); lv++ {
 			numX := skillLevelStartX + float64(lv-1)*skillLevelGapX
@@ -501,12 +448,7 @@ func (m *MenuScene) drawSkillSubMenu(screen *ebiten.Image) {
 			}
 
 			numCenterY := rowCenterY + skillLevelOffsetY
-			numOp := &text.DrawOptions{}
-			numOp.GeoM.Translate(numX, numCenterY)
-			numOp.PrimaryAlign = text.AlignCenter
-			numOp.SecondaryAlign = text.AlignCenter
-			numOp.ColorScale.ScaleWithColor(col)
-			text.Draw(screen, label, m.game.FontFace(skillLevelFontSize), numOp)
+			drawTextAligned(screen, label, m.game.FontFace(skillLevelFontSize), numX, numCenterY, col, text.AlignCenter, text.AlignCenter)
 
 			if lv > curLv {
 				gaugeX := numX - skillGaugeWidth/2
@@ -524,18 +466,11 @@ func (m *MenuScene) drawSkillSubMenu(screen *ebiten.Image) {
 				if cost := SkillUpgradeCost(sk, lv-1); cost > 0 {
 					requiredSP = fmt.Sprintf("%d", cost)
 				}
-				spOp := &text.DrawOptions{}
-				spOp.GeoM.Translate(numX+skillRequiredSPOffsetX, numCenterY+skillRequiredSPOffsetY)
-				spOp.ColorScale.ScaleWithColor(uiColorLocked)
-				text.Draw(screen, requiredSP, m.game.FontFace(skillBottomFontSize), spOp)
+				drawText(screen, requiredSP, m.game.FontFace(skillBottomFontSize), numX+skillRequiredSPOffsetX, numCenterY+skillRequiredSPOffsetY, uiColorLocked)
 			}
 
 			if selected {
-				arrowOp := &text.DrawOptions{}
-				arrowOp.GeoM.Translate(numX-skillLevelArrowOffsetX, numCenterY)
-				arrowOp.SecondaryAlign = text.AlignCenter
-				arrowOp.ColorScale.ScaleWithColor(uiColorSelect)
-				text.Draw(screen, "▶", m.game.FontFace(skillNameFontSize), arrowOp)
+				drawTextAligned(screen, "▶", m.game.FontFace(skillNameFontSize), numX-skillLevelArrowOffsetX, numCenterY, uiColorSelect, text.AlignStart, text.AlignCenter)
 			}
 		}
 	}

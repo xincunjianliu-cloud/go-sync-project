@@ -58,24 +58,11 @@ func (m *MenuScene) drawItemListMenu(screen *ebiten.Image) {
 
 		nameFace := m.game.FontFace(skillNameFontSize)
 		if selected {
-			arrowOp := &text.DrawOptions{}
-			arrowOp.GeoM.Translate(skillNameX, rowCenterY)
-			arrowOp.SecondaryAlign = text.AlignCenter
-			arrowOp.ColorScale.ScaleWithColor(nameCol)
-			text.Draw(dst, "▶", nameFace, arrowOp)
+			drawTextAligned(dst, "▶", nameFace, skillNameX, rowCenterY, nameCol, text.AlignStart, text.AlignCenter)
 		}
-		nameOp := &text.DrawOptions{}
-		nameOp.GeoM.Translate(skillNameX+text.Advance("▶ ", nameFace), rowCenterY)
-		nameOp.SecondaryAlign = text.AlignCenter
-		nameOp.ColorScale.ScaleWithColor(nameCol)
-		text.Draw(dst, def.Name, nameFace, nameOp)
+		drawTextAligned(dst, def.Name, nameFace, skillNameX+text.Advance("▶ ", nameFace), rowCenterY, nameCol, text.AlignStart, text.AlignCenter)
 
-		countOp := &text.DrawOptions{}
-		countOp.GeoM.Translate(itemCountX, rowCenterY)
-		countOp.SecondaryAlign = text.AlignCenter
-		countOp.PrimaryAlign = text.AlignEnd
-		countOp.ColorScale.ScaleWithColor(nameCol)
-		text.Draw(dst, fmt.Sprintf("x%d", slot.Count), m.game.FontFace(itemCountFontSize), countOp)
+		drawTextAligned(dst, fmt.Sprintf("x%d", slot.Count), m.game.FontFace(itemCountFontSize), itemCountX, rowCenterY, nameCol, text.AlignEnd, text.AlignCenter)
 	}
 
 	barX, trackY, trackHeight, thumbY, thumbH, ok := menuItemScrollBarGeometryAtOffset(len(items), firstVisible, min(firstVisible+visibleRows, len(items)), scrollOffset)

@@ -342,11 +342,11 @@ func checkMapObjects(c *mapChecker) {
 	objectiveIDs := map[string]string{}
 	mapPaths, maps := loadMapsForCheck(c)
 	for _, mapPath := range mapPaths {
-		forEachEventObject(maps[mapPath], func(obj TiledObject, p map[string]string) {
+		for _, p := range eventObjects(maps[mapPath].Layers) {
 			if isKeyChestObj(p) {
 				keyChests[strings.TrimPrefix(p["text"], chestKeyTextPrefix)] = true
 			}
-		})
+		}
 	}
 
 	// レバーの上げ下げは名前だけで覚えている(マップをまたいで共通)ので、
@@ -363,7 +363,7 @@ func checkMapObjects(c *mapChecker) {
 		spotIDs := map[string]bool{}
 		var blockDoors []TiledObject
 
-		forEachEventObject(tmap, func(obj TiledObject, p map[string]string) {
+		for obj, p := range eventObjects(tmap.Layers) {
 			for _, prop := range obj.Properties {
 				if !knownObjectProps[strings.ToLower(prop.Name)] {
 					errf(obj, "ゲームで使われないプロパティ %q があります。要らなければ消してください", prop.Name)
@@ -478,7 +478,7 @@ func checkMapObjects(c *mapChecker) {
 					}
 				}
 			}
-		})
+		}
 
 		for id, n := range leverIDs {
 			if id == "" {
@@ -527,11 +527,11 @@ func checkCollisionDoesNotBlockLeverPaths(c *mapChecker) {
 	for _, mapPath := range mapPaths {
 		tmap := maps[mapPath]
 		var walls []TiledObject
-		forEachEventObject(tmap, func(obj TiledObject, p map[string]string) {
+		for obj, p := range eventObjects(tmap.Layers) {
 			if isLeverControlledWallObj(p) && !isLeverWallVisualOnly(p) {
 				walls = append(walls, obj)
 			}
-		})
+		}
 		if tmap.Width == 0 || tmap.TileWidth == 0 || tmap.TileHeight == 0 {
 			continue
 		}
@@ -610,9 +610,9 @@ func checkLeverWallsHaveOpenTiles(c *mapChecker) {
 		if tw == 0 || th == 0 {
 			continue
 		}
-		forEachEventObject(tmap, func(obj TiledObject, p map[string]string) {
+		for obj, p := range eventObjects(tmap.Layers) {
 			if !isLeverControlledWallObj(p) {
-				return
+				continue
 			}
 			missing := 0
 			for cy := int(obj.Y) / th; cy*th < int(obj.Y+obj.Height); cy++ {
@@ -633,7 +633,7 @@ func checkLeverWallsHaveOpenTiles(c *mapChecker) {
 			if missing > 0 {
 				c.add(mapPath, "レバーの壁(id%d, レバー %q)の開いたときの絵が %dマス足りません。クラス「レバーで出るレイヤー」のレイヤーに、開いたときの絵を描いてください", obj.ID, p["lever"], missing)
 			}
-		})
+		}
 	}
 }
 
@@ -748,30 +748,30 @@ func checkMapWarps(c *mapChecker) {
 	spawnNames := map[string]map[string]bool{}
 	for _, mapPath := range mapPaths {
 		names := map[string]bool{}
-		forEachEventObject(maps[mapPath], func(obj TiledObject, p map[string]string) {
+		for obj := range eventObjects(maps[mapPath].Layers) {
 			if obj.Name != "" {
 				names[obj.Name] = true
 			}
-		})
+		}
 		spawnNames[mapPath] = names
 	}
 	for _, mapPath := range mapPaths {
-		forEachEventObject(maps[mapPath], func(obj TiledObject, p map[string]string) {
+		for obj, p := range eventObjects(maps[mapPath].Layers) {
 			target := p["targetmap"]
 			if target == "" {
-				return
+				continue
 			}
 			names, ok := spawnNames[target]
 			if !ok {
 				c.add(mapPath, "ドア(id%d)の「行き先マップ」%q がありません", obj.ID, target)
-				return
+				continue
 			}
 			if point := p["targetpoint"]; point == "" {
 				c.add(mapPath, "ドア(id%d)の「着地点」が空です", obj.ID)
 			} else if !names[point] {
 				c.add(mapPath, "ドア(id%d)の着地点 %q が %s にありません(行き先マップの着地点の「名前」と同じにしてください)", obj.ID, point, target)
 			}
-		})
+		}
 	}
 
 	if err := BuildObjectiveAndMapIndex(); err != nil {
@@ -799,15 +799,15 @@ func checkMapLeverObjects(c *mapChecker) {
 	for _, mapPath := range mapPaths {
 		tmap := maps[mapPath]
 		levers := map[string]bool{}
-		forEachEventObject(tmap, func(obj TiledObject, p map[string]string) {
+		for _, p := range eventObjects(tmap.Layers) {
 			if isLeverObj(p) {
 				levers[p["id"]] = true
 			}
-		})
-		forEachEventObject(tmap, func(obj TiledObject, p map[string]string) {
+		}
+		for obj, p := range eventObjects(tmap.Layers) {
 			lever := p["lever"]
 			if lever == "" {
-				return
+				continue
 			}
 			if !isWallObj(p) && p["type"] != "darkness" {
 				c.add(mapPath, "オブジェクト(id%d)に lever がありますが、ほかの種類(type/text)になっているため壁になりません。レバー壁なら type と text を消すか type=event, text=event_wall にしてください", obj.ID)
@@ -815,7 +815,7 @@ func checkMapLeverObjects(c *mapChecker) {
 			if !levers[lever] {
 				c.add(mapPath, "「レバーの壁」(id%d)のレバーの名前 %q の「レバー」が、このマップにありません", obj.ID, lever)
 			}
-		})
+		}
 		for _, layer := range tmap.Layers {
 			if layer.Type != "tilelayer" || !isLeverOpenLayer(layer) {
 				continue
@@ -857,26 +857,15 @@ func checkStartMap(c *mapChecker) {
 	}
 	start := starts[0]
 	hasStartPoint := false
-	forEachEventObject(maps[start], func(obj TiledObject, p map[string]string) {
+	for obj := range eventObjects(maps[start].Layers) {
 		if obj.Name == "start_point" {
 			hasStartPoint = true
 		}
-	})
+	}
 	if !hasStartPoint {
 		c.add(start, "ゲームの最初のマップには、名前が start_point の着地点を置いてください(ニューゲームでそこから始まる)")
 	}
 	if start != startMapPath {
 		c.add(start, "「ゲームの最初のマップ」を変えたら go run ./tools/update を打ってください(今のゲームの最初のマップは %s のまま)", startMapPath)
-	}
-}
-
-func forEachEventObject(tmap TiledMap, fn func(TiledObject, map[string]string)) {
-	for _, layer := range tmap.Layers {
-		if !isEventsLayer(layer) {
-			continue
-		}
-		for _, obj := range layer.Objects {
-			fn(obj, objProps(obj))
-		}
 	}
 }

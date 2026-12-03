@@ -44,19 +44,10 @@ func (m *MenuScene) drawAutoHealButton(screen *ebiten.Image, statusX float64) {
 	box, y := m.allTargetRowBox(statusX)
 	fillRect(screen, box.x, box.y, box.w, box.h, color.RGBA{45, 45, 55, 200})
 
-	op := &text.DrawOptions{}
-	op.GeoM.Translate(box.x+box.w/2, y)
-	op.PrimaryAlign = text.AlignCenter
-	op.SecondaryAlign = text.AlignCenter
-	op.ColorScale.ScaleWithColor(col)
-	text.Draw(screen, "全快", game.FontFace(partyNameFontSize), op)
+	drawTextAligned(screen, "全快", game.FontFace(partyNameFontSize), box.x+box.w/2, y, col, text.AlignCenter, text.AlignCenter)
 
 	if !game.MobileMode {
-		keyOp := &text.DrawOptions{}
-		keyOp.GeoM.Translate(box.x+box.w+autoHealKeyGapX, y)
-		keyOp.SecondaryAlign = text.AlignCenter
-		keyOp.ColorScale.ScaleWithColor(col)
-		text.Draw(screen, "H", game.FontFace(ctrlLabelFontSize), keyOp)
+		drawTextAligned(screen, "H", game.FontFace(ctrlLabelFontSize), box.x+box.w+autoHealKeyGapX, y, col, text.AlignStart, text.AlignCenter)
 	}
 }
 

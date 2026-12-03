@@ -40,7 +40,7 @@ func drawBackButton(screen *ebiten.Image, game *Game) {
 	cx, cy := backBtnCenter()
 	x, y, w, h := backBtnRect()
 	fillRect(screen, x, y, w, h, color.NRGBA{0, 0, 0, 170})
-	vector.StrokeRect(screen, float32(x), float32(y), float32(w), float32(h), backBtnBorderWidth, color.White, true)
+	vector.StrokeRect(screen, float32(x), float32(y), float32(w), float32(h), backBtnBorderWidth, color.White, false)
 
 	s := backBtnR * 0.55
 	fillTriPath(screen, color.White, [][2]float64{
@@ -50,11 +50,6 @@ func drawBackButton(screen *ebiten.Image, game *Game) {
 	})
 
 	if !game.MobileMode {
-		op := &text.DrawOptions{}
-		op.GeoM.Translate(cx, cy-backBtnR-backBtnKeyGapY)
-		op.PrimaryAlign = text.AlignCenter
-		op.SecondaryAlign = text.AlignEnd
-		op.ColorScale.ScaleWithColor(uiColorText)
-		text.Draw(screen, "Esc", game.FontFace(ctrlLabelFontSize), op)
+		drawTextAligned(screen, "Esc", game.FontFace(ctrlLabelFontSize), cx, cy-backBtnR-backBtnKeyGapY, uiColorText, text.AlignCenter, text.AlignEnd)
 	}
 }

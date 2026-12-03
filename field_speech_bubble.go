@@ -74,10 +74,7 @@ func (s *FieldScene) drawMapSpeechBubble(screen *ebiten.Image, cmd EventCommand,
 	visibleLines := wrapMapBubbleText(string(runes[:count]), face, mapBubbleWidth-mapBubblePaddingX*2)
 	textStartY := bubbleY + mapBubblePaddingY + face.Metrics().HAscent
 	for i, line := range visibleLines {
-		op := &text.DrawOptions{}
-		op.GeoM.Translate(bubbleX+mapBubblePaddingX, textStartY+float64(i)*lineHeight)
-		op.ColorScale.ScaleWithColor(color.RGBA{35, 35, 35, 255})
-		text.Draw(screen, line, face, op)
+		drawText(screen, line, face, bubbleX+mapBubblePaddingX, textStartY+float64(i)*lineHeight, color.RGBA{35, 35, 35, 255})
 	}
 }
 

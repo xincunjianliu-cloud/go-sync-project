@@ -46,18 +46,12 @@ func (g *Game) mapBossBGMs(tmap TiledMap) []string {
 // mapBossIndices はマップにいる、まだ倒していないボスを(BossImgs等の添字で)返す。
 func (g *Game) mapBossIndices(tmap TiledMap) []int {
 	var out []int
-	for _, layer := range tmap.Layers {
-		if !isEventsLayer(layer) {
+	for obj, p := range eventObjects(tmap.Layers) {
+		bossID, hasBossID := objPropInt(obj, "bossid")
+		if p["type"] != "boss" || !hasBossID || isBossDefeated(g, bossID) {
 			continue
 		}
-		for _, obj := range layer.Objects {
-			p := objProps(obj)
-			bossID, hasBossID := objPropInt(obj, "bossid")
-			if p["type"] != "boss" || !hasBossID || isBossDefeated(g, bossID) {
-				continue
-			}
-			out = append(out, bossID-1)
-		}
+		out = append(out, bossID-1)
 	}
 	return out
 }

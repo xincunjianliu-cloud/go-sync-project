@@ -2,7 +2,6 @@ package main
 
 import (
 	"fmt"
-	"strings"
 
 	"github.com/hajimehoshi/ebiten/v2"
 )
@@ -27,16 +26,7 @@ var bossBattleBg = map[int]string{}
 // mapBattleBgKey はマップ全体のカスタムプロパティ"battlebg"の値を返す。
 // (Tiledのマッププロパティで、このマップで起きる戦闘の背景を名前で指定する。
 // 例: "school")
-func (m TiledMap) mapBattleBgKey() (string, bool) {
-	for _, p := range m.Properties {
-		if strings.EqualFold(p.Name, "battlebg") {
-			if s, ok := p.Value.(string); ok && s != "" {
-				return s, true
-			}
-		}
-	}
-	return "", false
-}
+func (m TiledMap) mapBattleBgKey() (string, bool) { return m.stringProp("battlebg") }
 
 func battleBgImagePath(key string) string {
 	return fmt.Sprintf("assets/images/battle/bg/%s.png", key)

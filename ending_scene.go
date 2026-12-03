@@ -308,7 +308,7 @@ func (s *EndingScene) updateAskSave() {
 		return
 	}
 	s.game.Audio.PlaySEByKey("decide")
-	s.reloadSlotData()
+	loadSlots(s.game, &s.slotData, &s.slotThumbs)
 	s.slotIndex = 1
 	s.slotScrollTop = 0
 	s.slotScrollTarget = 0
@@ -316,30 +316,8 @@ func (s *EndingScene) updateAskSave() {
 	s.phase = endingPhaseSaveSlot
 }
 
-func (s *EndingScene) reloadSlotData() {
-	for i := range saveSlotCount {
-		s.slotData[i], _ = LoadGame(i)
-		s.game.loadThumb(i, func(img *ebiten.Image) { s.slotThumbs[i] = img })
-	}
-}
-
 func (s *EndingScene) updateSaveSlot(dt float64) {
-	if isMenuUpRepeat() {
-		next := stepSlotIndex(s.slotIndex, -1, true)
-		if next != s.slotIndex {
-			s.slotIndex = next
-			s.game.Audio.PlaySEByKey("cursor")
-		}
-		s.slotScrollTarget = float64(clampSlotScrollTopForMode(int(s.slotScrollTarget), s.slotIndex, true))
-	}
-	if isMenuDownRepeat() {
-		next := stepSlotIndex(s.slotIndex, 1, true)
-		if next != s.slotIndex {
-			s.slotIndex = next
-			s.game.Audio.PlaySEByKey("cursor")
-		}
-		s.slotScrollTarget = float64(clampSlotScrollTopForMode(int(s.slotScrollTarget), s.slotIndex, true))
-	}
+	updateSlotKeys(s.game, &s.slotIndex, &s.slotScrollTarget, true)
 	if isEscapePressed() {
 		s.game.Audio.PlaySEByKey("cancel")
 		s.phase = endingPhaseAskSave
@@ -459,21 +437,11 @@ func (s *EndingScene) drawSaveDone(screen *ebiten.Image) {
 		uiColorConfirmBg,
 	)
 
-	messageOp := &text.DrawOptions{}
-	messageOp.GeoM.Translate(panel.x+panel.w/2, panel.y+48)
-	messageOp.PrimaryAlign = text.AlignCenter
-	messageOp.SecondaryAlign = text.AlignCenter
-	messageOp.ColorScale.ScaleWithColor(uiColorText)
-	text.Draw(screen, s.saveResultMsg, s.game.FontFace(confirmFontSize), messageOp)
+	drawTextAligned(screen, s.saveResultMsg, s.game.FontFace(confirmFontSize), panel.x+panel.w/2, panel.y+48, uiColorText, text.AlignCenter, text.AlignCenter)
 
 	button := endingSaveDoneButtonRect()
 	fillRect(screen, button.x, button.y, button.w, button.h, uiColorSelect)
-	buttonOp := &text.DrawOptions{}
-	buttonOp.GeoM.Translate(button.x+button.w/2, button.y+button.h/2)
-	buttonOp.PrimaryAlign = text.AlignCenter
-	buttonOp.SecondaryAlign = text.AlignCenter
-	buttonOp.ColorScale.ScaleWithColor(color.NRGBA{20, 20, 20, 255})
-	text.Draw(screen, "タイトルへ", s.game.FontFace(confirmFontSize), buttonOp)
+	drawTextAligned(screen, "タイトルへ", s.game.FontFace(confirmFontSize), button.x+button.w/2, button.y+button.h/2, color.NRGBA{20, 20, 20, 255}, text.AlignCenter, text.AlignCenter)
 }
 
 func (s *EndingScene) Draw(screen *ebiten.Image) {
@@ -520,11 +488,7 @@ func (s *EndingScene) Draw(screen *ebiten.Image) {
 				}
 			}
 			for _, line := range page.Lines {
-				op := &text.DrawOptions{}
-				op.GeoM.Translate(float64(gameWidth)/2, lineY)
-				op.PrimaryAlign = text.AlignCenter
-				op.ColorScale.ScaleWithColor(col)
-				text.Draw(screen, line, s.game.FontFace(creditFontSize), op)
+				drawTextAligned(screen, line, s.game.FontFace(creditFontSize), float64(gameWidth)/2, lineY, col, text.AlignCenter, text.AlignStart)
 				lineY += creditLineGap
 			}
 		}

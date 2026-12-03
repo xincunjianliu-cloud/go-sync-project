@@ -147,15 +147,9 @@ func lerp(a, b, t float64) float64 {
 }
 
 func (s *FieldScene) findBlockSpot(spotID string) (TiledObject, bool) {
-	for _, layer := range s.tileMap.Layers {
-		if !isEventsLayer(layer) {
-			continue
-		}
-		for _, obj := range layer.Objects {
-			p := objProps(obj)
-			if isBlockSpotObj(p) && p["id"] == spotID {
-				return obj, true
-			}
+	for obj, p := range eventObjects(s.tileMap.Layers) {
+		if isBlockSpotObj(p) && p["id"] == spotID {
+			return obj, true
 		}
 	}
 	return TiledObject{}, false
@@ -185,18 +179,12 @@ func (s *FieldScene) blockDoorIsOpen(obj TiledObject) bool {
 }
 
 func (s *FieldScene) spotBelongsToOpenDoor(spotID string) bool {
-	for _, layer := range s.tileMap.Layers {
-		if !isEventsLayer(layer) {
+	for obj, p := range eventObjects(s.tileMap.Layers) {
+		if !isBlockDoorObj(p) || !s.blockDoorIsOpen(obj) {
 			continue
 		}
-		for _, obj := range layer.Objects {
-			p := objProps(obj)
-			if !isBlockDoorObj(p) || !s.blockDoorIsOpen(obj) {
-				continue
-			}
-			if slices.Contains(splitKeyNames(p["spots"]), spotID) {
-				return true
-			}
+		if slices.Contains(splitKeyNames(p["spots"]), spotID) {
+			return true
 		}
 	}
 	return false
@@ -205,63 +193,51 @@ func (s *FieldScene) spotBelongsToOpenDoor(spotID string) bool {
 // blockIsLocked reports whether a block has already unlocked its door by
 // sitting on its spot, and should no longer be pushable.
 func (s *FieldScene) blockIsLocked(b *FieldBlock) bool {
-	for _, layer := range s.tileMap.Layers {
-		if !isEventsLayer(layer) {
+	for obj, p := range eventObjects(s.tileMap.Layers) {
+		if !isBlockSpotObj(p) {
 			continue
 		}
-		for _, obj := range layer.Objects {
-			p := objProps(obj)
-			if !isBlockSpotObj(p) {
-				continue
-			}
-			if !blockOnSpot(b, obj) {
-				continue
-			}
-			if spotID := p["id"]; spotID != "" && s.spotBelongsToOpenDoor(spotID) {
-				return true
-			}
+		if !blockOnSpot(b, obj) {
+			continue
+		}
+		if spotID := p["id"]; spotID != "" && s.spotBelongsToOpenDoor(spotID) {
+			return true
 		}
 	}
 	return false
 }
 
 func (s *FieldScene) updateBlockDoors() {
-	for _, layer := range s.tileMap.Layers {
-		if !isEventsLayer(layer) {
+	for obj, p := range eventObjects(s.tileMap.Layers) {
+		if !isBlockDoorObj(p) {
 			continue
 		}
-		for _, obj := range layer.Objects {
-			p := objProps(obj)
-			if !isBlockDoorObj(p) {
-				continue
-			}
-			if s.blockDoorIsOpen(obj) {
-				continue
-			}
-
-			spotIDs := splitKeyNames(p["spots"])
-			if len(spotIDs) == 0 {
-				continue
-			}
-
-			allFilled := true
-			for _, spotID := range spotIDs {
-				if !s.blockSpotFilled(spotID) {
-					allFilled = false
-					break
-				}
-			}
-			if !allFilled {
-				continue
-			}
-
-			if s.game.UnlockedBlockDoors == nil {
-				s.game.UnlockedBlockDoors = make(map[string]bool)
-			}
-			s.game.UnlockedBlockDoors[chestKey(s.currentMap, obj)] = true
-			s.invalidateMinimap()
-			s.triggerDoorOpenShake()
+		if s.blockDoorIsOpen(obj) {
+			continue
 		}
+
+		spotIDs := splitKeyNames(p["spots"])
+		if len(spotIDs) == 0 {
+			continue
+		}
+
+		allFilled := true
+		for _, spotID := range spotIDs {
+			if !s.blockSpotFilled(spotID) {
+				allFilled = false
+				break
+			}
+		}
+		if !allFilled {
+			continue
+		}
+
+		if s.game.UnlockedBlockDoors == nil {
+			s.game.UnlockedBlockDoors = make(map[string]bool)
+		}
+		s.game.UnlockedBlockDoors[chestKey(s.currentMap, obj)] = true
+		s.invalidateMinimap()
+		s.triggerDoorOpenShake()
 	}
 }
 

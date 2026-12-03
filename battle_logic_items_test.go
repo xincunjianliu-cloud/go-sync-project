@@ -246,21 +246,6 @@ func TestBattleItemVisibleRangeHonorsScrollbarPosition(t *testing.T) {
 	}
 }
 
-func TestBattleItemTapRowsStayAlignedAfterScrolling(t *testing.T) {
-	windowX, windowY := 765.0, 313.5
-	rects := battleItemRowTapRects(windowX, windowY, windowX+176, 3, 9)
-
-	if len(rects) != 6 {
-		t.Fatalf("tap row count = %d, want 6", len(rects))
-	}
-	for row, rect := range rects {
-		wantY := windowY + battleSubLabelLocalY + float64(row)*battleSubRowHeight - battleSubRowHeight/2
-		if rect.y != wantY {
-			t.Errorf("tap row %d y = %.1f, want %.1f", row, rect.y, wantY)
-		}
-	}
-}
-
 func TestBattleItemPointHitTestMatchesFractionalScroll(t *testing.T) {
 	panel := ebiten.NewImage(190, 253)
 	defer panel.Deallocate()

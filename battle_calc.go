@@ -6,7 +6,6 @@ import (
 	"math/rand"
 
 	"github.com/hajimehoshi/ebiten/v2"
-	"github.com/hajimehoshi/ebiten/v2/vector"
 )
 
 func (s *BattleScene) addGaugePoint(pt int) {
@@ -476,14 +475,6 @@ func (s *BattleScene) fillGaugeTriSegment(screen *ebiten.Image, ix, iy, iw, ih i
 	rightAtBottom := float64(ix) + float64(iw)*hStart/float64(ih)
 	rightAtTop := float64(ix) + float64(iw)*hEnd/float64(ih) + 1
 
-	var path vector.Path
-	path.MoveTo(float32(ix), float32(yBottom))
-	path.LineTo(float32(ix), float32(yTop))
-	path.LineTo(float32(rightAtTop), float32(yTop))
-	path.LineTo(float32(rightAtBottom), float32(yBottom))
-	path.Close()
-
-	fillOpts := &vector.DrawPathOptions{AntiAlias: false}
-	fillOpts.ColorScale.ScaleWithColor(col)
-	vector.FillPath(screen, &path, nil, fillOpts)
+	left := float64(ix)
+	fillQuad(screen, [4][2]float64{{left, yBottom}, {left, yTop}, {rightAtTop, yTop}, {rightAtBottom, yBottom}}, col)
 }

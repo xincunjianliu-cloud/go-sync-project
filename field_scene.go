@@ -48,40 +48,32 @@ type TiledMap struct {
 	tileAnims map[int][]animFrame
 
 	// leverCellLevers はマスの番号ごとに、そのマスを覆うレバー壁のレバーID
-	// (覆っていなければ空)。leverWallsWithTiles はleveropenレイヤーのタイルが
-	// 置かれたレバー壁(オブジェクトID)。どちらもleveropenレイヤーがある
-	// マップでだけloadTiledMapが埋める(field_lever_tiles.go参照)。
-	leverCellLevers     []string
-	leverWallsWithTiles map[int]bool
+	// (覆っていなければ空)。leveropenレイヤーがあるマップでだけ
+	// loadTiledMapが埋める(field_lever_tiles.go参照)。
+	leverCellLevers []string
+}
+
+// stringProp はマップ全体のカスタムプロパティ(文字列)の値を返す。空なら無いのと同じ。
+func (m TiledMap) stringProp(name string) (string, bool) {
+	for _, p := range m.Properties {
+		if strings.EqualFold(p.Name, name) {
+			if s, ok := p.Value.(string); ok && s != "" {
+				return s, true
+			}
+		}
+	}
+	return "", false
 }
 
 // mapBGMKey はマップ全体のカスタムプロパティ"bgm"の値を返す。
 // (Tiledのマッププロパティで、このマップを歩いているときに流す曲を
 // bgmByKeyのキー名で指定する。例: "field2")
-func (m TiledMap) mapBGMKey() (string, bool) {
-	for _, p := range m.Properties {
-		if strings.EqualFold(p.Name, "bgm") {
-			if s, ok := p.Value.(string); ok && s != "" {
-				return s, true
-			}
-		}
-	}
-	return "", false
-}
+func (m TiledMap) mapBGMKey() (string, bool) { return m.stringProp("bgm") }
 
 // mapDisplayName はマップ全体のカスタムプロパティ"displayname"の値を返す。
 // (セーブスロットやミニマップに表示する地名。省略時はマップファイルの
 // パスがそのまま表示名として使われる)
-func (m TiledMap) mapDisplayName() (string, bool) {
-	for _, p := range m.Properties {
-		if strings.EqualFold(p.Name, "displayname") {
-			if s, ok := p.Value.(string); ok && s != "" {
-				return s, true
-			}
-		}
-	}
-	return "", false
-}
+func (m TiledMap) mapDisplayName() (string, bool) { return m.stringProp("displayname") }
 
 // mapAutoHeal はマップ全体のカスタムプロパティ"autoheal"(bool)の値を返す。
 // trueにすると、このマップに入った瞬間にパーティが全回復する
@@ -194,6 +186,9 @@ type TiledObject struct {
 	// Class はTiledのオブジェクトのクラス(宝箱・ドアなど)。JSONでは"type"に
 	// 入る。読み込み時に従来の名札に読み替える(tiled_classes.go)。
 	Class string `json:"type"`
+
+	// props はPropertiesをobjPropsの形に直したもの。loadTiledMapが埋める。
+	props map[string]string
 }
 
 type TiledPoint struct {
@@ -207,7 +202,12 @@ type TiledProperty struct {
 	Value any    `json:"value"`
 }
 
+// objProps はオブジェクトの名札を、小文字の名前で引ける形で返す。読み込んだ
+// マップのものはキャッシュを共有しているので、呼び出し側で書き換えないこと。
 func objProps(obj TiledObject) map[string]string {
+	if obj.props != nil {
+		return obj.props
+	}
 	m := make(map[string]string, len(obj.Properties))
 	for _, p := range obj.Properties {
 		m[strings.ToLower(p.Name)] = fmt.Sprintf("%v", p.Value)
@@ -313,11 +313,16 @@ func (s *FieldScene) applyCutsceneMessage() {
 	s.applyDialogue(resolveEventDialogue(s.cutsceneMessage, "", false))
 }
 
+// イベントの暗転の長さ(秒)と速さ(1秒あたりの濃さ)。
+const (
+	cseFadeOutDelay = 0.3
+	cseDarkDuration = 1.0
+	cseFadeSpeed    = 1.0 / 0.4
+)
+
 type EnemyField struct {
-	x, y    float64
-	Boss    bool
-	Type    string
-	Message string
+	x, y float64
+	Type string
 }
 
 type MoveStep struct {
@@ -373,8 +378,6 @@ type FieldScene struct {
 	logCursorIndex    int
 	logDrag           dragScrollState
 	logScrollBarDrag  dragScrollState
-	isMenuActive      bool
-	menuIndex         int
 	walkCooldown      float64
 	safetyDistance    float64
 	encounterWeight   float64
@@ -417,18 +420,11 @@ type FieldScene struct {
 	isDashingNow       bool
 	dashSEPlayed       bool
 
-	cseFadeAlpha         float64
-	cseFadeMode          int
-	cseFadeSpeed         float64
-	pendingCutsceneMsg   string
-	pendingCutsceneRoute []MoveStep
+	cseFadeAlpha float64
+	cseFadeMode  int
 
-	CseFadeOutDelay  float64
-	CseFadeInEarly   float64
-	cseElapsed       float64
-	cseTotalDuration float64
-	CseDarkDuration  float64
-	cseDarkElapsed   float64
+	cseElapsed     float64
+	cseDarkElapsed float64
 
 	isChoiceActive  bool
 	choiceQuestion  string
@@ -465,7 +461,6 @@ type FieldScene struct {
 	pendingDoorX     float64
 	pendingDoorY     float64
 	pendingDoorDir   int
-	cseFadeInSpeed   float64
 
 	objectiveDoorX   float64
 	objectiveDoorY   float64
@@ -519,38 +514,23 @@ func newRoomScene(game *Game, mapPath string, startX, startY float64, targetSpaw
 	spawnDir := startDir
 	spawnFound := false
 
-	for _, layer := range tmap.Layers {
-		if isEventsLayer(layer) {
-			for _, obj := range layer.Objects {
-
-				if targetSpawnName != "" && obj.Name == targetSpawnName {
-					spawnX = obj.X
-					spawnY = obj.Y
-					spawnFound = true
-					if v, ok := objPropInt(obj, "dir"); ok {
-						spawnDir = v
-					}
-					continue
-				}
-
-				p := objProps(obj)
-				evType := p["type"]
-				evText := p["text"]
-				bossID, hasBossID := objPropInt(obj, "bossid")
-
-				if evType == "boss" && hasBossID {
-					if isBossDefeated(game, bossID) {
-						continue
-					}
-					roomEnemies = append(roomEnemies, &EnemyField{
-						x:       obj.X,
-						y:       obj.Y,
-						Boss:    true,
-						Type:    fmt.Sprintf("boss_%d", bossID),
-						Message: evText,
-					})
-				}
+	for obj, p := range eventObjects(tmap.Layers) {
+		if targetSpawnName != "" && obj.Name == targetSpawnName {
+			spawnX = obj.X
+			spawnY = obj.Y
+			spawnFound = true
+			if v, ok := objPropInt(obj, "dir"); ok {
+				spawnDir = v
 			}
+			continue
+		}
+
+		if bossID, ok := objPropInt(obj, "bossid"); ok && p["type"] == "boss" && !isBossDefeated(game, bossID) {
+			roomEnemies = append(roomEnemies, &EnemyField{
+				x:    obj.X,
+				y:    obj.Y,
+				Type: fmt.Sprintf("boss_%d", bossID),
+			})
 		}
 	}
 
@@ -581,43 +561,22 @@ func newRoomScene(game *Game, mapPath string, startX, startY float64, targetSpaw
 		}
 	}
 
-	for _, layer := range tmap.Layers {
-		if !isEventsLayer(layer) {
-			continue
-		}
-		for _, obj := range layer.Objects {
-			p := objProps(obj)
-			if !isChestObj(p) && !isLeverObj(p) {
-				continue
-			}
+	var blocks []*FieldBlock
+	for obj, p := range eventObjects(tmap.Layers) {
+		switch {
+		case isChestObj(p) || isLeverObj(p):
 			collisionRects = append(collisionRects, CollisionRect{
 				X:      obj.X,
 				Y:      obj.Y,
 				Width:  obj.Width,
 				Height: obj.Height,
 			})
-		}
-	}
-
-	var blocks []*FieldBlock
-	for _, layer := range tmap.Layers {
-		if !isEventsLayer(layer) {
-			continue
-		}
-		for _, obj := range layer.Objects {
-			p := objProps(obj)
-			if !isBlockObj(p) {
-				continue
-			}
-			id := p["id"]
-			if id == "" {
-				continue
-			}
+		case isBlockObj(p) && p["id"] != "":
 			bx, by := obj.X, obj.Y
-			if pos, ok := game.BlockPositions[blockKey(mapPath, id)]; ok {
+			if pos, ok := game.BlockPositions[blockKey(mapPath, p["id"])]; ok {
 				bx, by = pos[0], pos[1]
 			}
-			blocks = append(blocks, &FieldBlock{ID: id, X: bx, Y: by, Width: obj.Width, Height: obj.Height})
+			blocks = append(blocks, &FieldBlock{ID: p["id"], X: bx, Y: by, Width: obj.Width, Height: obj.Height})
 		}
 	}
 
@@ -647,16 +606,8 @@ func newRoomScene(game *Game, mapPath string, startX, startY float64, targetSpaw
 		dir:               spawnDir,
 		enemies:           roomEnemies,
 		currentMap:        mapPath,
-		isMenuActive:      false,
-		menuIndex:         0,
-		walkCooldown:      0,
 		safetyDistance:    64.0,
-		encounterWeight:   0.0,
 		autoSaveElapsed:   autoSaveIntervalSeconds,
-		justDefeatedBoss:  0,
-		CseFadeOutDelay:   0.3,
-		CseFadeInEarly:    0.5,
-		CseDarkDuration:   1.0,
 		collisions:        collisionRects,
 		collisionPolygons: collisionPolygons,
 		touchStickTouchID: touchStickNoTouch,
@@ -664,8 +615,6 @@ func newRoomScene(game *Game, mapPath string, startX, startY float64, targetSpaw
 		touchStickOriginY: touchPadCenterY,
 		blocks:            blocks,
 	}
-
-	scene.msg.WindowAlpha = 0.7
 
 	scene.msg.WindowImg = game.WindowImg
 
@@ -732,19 +681,12 @@ func isBossDefeated(g *Game, bossID int) bool {
 }
 
 func bossIndexFromEnemyType(enemyType string) (int, bool) {
-	if !strings.HasPrefix(enemyType, "boss_") {
-		return -1, false
-	}
-	numStr := strings.TrimPrefix(enemyType, "boss_")
+	numStr, ok := strings.CutPrefix(enemyType, "boss_")
 	bossNum, err := strconv.Atoi(numStr)
-	if err != nil {
+	if !ok || err != nil || bossNum < 1 || bossNum > 4 {
 		return -1, false
 	}
-	idx := bossNum - 1
-	if idx < 0 || idx >= 4 {
-		return -1, false
-	}
-	return idx, true
+	return bossNum - 1, true
 }
 
 func SaveGame(slot int, mapPath string, x, y float64, hp [4]int) error {
@@ -893,25 +835,36 @@ func chestKey(mapPath string, obj TiledObject) string {
 	return fmt.Sprintf("%s|%.1f_%.1f", mapPath, obj.X, obj.Y)
 }
 
-func (s *FieldScene) openChest(obj TiledObject, itemID string) {
+// markChestOpened は宝箱を開けたことにする。もう開いていればfalse。
+func (s *FieldScene) markChestOpened(obj TiledObject) bool {
 	if s.game.OpenedChests == nil {
 		s.game.OpenedChests = make(map[string]bool)
 	}
-
 	key := chestKey(s.currentMap, obj)
 	if s.game.OpenedChests[key] {
-		return
+		return false
 	}
 	s.game.OpenedChests[key] = true
 	s.requestAutoSave()
 	s.nearExamineEvent = false
 	s.game.Audio.PlaySEByKey("treasure_open")
+	return true
+}
+
+func (s *FieldScene) showEmptyChestMessage() {
+	s.msgTexts = []EventCommand{{Text: "何も入っていなかった"}}
+	s.msgIndex = 0
+	s.beginMessage()
+}
+
+func (s *FieldScene) openChest(obj TiledObject, itemID string) {
+	if !s.markChestOpened(obj) {
+		return
+	}
 
 	def, ok := GetItemDef(itemID)
 	if !ok {
-		s.msgTexts = []EventCommand{{Speaker: "", Text: "何も入っていなかった"}}
-		s.msgIndex = 0
-		s.beginMessage()
+		s.showEmptyChestMessage()
 		return
 	}
 	s.game.AddItem(itemID, 1)
@@ -946,23 +899,12 @@ func (s *FieldScene) openCenterMessagePopupTimed(message string, duration float6
 }
 
 func (s *FieldScene) openKeyChest(obj TiledObject, keyName string) {
-	if s.game.OpenedChests == nil {
-		s.game.OpenedChests = make(map[string]bool)
-	}
-
-	key := chestKey(s.currentMap, obj)
-	if s.game.OpenedChests[key] {
+	if !s.markChestOpened(obj) {
 		return
 	}
-	s.game.OpenedChests[key] = true
-	s.requestAutoSave()
-	s.nearExamineEvent = false
-	s.game.Audio.PlaySEByKey("treasure_open")
 
 	if keyName == "" {
-		s.msgTexts = []EventCommand{{Speaker: "", Text: "何も入っていなかった"}}
-		s.msgIndex = 0
-		s.beginMessage()
+		s.showEmptyChestMessage()
 		return
 	}
 
@@ -1091,29 +1033,25 @@ const defaultDarknessRadius = 110.0
 func (s *FieldScene) updateDarkness() {
 	s.isDarknessActive = false
 
-	for _, layer := range s.tileMap.Layers {
-		if !isEventsLayer(layer) {
+	for obj, p := range eventObjects(s.tileMap.Layers) {
+		if p["type"] != "darkness" {
 			continue
 		}
-		for _, obj := range layer.Objects {
-			p := objProps(obj)
-			if p["type"] != "darkness" {
-				continue
-			}
-			if leverID := p["lever"]; leverID != "" && s.game.RaisedLevers[leverID] {
-				continue
-			}
-			if !objContains(obj, s.px, s.py) {
-				continue
-			}
-
-			s.isDarknessActive = true
-			s.darknessRadius = defaultDarknessRadius
-			return
+		if leverID := p["lever"]; leverID != "" && s.game.RaisedLevers[leverID] {
+			continue
 		}
+		if !objContains(obj, s.px, s.py) {
+			continue
+		}
+
+		s.isDarknessActive = true
+		s.darknessRadius = defaultDarknessRadius
+		return
 	}
 }
 
+// updateObjectiveGuide は次の目的地へ向かうドアの位置を調べる。メニューの
+// ミニマップに出すだけなので、メニューを開くときに呼ぶ。
 func (s *FieldScene) updateObjectiveGuide() {
 	s.hasObjectiveDoor = false
 

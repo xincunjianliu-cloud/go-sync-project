@@ -428,41 +428,26 @@ func (s *BattleScene) drawSkillSubMenu(screen *ebiten.Image) {
 		row := s.game.SkillDisplayRow(p, i)
 		baseX, baseY := battleSubPanelTextPoint(windowX, windowY, row)
 		if selected {
-			arrowOp := &text.DrawOptions{}
-			arrowOp.GeoM.Translate(baseX-skillListArrowGap, baseY)
-			arrowOp.ColorScale.ScaleWithColor(arrowCol)
-			text.Draw(screen, "▶", skillListFace, arrowOp)
+			drawText(screen, "▶", skillListFace, baseX-skillListArrowGap, baseY, arrowCol)
 		}
-		labelOp := &text.DrawOptions{}
-		labelOp.GeoM.Translate(baseX, baseY)
-		labelOp.ColorScale.ScaleWithColor(textCol)
-		text.Draw(screen, label, skillListFace, labelOp)
+		drawText(screen, label, skillListFace, baseX, baseY, textCol)
 
 		_, _, leftX, lvX, rightX, textY := s.skillLevelArrowRects(s.game.SkillDisplayRow(p, i), lv, skillListFace)
 
-		lvOp := &text.DrawOptions{}
-		lvOp.GeoM.Translate(lvX, textY)
-		lvOp.ColorScale.ScaleWithColor(textCol)
-		text.Draw(screen, skillLvText(lv), skillListFace, lvOp)
+		drawText(screen, skillLvText(lv), skillListFace, lvX, textY, textCol)
 
 		if curLv > 1 {
 			leftCol := textCol
 			if lv <= 1 {
 				leftCol = uiColorDisabled
 			}
-			leftOp := &text.DrawOptions{}
-			leftOp.GeoM.Translate(leftX, textY)
-			leftOp.ColorScale.ScaleWithColor(leftCol)
-			text.Draw(screen, skillLvLeftArrow, skillListFace, leftOp)
+			drawText(screen, skillLvLeftArrow, skillListFace, leftX, textY, leftCol)
 
 			rightCol := textCol
 			if lv >= curLv {
 				rightCol = uiColorDisabled
 			}
-			rightOp := &text.DrawOptions{}
-			rightOp.GeoM.Translate(rightX, textY)
-			rightOp.ColorScale.ScaleWithColor(rightCol)
-			text.Draw(screen, skillLvRightArrow, skillListFace, rightOp)
+			drawText(screen, skillLvRightArrow, skillListFace, rightX, textY, rightCol)
 		}
 
 		mpOp := &text.DrawOptions{}
@@ -488,12 +473,7 @@ func (s *BattleScene) drawBattleMessage(screen *ebiten.Image) {
 	if s.battleLog == "" {
 		return
 	}
-	op := &text.DrawOptions{}
-	op.PrimaryAlign = text.AlignCenter
-	op.SecondaryAlign = text.AlignCenter
-	op.GeoM.Translate(float64(gameWidth)/2, logPanelY+logPanelH/2)
-	op.ColorScale.ScaleWithColor(uiColorText)
-	text.Draw(screen, s.battleLog, s.game.FontFace(18), op)
+	drawTextAligned(screen, s.battleLog, s.game.FontFace(18), float64(gameWidth)/2, logPanelY+logPanelH/2, uiColorText, text.AlignCenter, text.AlignCenter)
 }
 
 func (s *BattleScene) drawDirectMessages(screen *ebiten.Image) {
@@ -512,28 +492,16 @@ func (s *BattleScene) drawDirectMessages(screen *ebiten.Image) {
 		retrySelected := s.gameOverIdx == 0
 		if retrySelected {
 			retryCol = uiColorSelect
-			arrowOp1 := &text.DrawOptions{}
-			arrowOp1.GeoM.Translate(winX+24, winY+22)
-			arrowOp1.ColorScale.ScaleWithColor(retryCol)
-			text.Draw(screen, "▶", gameOverFace, arrowOp1)
+			drawText(screen, "▶", gameOverFace, winX+24, winY+22, retryCol)
 		}
-		op1 := &text.DrawOptions{}
-		op1.GeoM.Translate(winX+24+gameOverArrowGap, winY+22)
-		op1.ColorScale.ScaleWithColor(retryCol)
-		text.Draw(screen, "リトライ", gameOverFace, op1)
+		drawText(screen, "リトライ", gameOverFace, winX+24+gameOverArrowGap, winY+22, retryCol)
 
 		titleCol := uiColorText
 		titleSelected := s.gameOverIdx == 1
 		if titleSelected {
 			titleCol = uiColorSelect
-			arrowOp2 := &text.DrawOptions{}
-			arrowOp2.GeoM.Translate(winX+24, winY+50)
-			arrowOp2.ColorScale.ScaleWithColor(titleCol)
-			text.Draw(screen, "▶", gameOverFace, arrowOp2)
+			drawText(screen, "▶", gameOverFace, winX+24, winY+50, titleCol)
 		}
-		op2 := &text.DrawOptions{}
-		op2.GeoM.Translate(winX+24+gameOverArrowGap, winY+50)
-		op2.ColorScale.ScaleWithColor(titleCol)
-		text.Draw(screen, "タイトルへ戻る", gameOverFace, op2)
+		drawText(screen, "タイトルへ戻る", gameOverFace, winX+24+gameOverArrowGap, winY+50, titleCol)
 	}
 }

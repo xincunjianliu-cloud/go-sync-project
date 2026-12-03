@@ -81,12 +81,7 @@ func (s *BattleScene) updateItemMenu(dt float64) {
 	if def.Target == TargetAll {
 		s.itemTargetIndex = partySize
 	} else {
-		s.itemTargetIndex = firstValidTarget(s.lastItemTarget[s.waitingActor], partySize, func(i int) bool {
-			if def.Revive {
-				return s.game.PlayerHP[i] <= 0
-			}
-			return s.game.PlayerHP[i] > 0
-		})
+		s.itemTargetIndex = firstValidItemTarget(s.game, def, s.lastItemTarget[s.waitingActor])
 	}
 	s.battlePhase = phaseItemTarget
 }
@@ -184,12 +179,7 @@ func (s *BattleScene) updateItemTargetSelect() {
 	}
 	allowSingle, allowAll := itemTargetModes(def)
 	if allowSingle && s.itemTargetIndex >= 0 && s.itemTargetIndex < partySize {
-		s.itemTargetIndex = firstValidTarget(s.itemTargetIndex, partySize, func(i int) bool {
-			if def.Revive {
-				return s.game.PlayerHP[i] <= 0
-			}
-			return s.game.PlayerHP[i] > 0
-		})
+		s.itemTargetIndex = firstValidItemTarget(s.game, def, s.itemTargetIndex)
 	}
 
 	optionCount := partySize
@@ -210,7 +200,7 @@ func (s *BattleScene) updateItemTargetSelect() {
 		}
 	}
 
-	tappedIdx, tappedOk := s.hitTestItemTargets(allowAll)
+	tappedIdx, tappedOk := s.hitTestPartyTargets(allowAll)
 	if tappedOk && !allowSingle && tappedIdx != partySize {
 		tappedOk = false
 	}
@@ -287,21 +277,21 @@ func (s *BattleScene) applyItemToTargetInBattle(def ItemDef, target int) bool {
 	}
 
 	displayHPHeal := def.HealHP + s.game.PlayerMaxHP[target]*def.HealHPPercent/100
+	x, y := s.partyPopPosition(target)
 	if displayHPHeal > 0 {
 		s.spawnDamagePop(DamagePop{
 			Value:  displayHPHeal,
-			X:      s.partyScreenX[target] + spriteFrameW/2,
-			Y:      s.partyScreenY[target] - partyDamagePopOffsetY,
+			X:      x,
+			Y:      y,
 			Vy:     -45.0,
-			Timer:  0.0,
 			IsHeal: true,
 		})
 	}
 	if mpHealed > 0 {
 		s.spawnDamagePop(DamagePop{
 			Value:  mpHealed,
-			X:      s.partyScreenX[target] + spriteFrameW/2,
-			Y:      s.partyScreenY[target] - partyDamagePopOffsetY - 15.0,
+			X:      x,
+			Y:      y - 15.0,
 			Vy:     -45.0,
 			Timer:  -0.1,
 			IsHeal: true,

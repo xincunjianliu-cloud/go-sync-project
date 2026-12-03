@@ -198,6 +198,19 @@ func (s *BattleScene) applyDebugCheats() {
 	}
 }
 
+// showResultLevelUp はリザルト画面の表示上のレベルを1つ上げ、経験値バーを空にする。
+func (s *BattleScene) showResultLevelUp(i int) {
+	s.drawPlayerLv[i]++
+	s.game.Audio.PlaySEByKey("level_up")
+	if s.drawPlayerLv[i] == s.game.PlayerLv[i] {
+		s.drawPlayerMaxEXP[i] = s.game.PlayerNextEXP[i]
+	} else {
+		s.drawPlayerMaxEXP[i] = PlayerExpToNextByLevel[s.drawPlayerLv[i]-1]
+	}
+	s.drawPlayerEXP[i] = 0
+	s.drawPlayerEXPF[i] = 0
+}
+
 func (s *BattleScene) triggerShake(tier hitTier) {
 	switch tier {
 	case hitTierNone:
@@ -324,9 +337,6 @@ func (s *BattleScene) Update(dt float64) Scene {
 			currentPower := s.shakePower * progress
 
 			switch s.shakeType {
-			case 1:
-				s.shakeX = 0
-				s.shakeY = math.Sin(s.shakeTimer*60.0) * currentPower
 			case 2:
 				s.shakeY = 0
 				s.shakeX = math.Sin(s.shakeTimer*90.0) * currentPower
@@ -377,11 +387,11 @@ func (s *BattleScene) Update(dt float64) Scene {
 				if hit.crit {
 					s.game.Audio.PlaySEByKey("critical")
 				}
-				x, y, w, eh := s.enemyDrawRect(hit.slot)
+				x, y := s.enemyPopPosition(hit.slot)
 				s.spawnDamagePop(DamagePop{
 					Value:  hit.dmg,
-					X:      x + w/2,
-					Y:      y - eh*damagePopHeadOffsetRatio + dy,
+					X:      x,
+					Y:      y + dy,
 					Vy:     -180.0,
 					Timer:  initialTimer,
 					IsCrit: hit.crit,
@@ -658,16 +668,7 @@ func (s *BattleScene) Update(dt float64) Scene {
 				for i := range partySize {
 					s.levelUpPauseTimer[i] = 0
 					if s.drawPlayerLv[i] < s.game.PlayerLv[i] {
-						s.drawPlayerLv[i]++
-						s.game.Audio.PlaySEByKey("level_up")
-						if s.drawPlayerLv[i] == s.game.PlayerLv[i] {
-							s.drawPlayerMaxEXP[i] = s.game.PlayerNextEXP[i]
-						} else {
-							s.drawPlayerMaxEXP[i] = PlayerExpToNextByLevel[s.drawPlayerLv[i]-1]
-						}
-						s.drawPlayerEXP[i] = 0
-						s.drawPlayerEXPF[i] = 0.0
-						s.expStartEXP[i] = 0
+						s.showResultLevelUp(i)
 					} else {
 						s.drawPlayerEXP[i] = s.game.PlayerEXP[i]
 						s.drawPlayerEXPF[i] = float64(s.game.PlayerEXP[i])
@@ -696,15 +697,7 @@ func (s *BattleScene) Update(dt float64) Scene {
 					s.levelUpPauseTimer[i] -= dt
 					if s.levelUpPauseTimer[i] <= 0 {
 						s.levelUpPauseTimer[i] = 0
-						s.drawPlayerLv[i]++
-						s.game.Audio.PlaySEByKey("level_up")
-						if s.drawPlayerLv[i] == s.game.PlayerLv[i] {
-							s.drawPlayerMaxEXP[i] = s.game.PlayerNextEXP[i]
-						} else {
-							s.drawPlayerMaxEXP[i] = PlayerExpToNextByLevel[s.drawPlayerLv[i]-1]
-						}
-						s.drawPlayerEXP[i] = 0
-						s.drawPlayerEXPF[i] = 0.0
+						s.showResultLevelUp(i)
 					}
 					continue
 				}
@@ -916,7 +909,7 @@ func (s *BattleScene) updateAllPoses(dt float64) {
 		}
 
 		if s.playerPose[i] == poseHealCast {
-			if s.playerPose[i] == poseHealCast && i == s.healingCaster && s.healingAnimTimer[i] > 0 {
+			if i == s.healingCaster && s.healingAnimTimer[i] > 0 {
 				s.healingAnimTimer[i] -= dt
 				if s.healingAnimTimer[i] <= 0 {
 					s.healingAnimTimer[i] = 0

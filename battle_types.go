@@ -419,12 +419,10 @@ type EnemyUnit struct {
 	Name              string
 	Lv                int
 	HP, MaxHP         int
-	MP, MaxMP         int
 	PhysAtk, MagicAtk int
 	Def, MagicDef     int
 	Speed             float64
 	Exp, SP           int
-	Element           Element
 	ElementResist     [elementalTypeCount]int
 	Skills            []EnemySkill
 	Drops             []ItemDrop
@@ -462,7 +460,6 @@ type BattleScene struct {
 	rewindButtonArmed bool
 	itemButtonArmed   bool
 	skillIndex        int
-	activePlayer      int
 
 	// minActorSpd/maxActorSpd are the Spd range across every actor at
 	// battle start, used to scale each actor's return-position bonus.
@@ -476,21 +473,18 @@ type BattleScene struct {
 	deadWaitStuck   [partySize]bool
 	waitingActor    int
 
-	rewindActive             bool
-	rewindTimer              float64
-	rewindUsed               bool
-	rewindExtraTurnAvailable [partySize]bool
-	rewindSnapshot           rewindSnapshot
-	pendingDamage2Scheduled  bool
+	rewindActive            bool
+	rewindTimer             float64
+	rewindUsed              bool
+	rewindSnapshot          rewindSnapshot
+	pendingDamage2Scheduled bool
 
-	originMap       string
-	originX         float64
-	originY         float64
-	originDir       int
-	returnToText    bool
-	postTextMessage string
-	battleLog       string
-	gameOverIdx     int
+	originMap   string
+	originX     float64
+	originY     float64
+	originDir   int
+	battleLog   string
+	gameOverIdx int
 
 	fleeSucceeded          bool
 	expBoostActive         bool
@@ -693,8 +687,6 @@ func newEnemyUnit(game *Game, evType string, chosen EnemyStats) EnemyUnit {
 		Lv:            chosen.Lv,
 		HP:            chosen.HP,
 		MaxHP:         chosen.HP,
-		MP:            chosen.MP,
-		MaxMP:         chosen.MP,
 		PhysAtk:       chosen.PhysAtk,
 		MagicAtk:      chosen.MagicAtk,
 		Def:           chosen.PhysDef,
@@ -702,7 +694,6 @@ func newEnemyUnit(game *Game, evType string, chosen EnemyStats) EnemyUnit {
 		Speed:         float64(chosen.Spd),
 		Exp:           chosen.Exp,
 		SP:            chosen.SP,
-		Element:       chosen.Element,
 		ElementResist: chosen.ElementResist,
 		Skills:        enemySkillList(chosen.SkillIDs),
 		Drops:         chosen.Drops,
@@ -739,43 +730,26 @@ func NewBattleScene(game *Game, originMap string, originX, originY float64, orig
 	s := &BattleScene{
 		game: game,
 
-		enemyType:       evType,
-		enemyNames:      enemyNames,
-		enemies:         enemies,
-		battlePhase:     phaseATB,
-		waitingActor:    -1,
-		activeAttacker:  -1,
-		originMap:       originMap,
-		originX:         originX,
-		originY:         originY,
-		originDir:       originDir,
-		returnToText:    isBoss,
-		postTextMessage: "",
-		gameOverIdx:     0,
+		enemyType:      evType,
+		enemyNames:     enemyNames,
+		enemies:        enemies,
+		battlePhase:    phaseATB,
+		waitingActor:   -1,
+		activeAttacker: -1,
+		originMap:      originMap,
+		originX:        originX,
+		originY:        originY,
+		originDir:      originDir,
 
-		skillMenuOpenTimer: 0.0,
-		readySlideX:        [partySize]float64{},
-
-		shakeX:           0.0,
-		shakeY:           0.0,
-		shakeTimer:       0.0,
-		shakeMaxDur:      0.0,
-		shakePower:       0.0,
-		shakeType:        0,
 		introActive:      true,
 		introOffsetX:     introStartOffsetX,
 		introVertOffsetY: introStartOffsetVertY,
 		introCharOffsetX: introStartOffsetX,
-		introPhase:       0,
-		introPhaseTimer:  0.0,
 
-		gaugeStage:    0,
-		gaugePoint:    0,
 		gaugeUnlocked: gaugeSystemUnlocked(game),
 		healingCaster: -1,
 
 		tutorialKind: nextBattleTutorialKind(game),
-		tutorialPage: 0,
 	}
 	s.tutorialActive = s.tutorialKind != battleTutorialKindNone
 	switch s.tutorialKind {

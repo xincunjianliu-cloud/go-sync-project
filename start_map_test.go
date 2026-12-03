@@ -34,11 +34,11 @@ func TestStartMapUpToDate(t *testing.T) {
 
 	tmap, _ := loadTiledMap(start)
 	hasStartPoint := false
-	forEachEventObject(tmap, func(obj TiledObject, p map[string]string) {
+	for obj := range eventObjects(tmap.Layers) {
 		if obj.Name == "start_point" {
 			hasStartPoint = true
 		}
-	})
+	}
 	if !hasStartPoint {
 		t.Errorf("%s: ゲームの最初のマップには、名前が start_point の着地点を置いてください(ニューゲームでそこから始まる)", start)
 	}

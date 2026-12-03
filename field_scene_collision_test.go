@@ -4,7 +4,7 @@ import "testing"
 
 func TestCollisionRectAt(t *testing.T) {
 	cfg := DefaultFieldPlayerConfig()
-	left, top, right, bottom := cfg.CollisionRectAt(100, 200)
+	left, top, right, bottom := cfg.CollisionRectForDirAt(0, 100, 200)
 	if left >= right || top >= bottom {
 		t.Fatalf("invalid rect: %v %v %v %v", left, top, right, bottom)
 	}

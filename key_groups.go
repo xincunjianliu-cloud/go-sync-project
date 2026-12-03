@@ -22,19 +22,13 @@ func splitKeyNames(raw string) []string {
 func computeWallKeyGroups(maps []TiledMap) map[string][]string {
 	groups := make(map[string][]string)
 	for _, tmap := range maps {
-		for _, layer := range tmap.Layers {
-			if !isEventsLayer(layer) {
+		for _, p := range eventObjects(tmap.Layers) {
+			if !isWallObj(p) {
 				continue
 			}
-			for _, obj := range layer.Objects {
-				p := objProps(obj)
-				if !isWallObj(p) {
-					continue
-				}
-				names := splitKeyNames(p["keys"])
-				for _, name := range names {
-					groups[name] = names
-				}
+			names := splitKeyNames(p["keys"])
+			for _, name := range names {
+				groups[name] = names
 			}
 		}
 	}

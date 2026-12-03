@@ -35,19 +35,6 @@ func NewTitleScene(game *Game) *TitleScene {
 	if hasSave {
 		initialIndex = 1
 	}
-	menuCount := 3
-	if runtime.GOOS != "js" {
-		menuCount++
-	}
-	if initialIndex < 0 || initialIndex >= menuCount {
-		initialIndex = 0
-		if hasSave {
-			initialIndex = 1
-		}
-	}
-	if initialIndex == 1 && !hasSave {
-		initialIndex = 0
-	}
 
 	return &TitleScene{
 		game:        game,
@@ -57,14 +44,12 @@ func NewTitleScene(game *Game) *TitleScene {
 }
 
 func hasManualSaveFile() bool {
-	hasSave := false
 	for i := 1; i <= maxSaveSlots; i++ {
 		if runtimeFileExists(saveFilePath(i)) {
-			hasSave = true
-			break
+			return true
 		}
 	}
-	return hasSave
+	return false
 }
 
 // desiredBGM はゲームオーバーからタイトルに戻る場合など、画面フェードを
@@ -229,16 +214,9 @@ func (s *TitleScene) Draw(screen *ebiten.Image) {
 		if selected {
 			col = uiColorSelect
 			labelW := text.Advance(label, titleMenuFace)
-			arrowOp := &text.DrawOptions{}
-			arrowOp.GeoM.Translate(centerX-labelW/2-text.Advance("▶ ", titleMenuFace), y)
-			arrowOp.ColorScale.ScaleWithColor(col)
-			text.Draw(screen, "▶", titleMenuFace, arrowOp)
+			drawText(screen, "▶", titleMenuFace, centerX-labelW/2-text.Advance("▶ ", titleMenuFace), y, col)
 		}
-		op := &text.DrawOptions{}
-		op.GeoM.Translate(centerX, y)
-		op.PrimaryAlign = text.AlignCenter
-		op.ColorScale.ScaleWithColor(col)
-		text.Draw(screen, label, titleMenuFace, op)
+		drawTextAligned(screen, label, titleMenuFace, centerX, y, col, text.AlignCenter, text.AlignStart)
 	}
 
 	drawTitleMenuOption("はじめから", startY, s.menuIndex == 0)
@@ -249,11 +227,7 @@ func (s *TitleScene) Draw(screen *ebiten.Image) {
 	}
 
 	if s.game.showInstallHint() {
-		hintOp := &text.DrawOptions{}
-		hintOp.GeoM.Translate(float64(gameWidth)/2, titleInstallHintY)
-		hintOp.PrimaryAlign = text.AlignCenter
-		hintOp.ColorScale.ScaleWithColor(uiColorDisabled)
-		text.Draw(screen, "ホーム画面に追加すると全画面で遊べます", s.game.FontFace(titleInstallHintFontSize), hintOp)
+		drawTextAligned(screen, "ホーム画面に追加すると全画面で遊べます", s.game.FontFace(titleInstallHintFontSize), float64(gameWidth)/2, titleInstallHintY, uiColorDisabled, text.AlignCenter, text.AlignStart)
 	}
 
 	if s.confirmExit {
@@ -322,6 +296,38 @@ func autoSaveBackupPath(generation uint64) string {
 
 func thumbFilePath(slot int) string {
 	return fmt.Sprintf("save_thumb_%d.png", slot)
+}
+
+// applySaveData はセーブデータの中身をゲームの状態に写す。
+func (g *Game) applySaveData(d *SaveData) {
+	g.TotalPlayTime = d.PlayTime
+	g.PlayerHP = d.PlayerHP
+	g.PlayerMaxHP = d.PlayerMaxHP
+	g.PlayerMP = d.PlayerMP
+	g.PlayerMaxMP = d.PlayerMaxMP
+	g.PlayerAtk = d.PlayerAtk
+	g.PlayerMagicAtk = d.PlayerMagicAtk
+	g.PlayerDef = d.PlayerDef
+	g.PlayerMagicDef = d.PlayerMagicDef
+	g.PlayerSpd = d.PlayerSpd
+	g.PlayerLuck = d.PlayerLuck
+	g.PlayerSP = d.PlayerSP
+	g.PlayerSkillLv = d.PlayerSkillLv
+	g.setObjectiveProgress(d.BossDefeatedFlags, d.SeenEvents)
+	g.PlayerLv = d.PlayerLv
+	g.PlayerEXP = d.PlayerEXP
+	g.PlayerNextEXP = d.PlayerNextEXP
+	g.Inventory = d.Inventory
+	g.OpenedChests = d.OpenedChests
+	g.UnlockedWalls = d.UnlockedWalls
+	g.Keys = d.Keys
+	g.RaisedLevers = d.RaisedLevers
+	g.SeenAutoHealMapIntro = d.SeenAutoHealMapIntro
+	g.SeenBattleTutorial = d.SeenBattleTutorial
+	g.SeenGaugeTutorial = d.SeenGaugeTutorial
+	g.SeenSkillUpgradeTutorial = d.SeenSkillUpgradeTutorial
+	g.BlockPositions = d.BlockPositions
+	g.UnlockedBlockDoors = d.UnlockedBlockDoors
 }
 
 func LoadGame(slot int) (*SaveData, error) {
@@ -489,17 +495,14 @@ func NewLoadSlotScene(game *Game, backScene Scene) *LoadSlotScene {
 		backScene: backScene,
 		slotIndex: 0,
 	}
-	for i := range saveSlotCount {
-		s.slotData[i], _ = LoadGame(i)
-		game.loadThumb(i, func(img *ebiten.Image) { s.slotThumbs[i] = img })
-	}
+	loadSlots(game, &s.slotData, &s.slotThumbs)
 	for i := range saveSlotCount {
 		if s.slotData[i] != nil {
 			s.slotIndex = i
 			break
 		}
 	}
-	s.slotScrollTop = clampSlotScrollTop(0, s.slotIndex)
+	s.slotScrollTop = clampSlotScrollTopForMode(0, s.slotIndex, false)
 	s.slotScrollTarget = float64(s.slotScrollTop)
 	return s
 }
@@ -509,22 +512,7 @@ func (s *LoadSlotScene) Update(dt float64) Scene {
 		s.game.Audio.PlaySEByKey("cancel")
 		return s.backScene
 	}
-	if isMenuUpRepeat() {
-		next := stepListIndex(s.slotIndex, -1, saveSlotCount)
-		if next != s.slotIndex {
-			s.slotIndex = next
-			s.game.Audio.PlaySEByKey("cursor")
-		}
-		s.slotScrollTarget = float64(clampSlotScrollTop(int(s.slotScrollTarget), s.slotIndex))
-	}
-	if isMenuDownRepeat() {
-		next := stepListIndex(s.slotIndex, 1, saveSlotCount)
-		if next != s.slotIndex {
-			s.slotIndex = next
-			s.game.Audio.PlaySEByKey("cursor")
-		}
-		s.slotScrollTarget = float64(clampSlotScrollTop(int(s.slotScrollTarget), s.slotIndex))
-	}
+	updateSlotKeys(s.game, &s.slotIndex, &s.slotScrollTarget, false)
 	tappedIndex, tapped := updateSlotListScroll(
 		dt, s.game, &s.slotScrollBarDrag, &s.slotDrag, &s.slotScrollTop, &s.slotDragAccum, &s.slotScrollTarget,
 		slotCardStartX-80, slotCardStartY, 0, false,
@@ -539,34 +527,7 @@ func (s *LoadSlotScene) Update(dt float64) Scene {
 			s.game.Audio.PlaySEByKey("error")
 			return s
 		}
-		s.game.TotalPlayTime = d.PlayTime
-		s.game.PlayerHP = d.PlayerHP
-		s.game.PlayerMaxHP = d.PlayerMaxHP
-		s.game.PlayerMP = d.PlayerMP
-		s.game.PlayerMaxMP = d.PlayerMaxMP
-		s.game.PlayerAtk = d.PlayerAtk
-		s.game.PlayerMagicAtk = d.PlayerMagicAtk
-		s.game.PlayerDef = d.PlayerDef
-		s.game.PlayerMagicDef = d.PlayerMagicDef
-		s.game.PlayerSpd = d.PlayerSpd
-		s.game.PlayerLuck = d.PlayerLuck
-		s.game.PlayerSP = d.PlayerSP
-		s.game.PlayerSkillLv = d.PlayerSkillLv
-		s.game.setObjectiveProgress(d.BossDefeatedFlags, d.SeenEvents)
-		s.game.PlayerLv = d.PlayerLv
-		s.game.PlayerEXP = d.PlayerEXP
-		s.game.PlayerNextEXP = d.PlayerNextEXP
-		s.game.Inventory = d.Inventory
-		s.game.OpenedChests = d.OpenedChests
-		s.game.UnlockedWalls = d.UnlockedWalls
-		s.game.Keys = d.Keys
-		s.game.RaisedLevers = d.RaisedLevers
-		s.game.SeenAutoHealMapIntro = d.SeenAutoHealMapIntro
-		s.game.SeenBattleTutorial = d.SeenBattleTutorial
-		s.game.SeenGaugeTutorial = d.SeenGaugeTutorial
-		s.game.SeenSkillUpgradeTutorial = d.SeenSkillUpgradeTutorial
-		s.game.BlockPositions = d.BlockPositions
-		s.game.UnlockedBlockDoors = d.UnlockedBlockDoors
+		s.game.applySaveData(d)
 
 		s.game.ChangeSceneAtLoadPoint(d.CurrentMap, func() Scene {
 			field, err := NewRoomScene(s.game, d.CurrentMap, d.PlayerX, d.PlayerY, d.spawnPoint, d.PlayerDir)
@@ -583,10 +544,7 @@ func (s *LoadSlotScene) Update(dt float64) Scene {
 
 func (s *LoadSlotScene) Draw(screen *ebiten.Image) {
 	screen.Fill(color.RGBA{0, 0, 0, 255})
-	titleOp := &text.DrawOptions{}
-	titleOp.GeoM.Translate(titleMenuHeadingX, titleMenuHeadingY)
-	titleOp.ColorScale.ScaleWithColor(uiColorText)
-	text.Draw(screen, "ロードメニュー", s.game.FontFace(titleMenuHeadingFontSize), titleOp)
+	drawText(screen, "ロードメニュー", s.game.FontFace(titleMenuHeadingFontSize), titleMenuHeadingX, titleMenuHeadingY, uiColorText)
 	drawSlotList(screen, s.game, s.slotIndex, s.slotData, s.slotThumbs, s.slotScrollTop, slotCardStartX-80, slotCardStartY, s.slotDragAccum, false)
 	drawBackButton(screen, s.game)
 
@@ -594,10 +552,6 @@ func (s *LoadSlotScene) Draw(screen *ebiten.Image) {
 	if desc != "" {
 		x := float64(gameWidth) - menuDescOffsetX
 		y := float64(gameHeight) - menuDescOffsetY
-		descOp := &text.DrawOptions{}
-		descOp.GeoM.Translate(x, y)
-		descOp.PrimaryAlign = text.AlignEnd
-		descOp.ColorScale.ScaleWithColor(uiColorText)
-		text.Draw(screen, desc, s.game.FontFace(14), descOp)
+		drawTextAligned(screen, desc, s.game.FontFace(14), x, y, uiColorText, text.AlignEnd, text.AlignStart)
 	}
 }

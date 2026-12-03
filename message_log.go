@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	"github.com/hajimehoshi/ebiten/v2"
-	"github.com/hajimehoshi/ebiten/v2/text/v2"
 )
 
 const (
@@ -64,10 +63,7 @@ func drawMessageLog(screen *ebiten.Image, game *Game, log []EventCommand, scroll
 	fillRect(screen, 0, 0, float64(gameWidth), float64(gameHeight), color.NRGBA{0, 0, 0, 170})
 
 	titleFace := game.FontFace(30)
-	titleOp := &text.DrawOptions{}
-	titleOp.GeoM.Translate(logBottomMargin, logBottomMargin)
-	titleOp.ColorScale.ScaleWithColor(uiColorText)
-	text.Draw(screen, "EVENT LOG", titleFace, titleOp)
+	drawText(screen, "EVENT LOG", titleFace, logBottomMargin, logBottomMargin, uiColorText)
 
 	bounds := game.LogEntryImg.Bounds()
 	imgH := float64(bounds.Dy())
@@ -126,18 +122,12 @@ func drawMessageLog(screen *ebiten.Image, game *Game, log []EventCommand, scroll
 			speakerLabel = "・・・"
 		}
 		logFace := game.FontFace(16)
-		nameOp := &text.DrawOptions{}
-		nameOp.GeoM.Translate(imgX+logNameOffsetX, imgY+logNameOffsetY)
-		nameOp.ColorScale.ScaleWithColor(logTextColor)
-		text.Draw(dst, speakerLabel, logFace, nameOp)
+		drawText(dst, speakerLabel, logFace, imgX+logNameOffsetX, imgY+logNameOffsetY, logTextColor)
 
 		textX := imgX + logTextOffsetX
 		textY := imgY + logTextOffsetY
 		for li, line := range e.lines {
-			lineOp := &text.DrawOptions{}
-			lineOp.GeoM.Translate(textX, textY+float64(li)*logTextLineH)
-			lineOp.ColorScale.ScaleWithColor(logTextColor)
-			text.Draw(dst, line, logFace, lineOp)
+			drawText(dst, line, logFace, textX, textY+float64(li)*logTextLineH, logTextColor)
 		}
 	}
 

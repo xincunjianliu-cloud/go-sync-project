@@ -338,7 +338,7 @@ func drawActionButton(screen *ebiten.Image, pressed bool) {
 func drawHamburgerMenuButton(screen *ebiten.Image, game *Game) {
 	x, y, w, h := touchMenuCenterX-touchMenuSize/2, touchMenuCenterY-touchMenuSize/2, touchMenuSize, touchMenuSize
 	fillRect(screen, x, y, w, h, color.NRGBA{0, 0, 0, 170})
-	vector.StrokeRect(screen, float32(x), float32(y), float32(w), float32(h), touchMenuBorderWidth, color.White, true)
+	vector.StrokeRect(screen, float32(x), float32(y), float32(w), float32(h), touchMenuBorderWidth, color.White, false)
 
 	barW := touchMenuSize * 0.6
 	barH := touchMenuSize * 0.09
@@ -349,11 +349,7 @@ func drawHamburgerMenuButton(screen *ebiten.Image, game *Game) {
 	}
 
 	if !game.MobileMode {
-		op := &text.DrawOptions{}
-		op.GeoM.Translate(touchMenuCenterX, touchMenuCenterY+touchMenuSize/2+touchMenuKeyGapY)
-		op.PrimaryAlign = text.AlignCenter
-		op.ColorScale.ScaleWithColor(uiColorText)
-		text.Draw(screen, "M", game.FontFace(ctrlLabelFontSize), op)
+		drawTextAligned(screen, "M", game.FontFace(ctrlLabelFontSize), touchMenuCenterX, touchMenuCenterY+touchMenuSize/2+touchMenuKeyGapY, uiColorText, text.AlignCenter, text.AlignStart)
 	}
 }
 

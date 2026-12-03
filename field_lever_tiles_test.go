@@ -20,9 +20,6 @@ func TestLeverOpenTilesFollowLever(t *testing.T) {
 	if desk.Data == nil {
 		t.Fatal("leveropenレイヤーがありません")
 	}
-	if len(tmap.leverWallsWithTiles) == 0 {
-		t.Fatal("机を置いたレバー壁がありません")
-	}
 
 	s := &FieldScene{game: &Game{RaisedLevers: map[string]bool{}}, tileMap: tmap}
 	cell := -1
