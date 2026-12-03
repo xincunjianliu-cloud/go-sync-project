@@ -26,7 +26,6 @@ const (
 	logTextOffsetY = 30.0
 
 	logVisibleCount    = 4
-	logScrollStep      = 1.0
 	logScrollBarGap    = 16.0
 	logScrollBarMinH   = 24.0
 	logScrollBarTrackH = 461.0
@@ -143,19 +142,25 @@ func drawMessageLog(screen *ebiten.Image, game *Game, log []EventCommand, scroll
 	}
 
 	if maxScroll > 0 {
-		barX, trackY, trackHeight, thumbH, moveRange := logScrollBarGeometry(game, len(entries))
+		barX, trackY, trackHeight, thumbH := logScrollBarGeometry(game, len(entries))
 		fillRect(screen, barX, trackY, scrollBarTrackWidth, trackHeight, scrollBarTrackColor)
-		ratio := 1 - scrollOffset/maxScroll
-		if ratio < 0 {
-			ratio = 0
-		} else if ratio > 1 {
-			ratio = 1
-		}
-		fillRect(screen, barX, trackY+ratio*moveRange, scrollBarCursorWidth, thumbH, scrollBarCursorColor)
+		thumbY := scrollBarThumbY(trackY, trackHeight, thumbH, maxScroll-scrollOffset, maxScroll)
+		fillRect(screen, barX, thumbY, scrollBarCursorWidth, thumbH, scrollBarCursorColor)
 	}
 }
 
-func logScrollBarGeometry(game *Game, entryCount int) (barX, trackY, trackHeight, thumbH, moveRange float64) {
+func messageLogViewport(game *Game) tapRect {
+	imgH := float64(game.LogEntryImg.Bounds().Dy())
+	contentHeight := float64(logVisibleCount)*imgH + float64(logVisibleCount-1)*logEntryGap
+	return tapRect{
+		x: logImageStartX,
+		y: logImageStartY,
+		w: float64(game.LogEntryImg.Bounds().Dx()),
+		h: contentHeight,
+	}
+}
+
+func logScrollBarGeometry(game *Game, entryCount int) (barX, trackY, trackHeight, thumbH float64) {
 	imgH := float64(game.LogEntryImg.Bounds().Dy())
 	colX := (float64(gameWidth) - logColumnWidth) / 2
 	barX = colX + logColumnWidth + logScrollBarGap
@@ -166,12 +171,11 @@ func logScrollBarGeometry(game *Game, entryCount int) (barX, trackY, trackHeight
 		entryCount = 1
 	}
 	thumbH = min(trackHeight, max(logScrollBarMinH, trackHeight*(float64(logVisibleCount)/float64(entryCount))))
-	moveRange = max(trackHeight-thumbH, 0)
 	return
 }
 
 func logScrollBarRect(game *Game, entryCount int) (x, y, w, h float64) {
-	barX, trackY, trackHeight, _, _ := logScrollBarGeometry(game, entryCount)
+	barX, trackY, trackHeight, _ := logScrollBarGeometry(game, entryCount)
 	return barX - scrollBarTouchPad, trackY, scrollBarCursorWidth + scrollBarTouchPad*2, trackHeight
 }
 

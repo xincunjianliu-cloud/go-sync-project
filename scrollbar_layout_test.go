@@ -14,37 +14,52 @@ func TestSaveScrollBarTrackCenteredInViewport(t *testing.T) {
 	}
 }
 
+func TestSaveSlotListOmitsAutoButLoadListKeepsIt(t *testing.T) {
+	if got := slotIndexAtListPosition(true, 0); got != 1 {
+		t.Errorf("first save slot = %d, want 1", got)
+	}
+	if got := slotIndexAtListPosition(true, maxSaveSlots-1); got != maxSaveSlots {
+		t.Errorf("last save slot = %d, want %d", got, maxSaveSlots)
+	}
+	if got := slotIndexAtListPosition(false, 0); got != 0 {
+		t.Errorf("first load slot = %d, want auto slot 0", got)
+	}
+
+	if got := stepSlotIndex(1, -1, true); got != 1 {
+		t.Errorf("moving up from first save slot = %d, want 1", got)
+	}
+	if got := stepSlotIndex(maxSaveSlots, 1, true); got != maxSaveSlots {
+		t.Errorf("moving down from last save slot = %d, want %d", got, maxSaveSlots)
+	}
+	if got := clampSlotScrollTopForMode(0, maxSaveSlots, true); got != slotListMaxScrollTop(true) {
+		t.Errorf("scroll top for last save slot = %d, want %d", got, slotListMaxScrollTop(true))
+	}
+
+	frame := ebiten.NewImage(100, 50)
+	defer frame.Deallocate()
+	game := &Game{SaveThumbFrameImg: frame}
+	if got, ok := hitTestSlotList(game, 10, 10, 0, 0, 0, 0, true); !ok || got != 1 {
+		t.Errorf("first save card tap = (%d, %t), want (1, true)", got, ok)
+	}
+	if got, ok := hitTestSlotList(game, 10, 10, 0, 0, 0, 0, false); !ok || got != 0 {
+		t.Errorf("first load card tap = (%d, %t), want auto slot (0, true)", got, ok)
+	}
+	if got, ok := hitTestSlotList(game, 10, 40, 0, -25, 0, 0, true); !ok || got != 2 {
+		t.Errorf("fractionally scrolled second save card tap = (%d, %t), want (2, true)", got, ok)
+	}
+}
+
 func TestLogScrollBarTrackUsesConfiguredLengthAndIsCentered(t *testing.T) {
 	img := ebiten.NewImage(1, 89)
 	defer img.Deallocate()
 	game := &Game{LogEntryImg: img}
 
-	_, trackY, trackHeight, _, _ := logScrollBarGeometry(game, 12)
+	_, trackY, trackHeight, _ := logScrollBarGeometry(game, 12)
 	if trackHeight != logScrollBarTrackH {
 		t.Errorf("log scrollbar track height = %.1f, want %.1f", trackHeight, logScrollBarTrackH)
 	}
 	if trackY+trackHeight/2 != float64(gameHeight)/2 {
 		t.Errorf("log scrollbar center = %.1f, want %.1f",
 			trackY+trackHeight/2, float64(gameHeight)/2)
-	}
-}
-
-func TestStepScrollTopByWheelMovesAndClampsRows(t *testing.T) {
-	scrollTop := 0
-	accum := 0.0
-	stepScrollTopByWheel(-1, 55, &scrollTop, 10, &accum)
-	if scrollTop != 1 || accum != -5 {
-		t.Fatalf("down wheel = scrollTop %d, remainder %.1f; want 1, -5", scrollTop, accum)
-	}
-
-	stepScrollTopByWheel(1, 55, &scrollTop, 10, &accum)
-	if scrollTop != 0 || accum != 0 {
-		t.Fatalf("up wheel = scrollTop %d, remainder %.1f; want 0, 0", scrollTop, accum)
-	}
-
-	scrollTop = 10
-	stepScrollTopByWheel(-1, 55, &scrollTop, 10, &accum)
-	if scrollTop != 10 || accum != 0 {
-		t.Fatalf("wheel past bottom = scrollTop %d, remainder %.1f; want 10, 0", scrollTop, accum)
 	}
 }

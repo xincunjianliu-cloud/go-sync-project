@@ -59,20 +59,6 @@ func (m *MenuScene) isSkillRowUnlocked(skillIdx int) bool {
 	return m.game.IsSkillUnlocked(m.skillCharIndex, skillIdx)
 }
 
-// nextUnlockedSkillIndex moves from a skill row by dir (+1/-1), wrapping
-// around, and skips over rows for skills that aren't unlocked yet so the
-// cursor can never land on a hidden skill.
-func (m *MenuScene) nextUnlockedSkillIndex(from, dir, n int) int {
-	idx := from
-	for range n {
-		idx = (idx + dir + n) % n
-		if m.isSkillRowUnlocked(idx) {
-			return idx
-		}
-	}
-	return from
-}
-
 func (m *MenuScene) firstUnlockedSkillIndex(charIdx int, skills []SkillDef) int {
 	for i := range skills {
 		if m.game.IsSkillUnlocked(charIdx, i) {
@@ -100,14 +86,16 @@ func (m *MenuScene) updateSkillCharSel() {
 		return
 	}
 	if isMenuUpRepeat() {
-		m.skillCharIndex = (m.skillCharIndex - 1 + partySize) % partySize
-		m.game.LastSkillCharIndex = m.skillCharIndex
-		m.game.Audio.PlaySEByKey("cursor")
+		if moveListIndex(&m.skillCharIndex, -1, partySize) {
+			m.game.LastSkillCharIndex = m.skillCharIndex
+			m.game.Audio.PlaySEByKey("cursor")
+		}
 	}
 	if isMenuDownRepeat() {
-		m.skillCharIndex = (m.skillCharIndex + 1) % partySize
-		m.game.LastSkillCharIndex = m.skillCharIndex
-		m.game.Audio.PlaySEByKey("cursor")
+		if moveListIndex(&m.skillCharIndex, 1, partySize) {
+			m.game.LastSkillCharIndex = m.skillCharIndex
+			m.game.Audio.PlaySEByKey("cursor")
+		}
 	}
 	tapped := false
 	if idx, ok := m.hitTestPartyRows(); ok {
@@ -162,21 +150,40 @@ func (m *MenuScene) trySkillLevelConfirm(skills []SkillDef, skillIdx, lv int) {
 		m.game.Audio.PlaySEByKey("decide")
 		m.pendingSkill = skillIdx + 1
 		m.pendingSkillLevel = lv
-		if data.Target == TargetAll || data.Target == TargetBoth {
-			m.healTargetIndex = partySize
-		} else {
-			m.healTargetIndex = 0
-			if data.ReviveHPPercent > 0 {
-				for i := range partySize {
-					if m.game.PlayerHP[i] <= 0 {
-						m.healTargetIndex = i
-						break
-					}
-				}
-			}
-		}
+		m.healTargetIndex = initialMenuHealTarget(m.game, data)
 		m.menuState = menuStateHealTarget
 	}
+}
+
+func initialMenuHealTarget(g *Game, data SkillLevelData) int {
+	if data.Target == TargetAll {
+		return partySize
+	}
+	return firstValidTarget(0, partySize, func(i int) bool {
+		if data.ReviveHPPercent > 0 {
+			return g.PlayerHP[i] <= 0
+		}
+		return g.PlayerHP[i] > 0
+	})
+}
+
+func menuHealTargetOptions(g *Game, data SkillLevelData) []int {
+	options := make([]int, 0, partySize+1)
+	if data.Target != TargetAll {
+		for i := range partySize {
+			valid := g.PlayerHP[i] > 0
+			if data.ReviveHPPercent > 0 {
+				valid = g.PlayerHP[i] <= 0
+			}
+			if valid {
+				options = append(options, i)
+			}
+		}
+	}
+	if data.Target == TargetAll || data.Target == TargetBoth {
+		options = append(options, partySize)
+	}
+	return options
 }
 
 func (m *MenuScene) upgradeBlocked(skillIdx int) bool {
@@ -259,17 +266,21 @@ func (m *MenuScene) updateSkillSub() {
 		return
 	}
 	if up, down := isMenuUpRepeat(), isMenuDownRepeat(); up || down {
+		next := m.skillSubIndex
 		if up {
-			m.skillSubIndex = m.nextUnlockedSkillIndex(m.skillSubIndex, -1, n)
+			next = nextUnlockedSkillIndex(m.game, m.skillCharIndex, m.skillSubIndex, -1, n)
 		} else {
-			m.skillSubIndex = m.nextUnlockedSkillIndex(m.skillSubIndex, 1, n)
+			next = nextUnlockedSkillIndex(m.game, m.skillCharIndex, m.skillSubIndex, 1, n)
 		}
-		m.skillLevelCursor = max(m.game.PlayerSkillLv[m.skillCharIndex][m.skillSubIndex], 1)
-		m.upgradeProgress = 0
-		m.upgradeHoldArmed = false
-		m.game.LastSkillSubIndex = m.skillSubIndex
-		m.game.LastSkillLevelCursor = m.skillLevelCursor
-		m.game.Audio.PlaySEByKey("cursor")
+		if next != m.skillSubIndex {
+			m.skillSubIndex = next
+			m.skillLevelCursor = max(m.game.PlayerSkillLv[m.skillCharIndex][m.skillSubIndex], 1)
+			m.upgradeProgress = 0
+			m.upgradeHoldArmed = false
+			m.game.LastSkillSubIndex = m.skillSubIndex
+			m.game.LastSkillLevelCursor = m.skillLevelCursor
+			m.game.Audio.PlaySEByKey("cursor")
+		}
 		return
 	}
 	if isMenuRightPressed() && m.skillLevelCursor < reachable {
@@ -332,16 +343,47 @@ func (m *MenuScene) updateHealTarget() {
 		m.menuState = menuStateSkillSub
 		return
 	}
-	const cycleLen = partySize + 1
+	skillIdx := m.pendingSkill - 1
+	skills := m.game.CharacterSkills(m.skillCharIndex)
+	if skillIdx < 0 || skillIdx >= len(skills) {
+		return
+	}
+	lv := max(m.pendingSkillLevel, 1)
+	if lv > len(skills[skillIdx].Levels) {
+		lv = len(skills[skillIdx].Levels)
+	}
+	data := skills[skillIdx].Levels[lv-1]
+
+	options := menuHealTargetOptions(m.game, data)
+	if len(options) == 0 {
+		return
+	}
+	curPos := 0
+	found := false
+	for i, idx := range options {
+		if idx == m.healTargetIndex {
+			curPos = i
+			found = true
+			break
+		}
+	}
+	if !found {
+		m.healTargetIndex = options[0]
+		curPos = 0
+	}
 	if isMenuUpPressed() {
-		m.healTargetIndex = (m.healTargetIndex - 1 + cycleLen) % cycleLen
-		m.game.Audio.PlaySEByKey("cursor")
+		if moveListIndex(&curPos, -1, len(options)) {
+			m.healTargetIndex = options[curPos]
+			m.game.Audio.PlaySEByKey("cursor")
+		}
 	}
 	if isMenuDownPressed() {
-		m.healTargetIndex = (m.healTargetIndex + 1) % cycleLen
-		m.game.Audio.PlaySEByKey("cursor")
+		if moveListIndex(&curPos, 1, len(options)) {
+			m.healTargetIndex = options[curPos]
+			m.game.Audio.PlaySEByKey("cursor")
+		}
 	}
-	tappedIdx, tappedOk := m.hitTestPartyRowsWithAll(true)
+	tappedIdx, tappedOk := m.hitTestPartyRowsWithAll(data.Target == TargetAll || data.Target == TargetBoth)
 	tapped := tapSelect(tappedIdx, tappedOk, &m.healTargetIndex, m.game.Audio)
 	if !isConfirmKeyPressed() && !tapped {
 		return

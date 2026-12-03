@@ -3,6 +3,8 @@ package main
 import (
 	"math"
 
+	"github.com/hajimehoshi/ebiten/v2"
+	"github.com/hajimehoshi/ebiten/v2/inpututil"
 	"github.com/hajimehoshi/ebiten/v2/text/v2"
 )
 
@@ -10,8 +12,64 @@ type tapRect struct {
 	x, y, w, h float64
 }
 
+func stepListIndex(index, delta, itemCount int) int {
+	if itemCount <= 0 {
+		return 0
+	}
+	return max(0, min(index+delta, itemCount-1))
+}
+
+func moveListIndex(index *int, delta, itemCount int) bool {
+	next := stepListIndex(*index, delta, itemCount)
+	if next == *index {
+		return false
+	}
+	*index = next
+	return true
+}
+
+func moveListIndexWithSE(index *int, delta, itemCount int, audio *AudioManager) bool {
+	if !moveListIndex(index, delta, itemCount) {
+		return false
+	}
+	audio.PlaySEByKey("cursor")
+	return true
+}
+
+// scrollTargetForIndex keeps the selected row inside the visible window.
+// The selection adjustment runs after the max-offset clamp, matching the
+// previous per-list code, so a selection can still land past maxOffset when
+// the visible row count is zero.
+func scrollTargetForIndex(target float64, index, itemCount, visibleRows int) float64 {
+	maxOffset := max(float64(itemCount-visibleRows), 0)
+	target = max(0, min(target, maxOffset))
+	first := int(math.Floor(target))
+	if index < first {
+		return float64(index)
+	}
+	if index >= first+visibleRows {
+		return float64(index - visibleRows + 1)
+	}
+	return target
+}
+
+func clampIndexToScroll(index int, scrollTarget float64, itemCount, visibleRows int) int {
+	first := int(math.Floor(scrollTarget))
+	last := min(first+visibleRows, itemCount)
+	return max(first, min(index, last-1))
+}
+
 func (r tapRect) contains(p touchPoint) bool {
 	return p.inRect(r.x, r.y, r.w, r.h)
+}
+
+func wheelDeltaInViewport(viewport tapRect) float64 {
+	mouseX, mouseY := ebiten.CursorPosition()
+	if !viewport.contains(touchPoint{float64(mouseX), float64(mouseY)}) {
+		return 0
+	}
+	_, wheelY := ebiten.Wheel()
+	return wheelY
 }
 
 func hitTestTapRects(rects []tapRect) (int, bool) {
@@ -86,6 +144,9 @@ type dragScrollState struct {
 	active         bool
 	lastX, lastY   float64
 	startMoveTotal float64
+	captured       bool
+	pointerTouchID ebiten.TouchID
+	pointerIsMouse bool
 
 	velocity float64
 
@@ -96,42 +157,104 @@ type dragScrollState struct {
 }
 
 const (
-	scrollFriction   = 0.90
-	tapMoveThreshold = 12.0
+	scrollFriction       = 0.90
+	tapMoveThreshold     = 12.0
+	scrollEaseRate       = 18.0
+	scrollSettleDistance = 0.1
 )
 
-func (d *dragScrollState) update(x, y, w, h float64) float64 {
+func (d *dragScrollState) update(left, top, w, h float64) float64 {
 	d.justTapped = false
-	delta := 0.0
-	found := false
-	for _, p := range activeTouchPoints() {
-		if p.inRect(x, y, w, h) {
-			found = true
-			if d.active {
-				delta = p.y - d.lastY
-				d.startMoveTotal += math.Abs(delta) + math.Abs(p.x-d.lastX)
-			} else {
-				d.startMoveTotal = 0
-			}
-			d.lastX, d.lastY = p.x, p.y
-			break
-		}
-	}
 	if d.suppressUntilRelease {
-		d.active = found
-		if !found {
+		d.active = len(ebiten.AppendTouchIDs(nil)) > 0 || ebiten.IsMouseButtonPressed(ebiten.MouseButtonLeft)
+		if !d.active {
 			d.suppressUntilRelease = false
 		}
 		return 0
 	}
 
-	wasActive := d.active
-	d.active = found
-	if wasActive && !found && d.startMoveTotal < tapMoveThreshold {
+	if d.captured {
+		point, held := d.capturedPointerPosition()
+		return d.updateCapturedPointer(point, held)
+	}
+
+	d.active = false
+	for _, id := range inpututil.AppendJustPressedTouchIDs(nil) {
+		x, y := ebiten.TouchPosition(id)
+		point := touchPoint{float64(x), float64(y)}
+		if point.inRect(left, top, w, h) {
+			d.captureTouch(id, point)
+			return 0
+		}
+	}
+	if inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft) {
+		x, y := ebiten.CursorPosition()
+		point := touchPoint{float64(x), float64(y)}
+		if point.inRect(left, top, w, h) {
+			d.captureMouse(point)
+		}
+	}
+	return 0
+}
+
+func (d *dragScrollState) captureTouch(id ebiten.TouchID, point touchPoint) {
+	d.captured = true
+	d.pointerTouchID = id
+	d.pointerIsMouse = false
+	d.active = true
+	d.lastX, d.lastY = point.x, point.y
+	d.startMoveTotal = 0
+	d.velocity = 0
+}
+
+func (d *dragScrollState) captureMouse(point touchPoint) {
+	d.captured = true
+	d.pointerIsMouse = true
+	d.active = true
+	d.lastX, d.lastY = point.x, point.y
+	d.startMoveTotal = 0
+	d.velocity = 0
+}
+
+func (d *dragScrollState) capturedPointerPosition() (touchPoint, bool) {
+	if d.pointerIsMouse {
+		if !ebiten.IsMouseButtonPressed(ebiten.MouseButtonLeft) {
+			return touchPoint{}, false
+		}
+		x, y := ebiten.CursorPosition()
+		return touchPoint{float64(x), float64(y)}, true
+	}
+	for _, id := range ebiten.AppendTouchIDs(nil) {
+		if id == d.pointerTouchID {
+			x, y := ebiten.TouchPosition(id)
+			return touchPoint{float64(x), float64(y)}, true
+		}
+	}
+	return touchPoint{}, false
+}
+
+func (d *dragScrollState) updateCapturedPointer(point touchPoint, held bool) float64 {
+	if held {
+		delta := point.y - d.lastY
+		d.startMoveTotal += math.Abs(delta) + math.Abs(point.x-d.lastX)
+		d.lastX, d.lastY = point.x, point.y
+		d.active = true
+		return delta
+	}
+
+	d.active = false
+	d.captured = false
+	if d.startMoveTotal < tapMoveThreshold {
 		d.justTapped = true
 		d.tapX, d.tapY = d.lastX, d.lastY
 	}
-	return delta
+	return 0
+}
+
+func (d *dragScrollState) cancel() {
+	d.active = false
+	d.captured = false
+	d.justTapped = false
 }
 
 func (d *dragScrollState) step(x, y, w, h float64) float64 {
@@ -152,113 +275,84 @@ func (d *dragScrollState) step(x, y, w, h float64) float64 {
 	return d.velocity
 }
 
-const (
-	overscrollMax        = 32.0
-	overscrollResistance = 0.35
-	overscrollSpringBack = 0.75
+const wheelScrollPxPerNotch = 60.0
 
-	wheelScrollPxPerNotch = 60.0
-)
+func scrollPositionFromTrackTap(tapY, trackY, trackHeight, thumbHeight, maxPosition float64) float64 {
+	moveRange := max(trackHeight-thumbHeight, 0)
+	if moveRange == 0 || maxPosition <= 0 {
+		return 0
+	}
+	thumbY := max(trackY, min(tapY-thumbHeight/2, trackY+moveRange))
+	return (thumbY - trackY) / moveRange * maxPosition
+}
 
-func stepScrollTopByWheel(wheelY, rowHeight float64, scrollTop *int, maxScrollTop int, accum *float64) {
-	if wheelY == 0 || rowHeight <= 0 || maxScrollTop <= 0 {
-		return
+func scrollPositionAfterTrackDrag(position, delta, trackHeight, thumbHeight, maxPosition float64) float64 {
+	moveRange := max(trackHeight-thumbHeight, 0)
+	if delta != 0 && moveRange > 0 && maxPosition > 0 {
+		position += delta / moveRange * maxPosition
 	}
+	return max(0, min(position, maxPosition))
+}
 
-	*accum += wheelY * wheelScrollPxPerNotch
-	for *accum <= -rowHeight && *scrollTop < maxScrollTop {
-		*scrollTop++
-		*accum += rowHeight
+func scrollPositionByWheel(position, wheelY, maxPosition, pixelsPerPositionUnit float64) float64 {
+	if pixelsPerPositionUnit <= 0 {
+		return max(0, min(position, maxPosition))
 	}
-	for *accum >= rowHeight && *scrollTop > 0 {
-		*scrollTop--
-		*accum -= rowHeight
-	}
-	if *scrollTop == 0 && *accum > 0 || *scrollTop == maxScrollTop && *accum < 0 {
-		*accum = 0
+	return max(0, min(position-wheelY*wheelScrollPxPerNotch/pixelsPerPositionUnit, maxPosition))
+}
+
+func scrollPositionAfterDrag(position, delta, minPosition, maxPosition float64) float64 {
+	return max(minPosition, min(position+delta, maxPosition))
+}
+
+func scrollBarHitbox(x, y, width, height, horizontalPadding float64) tapRect {
+	return tapRect{
+		x: x - horizontalPadding,
+		y: y,
+		w: width + horizontalPadding*2,
+		h: height,
 	}
 }
 
-func (d *dragScrollState) stepScrollTop(moveAmt, cardH float64, scrollTop *int, maxScrollTop int, accum *float64) {
-	if cardH <= 0 {
-		return
+func scrollBarThumbY(trackY, trackHeight, thumbHeight, position, maxPosition float64) float64 {
+	moveRange := max(trackHeight-thumbHeight, 0)
+	if maxPosition <= 0 {
+		return trackY
 	}
-	if moveAmt != 0 {
-		atTop := *scrollTop <= 0 && *accum >= 0
-		atBottom := *scrollTop >= maxScrollTop && *accum <= 0
-		if atTop || atBottom {
-			*accum += moveAmt * overscrollResistance
-			if *accum > overscrollMax {
-				*accum = overscrollMax
-			} else if *accum < -overscrollMax {
-				*accum = -overscrollMax
-			}
-		} else {
-			*accum += moveAmt
-			for *accum <= -cardH {
-				if *scrollTop >= maxScrollTop {
-					break
-				}
-				*scrollTop++
-				*accum += cardH
-			}
-			for *accum >= cardH {
-				if *scrollTop <= 0 {
-					break
-				}
-				*scrollTop--
-				*accum -= cardH
-			}
-		}
-	}
-
-	if !d.active {
-		if *scrollTop <= 0 && *accum > 0 {
-			*accum *= overscrollSpringBack
-			if *accum < 0.5 {
-				*accum = 0
-			}
-		} else if *scrollTop >= maxScrollTop && *accum < 0 {
-			*accum *= overscrollSpringBack
-			if *accum > -0.5 {
-				*accum = 0
-			}
-		}
-	}
+	ratio := max(0, min(position/maxPosition, 1))
+	return trackY + ratio*moveRange
 }
 
-func (d *dragScrollState) stepContinuousScroll(moveAmt float64, pos *float64, minPos, maxPos float64) {
-	if moveAmt != 0 {
-		if (*pos <= minPos && moveAmt < 0) || (*pos >= maxPos && moveAmt > 0) {
-			*pos += moveAmt * overscrollResistance
-			if *pos < minPos-overscrollMax {
-				*pos = minPos - overscrollMax
-			} else if *pos > maxPos+overscrollMax {
-				*pos = maxPos + overscrollMax
-			}
-		} else {
-			*pos += moveAmt
-			if *pos < minPos {
-				*pos = minPos
-			} else if *pos > maxPos {
-				*pos = maxPos
-			}
-		}
+func updateScrollBarPosition(drag *dragScrollState, hitbox tapRect, thumbHeight, position, maxPosition float64) (float64, bool, bool) {
+	if hitbox.w <= 0 || hitbox.h <= 0 {
+		drag.cancel()
+		return position, false, false
 	}
 
-	if !d.active {
-		if *pos < minPos {
-			*pos += (minPos - *pos) * (1 - overscrollSpringBack)
-			if minPos-*pos < 0.5 {
-				*pos = minPos
-			}
-		} else if *pos > maxPos {
-			*pos -= (*pos - maxPos) * (1 - overscrollSpringBack)
-			if *pos-maxPos < 0.5 {
-				*pos = maxPos
-			}
-		}
+	delta := drag.update(hitbox.x, hitbox.y, hitbox.w, hitbox.h)
+	changed := false
+	if drag.justTapped {
+		position = scrollPositionFromTrackTap(drag.tapY, hitbox.y, hitbox.h, thumbHeight, maxPosition)
+		changed = true
+	} else if delta != 0 {
+		next := scrollPositionAfterTrackDrag(position, delta, hitbox.h, thumbHeight, maxPosition)
+		changed = next != position
+		position = next
 	}
+	return position, changed, drag.active || drag.justTapped
+}
+
+func approachScrollPosition(position, target, dt, maxPosition float64) float64 {
+	position = max(0, min(position, maxPosition))
+	target = max(0, min(target, maxPosition))
+	if dt <= 0 {
+		return position
+	}
+	position += (target - position) * (1 - math.Exp(-scrollEaseRate*dt))
+	if math.Abs(target-position) < scrollSettleDistance {
+		return target
+	}
+	return position
 }
 
 func centeredTextRect(centerX, y float64, label string, face text.Face, height float64) tapRect {

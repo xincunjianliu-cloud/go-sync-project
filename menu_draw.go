@@ -237,7 +237,7 @@ func (m *MenuScene) Draw(screen *ebiten.Image) {
 
 	case menuStateSaveConfirm, menuStateLoadConfirm:
 		m.drawCommandList(screen)
-		drawSlotList(screen, m.game, m.slotIndex, m.slotData, m.slotThumbs, m.slotScrollTop, slotCardStartX, slotCardStartY, m.slotDragAccum)
+		drawSlotList(screen, m.game, m.slotIndex, m.slotData, m.slotThumbs, m.slotScrollTop, slotCardStartX, slotCardStartY, m.slotDragAccum, m.saveMode)
 
 		line := "ロードしますか？\n※現在までの進行状況は失われます。"
 		if m.menuState == menuStateSaveConfirm {
@@ -250,14 +250,14 @@ func (m *MenuScene) Draw(screen *ebiten.Image) {
 
 	case menuStateSaveDone:
 		m.drawCommandList(screen)
-		drawSlotList(screen, m.game, m.slotIndex, m.slotData, m.slotThumbs, m.slotScrollTop, slotCardStartX, slotCardStartY, m.slotDragAccum)
+		drawSlotList(screen, m.game, m.slotIndex, m.slotData, m.slotThumbs, m.slotScrollTop, slotCardStartX, slotCardStartY, m.slotDragAccum, m.saveMode)
 		drawConfirmDialog(screen, m.game, m.saveResultMsg, 0, confirmImageOffsetX, false)
 		m.drawMenuDescription(screen)
 		return
 
 	case menuStateSaveSlot, menuStateLoadSlot:
 		m.drawCommandList(screen)
-		drawSlotList(screen, m.game, m.slotIndex, m.slotData, m.slotThumbs, m.slotScrollTop, slotCardStartX, slotCardStartY, m.slotDragAccum)
+		drawSlotList(screen, m.game, m.slotIndex, m.slotData, m.slotThumbs, m.slotScrollTop, slotCardStartX, slotCardStartY, m.slotDragAccum, m.saveMode)
 		if m.showReturnTitleConfirm {
 			drawConfirmDialog(screen, m.game, "タイトル画面に戻りますか？\n※現在までの進行状況は失われます。", m.confirmIndex, confirmImageOffsetX)
 		}

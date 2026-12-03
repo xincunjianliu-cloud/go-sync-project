@@ -201,35 +201,69 @@ func statusPartyArrowX(g *Game) (leftX, rightX float64) {
 	return
 }
 
-const maxSlotScrollTop = saveSlotCount - slotsPerPageView
+func slotListFirstIndex(saveMode bool) int {
+	if saveMode {
+		return 1
+	}
+	return 0
+}
+
+func slotListItemCount(saveMode bool) int {
+	if saveMode {
+		return maxSaveSlots
+	}
+	return saveSlotCount
+}
+
+func slotListMaxScrollTop(saveMode bool) int {
+	return slotListItemCount(saveMode) - slotsPerPageView
+}
+
+func slotIndexAtListPosition(saveMode bool, position int) int {
+	return slotListFirstIndex(saveMode) + position
+}
+
+func stepSlotIndex(currentIndex, direction int, saveMode bool) int {
+	firstIndex := slotListFirstIndex(saveMode)
+	itemCount := slotListItemCount(saveMode)
+	position := stepListIndex(currentIndex-firstIndex, direction, itemCount)
+	return firstIndex + position
+}
 
 func clampSlotScrollTop(scrollTop, selectedIndex int) int {
-	if selectedIndex < scrollTop {
-		scrollTop = selectedIndex
-	} else if selectedIndex > scrollTop+slotsPerPageView-1 {
-		scrollTop = selectedIndex - slotsPerPageView + 1
+	return clampSlotScrollTopForMode(scrollTop, selectedIndex, false)
+}
+
+func clampSlotScrollTopForMode(scrollTop, selectedIndex int, saveMode bool) int {
+	selectedPosition := selectedIndex - slotListFirstIndex(saveMode)
+	if selectedPosition < scrollTop {
+		scrollTop = selectedPosition
+	} else if selectedPosition > scrollTop+slotsPerPageView-1 {
+		scrollTop = selectedPosition - slotsPerPageView + 1
 	}
 	if scrollTop < 0 {
 		scrollTop = 0
-	} else if scrollTop > maxSlotScrollTop {
-		scrollTop = maxSlotScrollTop
+	} else if maxScrollTop := slotListMaxScrollTop(saveMode); scrollTop > maxScrollTop {
+		scrollTop = maxScrollTop
 	}
 	return scrollTop
 }
 
-func drawSlotList(screen *ebiten.Image, g *Game, selectedIndex int, slotData [saveSlotCount]*SaveData, slotThumbs [saveSlotCount]*ebiten.Image, scrollTop int, cardStartX, cardStartY, dragOffsetY float64) {
+func drawSlotList(screen *ebiten.Image, g *Game, selectedIndex int, slotData [saveSlotCount]*SaveData, slotThumbs [saveSlotCount]*ebiten.Image, scrollTop int, cardStartX, cardStartY, dragOffsetY float64, saveMode bool) {
 
 	cardH := float64(g.SaveThumbFrameImg.Bounds().Dy())
 	cardW := float64(g.SaveThumbFrameImg.Bounds().Dx())
+	itemCount := slotListItemCount(saveMode)
 
 	listRect := image.Rect(int(cardStartX), int(cardStartY), int(cardStartX+cardW), int(cardStartY+cardH*slotsPerPageView))
 	dst := screen.SubImage(listRect).(*ebiten.Image)
 
 	for dispIdx := -1; dispIdx <= slotsPerPageView; dispIdx++ {
-		i := scrollTop + dispIdx
-		if i < 0 || i >= saveSlotCount {
+		position := scrollTop + dispIdx
+		if position < 0 || position >= itemCount {
 			continue
 		}
+		i := slotIndexAtListPosition(saveMode, position)
 
 		isSelected := i == selectedIndex
 
@@ -293,21 +327,23 @@ func drawSlotList(screen *ebiten.Image, g *Game, selectedIndex int, slotData [sa
 
 	barX := scrollBarX + (cardStartX - slotCardStartX)
 	barTop := slotScrollBarTop(cardStartY)
-	drawSaveScrollBar(screen, float64(scrollTop)-dragOffsetY/cardH, barX, barTop)
+	drawSaveScrollBar(screen, float64(scrollTop)-dragOffsetY/cardH, barX, barTop, slotListMaxScrollTop(saveMode))
 }
 
-func hitTestSlotList(g *Game, tapX, tapY float64, scrollTop int, cardStartX, cardStartY float64) (int, bool) {
+func hitTestSlotList(g *Game, tapX, tapY float64, scrollTop int, dragOffsetY, cardStartX, cardStartY float64, saveMode bool) (int, bool) {
 	cardW := float64(g.SaveThumbFrameImg.Bounds().Dx())
 	cardH := float64(g.SaveThumbFrameImg.Bounds().Dy())
+	itemCount := slotListItemCount(saveMode)
 
 	var rects []tapRect
 	var absIdx []int
 	for dispIdx := range slotsPerPageView {
-		i := scrollTop + dispIdx
-		if i >= saveSlotCount {
+		position := scrollTop + dispIdx
+		if position >= itemCount {
 			break
 		}
-		cardY := cardStartY + float64(dispIdx)*(cardH+slotCardGapY)
+		i := slotIndexAtListPosition(saveMode, position)
+		cardY := cardStartY + dragOffsetY + float64(dispIdx)*(cardH+slotCardGapY)
 		rects = append(rects, tapRect{x: cardStartX, y: cardY, w: cardW, h: cardH})
 		absIdx = append(absIdx, i)
 	}
@@ -403,7 +439,7 @@ var (
 
 const (
 	scrollBarTouchPad      = 16.0
-	itemScrollBarTouchPadX = 5.0
+	itemScrollBarTouchPadX = 16.0
 )
 
 func slotScrollBarX(cardStartX float64) float64 {
@@ -422,32 +458,70 @@ func slotScrollBarRect(cardStartX, cardStartY float64) (x, y, w, h float64) {
 	return
 }
 
-func slotScrollBarMoveRange() float64 {
-	moveRange := scrollBarTrackHeight - scrollBarCursorH
-	if moveRange < 0 {
-		return 0
+func updateSlotListScroll(dt float64, game *Game, scrollBarDrag, listDrag *dragScrollState, scrollTop *int, dragAccum, scrollTarget *float64, cardStartX, cardStartY, dragLeft float64, saveMode bool) (int, bool) {
+	cardHeight := float64(game.SaveThumbFrameImg.Bounds().Dy())
+	maxScrollTop := slotListMaxScrollTop(saveMode)
+	if cardHeight <= 0 {
+		return -1, false
 	}
-	return moveRange
+	maxOffset := float64(maxScrollTop)
+	*scrollTarget = max(0, min(*scrollTarget, maxOffset))
+	position := float64(*scrollTop) - *dragAccum/cardHeight
+	position = approachScrollPosition(position, *scrollTarget, dt, maxOffset)
+	setSlotScrollPosition(position, scrollTop, dragAccum, cardHeight, maxOffset)
+
+	barX, barY, barW, barH := slotScrollBarRect(cardStartX, cardStartY)
+	scrollBarHandled := updateSlotScrollBar(
+		scrollBarDrag, scrollTop, dragAccum, scrollTarget, maxScrollTop, cardHeight,
+		tapRect{x: barX, y: barY, w: barW, h: barH},
+	)
+	cardWidth := float64(game.SaveThumbFrameImg.Bounds().Dx())
+	viewport := tapRect{x: cardStartX, y: cardStartY, w: cardWidth, h: cardHeight * slotsPerPageView}
+	if wheelY := wheelDeltaInViewport(viewport); wheelY != 0 && !scrollBarHandled {
+		*scrollTarget = scrollPositionByWheel(*scrollTarget, wheelY, maxOffset, cardHeight)
+	}
+
+	dragRight := slotScrollBarX(cardStartX) - scrollBarTouchPad
+	moveAmt := listDrag.step(dragLeft, cardStartY, dragRight-dragLeft, cardHeight*slotsPerPageView)
+	tappedIndex, tapped := -1, false
+	if listDrag.justTapped {
+		tappedIndex, tapped = hitTestSlotList(
+			game, listDrag.tapX, listDrag.tapY, *scrollTop, *dragAccum, cardStartX, cardStartY, saveMode,
+		)
+	}
+	if !scrollBarHandled && moveAmt != 0 {
+		position = scrollPositionAfterDrag(float64(*scrollTop)-*dragAccum/cardHeight, -moveAmt/cardHeight, 0, maxOffset)
+		setSlotScrollPosition(position, scrollTop, dragAccum, cardHeight, maxOffset)
+		*scrollTarget = position
+	}
+	return tappedIndex, tapped
 }
 
-func drawSaveScrollBar(screen *ebiten.Image, scrollTop float64, scrollBarX, barTop float64) {
+func updateSlotScrollBar(drag *dragScrollState, scrollTop *int, dragAccum, scrollTarget *float64, maxScrollTop int, cardHeight float64, hitbox tapRect) bool {
+	if cardHeight <= 0 {
+		return false
+	}
+	position := float64(*scrollTop) - *dragAccum/cardHeight
+	position, changed, handled := updateScrollBarPosition(
+		drag, hitbox, scrollBarCursorH, position, float64(maxScrollTop),
+	)
+	if changed {
+		setSlotScrollPosition(position, scrollTop, dragAccum, cardHeight, float64(maxScrollTop))
+		*scrollTarget = position
+	}
+	return handled
+}
+
+func setSlotScrollPosition(position float64, scrollTop *int, dragAccum *float64, cardHeight, maxPosition float64) {
+	position = max(0, min(position, maxPosition))
+	*scrollTop = int(position)
+	*dragAccum = -(position - float64(*scrollTop)) * cardHeight
+}
+
+func drawSaveScrollBar(screen *ebiten.Image, scrollTop float64, scrollBarX, barTop float64, maxScrollTop int) {
 	fillRect(screen, scrollBarX, barTop, scrollBarTrackWidth, scrollBarTrackHeight, scrollBarTrackColor)
 
-	moveRange := scrollBarTrackHeight - scrollBarCursorH
-	if moveRange < 0 {
-		moveRange = 0
-	}
-
-	ratio := 0.0
-	if maxSlotScrollTop > 0 {
-		ratio = scrollTop / float64(maxSlotScrollTop)
-		if ratio < 0 {
-			ratio = 0
-		} else if ratio > 1 {
-			ratio = 1
-		}
-	}
-	cursorY := barTop + ratio*moveRange
+	cursorY := scrollBarThumbY(barTop, scrollBarTrackHeight, scrollBarCursorH, scrollTop, float64(maxScrollTop))
 
 	fillRect(screen, scrollBarX, cursorY, scrollBarCursorWidth, scrollBarCursorH, scrollBarCursorColor)
 }

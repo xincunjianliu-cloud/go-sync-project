@@ -128,12 +128,20 @@ func TestOptionScrollBarMatchesMenuListGeometry(t *testing.T) {
 		optionIndex: optionIdxMaster,
 	}
 
-	barX, trackY, trackHeight, topThumbY, thumbH, _, ok := m.optionScrollBarGeometry()
+	lineCenter := volumeGroupX + volumeContentW/2
+	if lineCenter != optionBoxCenterX {
+		t.Errorf("menu option rule center = %.1f, want right-panel center %.1f", lineCenter, optionBoxCenterX)
+	}
+
+	barX, trackY, trackHeight, topThumbY, thumbH, ok := m.optionScrollBarGeometry()
 	if !ok {
 		t.Fatal("option scroll bar geometry is unavailable")
 	}
-	if barX != menuFrameRight-itemScrollBarRightGap-scrollBarTrackWidth {
-		t.Errorf("scroll bar x = %v, want right-aligned x %v", barX, menuFrameRight-itemScrollBarRightGap-scrollBarTrackWidth)
+	if barX != optionScrollBarMenuX {
+		t.Errorf("menu option scroll bar x = %v, want configured x %v", barX, optionScrollBarMenuX)
+	}
+	if got, want := trackY+trackHeight/2, (menuFrameTop+menuFrameBottom)/2; got != want {
+		t.Errorf("menu option scrollbar center y = %.1f, want %.1f", got, want)
 	}
 	if trackHeight != itemScrollBarTrackH {
 		t.Errorf("scroll bar track height = %v, want %v", trackHeight, itemScrollBarTrackH)
@@ -147,9 +155,92 @@ func TestOptionScrollBarMatchesMenuListGeometry(t *testing.T) {
 		t.Fatal("expected the expanded option panel to scroll")
 	}
 	m.optionScrollOffset = maxScroll
-	_, _, _, bottomThumbY, _, _, _ := m.optionScrollBarGeometry()
+	_, _, _, bottomThumbY, _, _ := m.optionScrollBarGeometry()
 	if bottomThumbY <= topThumbY {
 		t.Errorf("scroll bar thumb did not move with content: top=%v bottom=%v", topThumbY, bottomThumbY)
+	}
+	_, _, trackHeight, _, bottomThumbH, _ := m.optionScrollBarGeometry()
+	if bottomThumbY+bottomThumbH != trackY+trackHeight {
+		t.Errorf("bottom thumb edge = %v, want track bottom %v", bottomThumbY+bottomThumbH, trackY+trackHeight)
+	}
+}
+
+func TestTitleOptionScrollBarMovesWithPanel(t *testing.T) {
+	regular := &MenuScene{game: &Game{}}
+	title := &MenuScene{game: &Game{}, titleOptions: true}
+
+	regularTrackX, regularTrackY, _, _, _, regularOK := regular.optionScrollBarGeometry()
+	titleTrackX, titleTrackY, titleTrackHeight, _, _, titleOK := title.optionScrollBarGeometry()
+	if !regularOK || !titleOK {
+		t.Fatal("option scroll bar geometry is unavailable")
+	}
+	if got, want := titleTrackX-regularTrackX, title.optionLayoutX(optionScrollBarMenuX)-optionScrollBarMenuX; got != want {
+		t.Errorf("title option scrollbar x offset = %.1f, want %.1f", got, want)
+	}
+	if got, want := titleTrackY-regularTrackY, title.optionPanelHeadingOffset(); got != want {
+		t.Errorf("title option scrollbar offset = %.1f, want %.1f", got, want)
+	}
+	menuLineRight := volumeGroupX + volumeContentW
+	titleLineRight := title.optionLayoutX(menuLineRight)
+	if got, want := regularTrackX-menuLineRight, titleTrackX-titleLineRight; got != want {
+		t.Errorf("title option scrollbar gap = %.1f, menu gap = %.1f", got, want)
+	}
+	if got, want := title.optionLayoutX(optionBoxCenterX), float64(gameWidth)/2; got != want {
+		t.Errorf("title option rule center = %.1f, want screen center %.1f", got, want)
+	}
+	if titleTrackY+titleTrackHeight > menuFrameBottom {
+		t.Errorf("title option scrollbar bottom = %.1f, exceeds menu frame bottom %.1f",
+			titleTrackY+titleTrackHeight, menuFrameBottom)
+	}
+}
+
+func TestOptionKeyboardNavigationStopsAtListEnds(t *testing.T) {
+	m := &MenuScene{game: &Game{}}
+	if got := m.nextOptionIndex(optionIdxReset, 1); got != optionIdxReset {
+		t.Errorf("moving down from last option = %d, want %d", got, optionIdxReset)
+	}
+	if got := m.nextOptionIndex(optionIdxMaster, -1); got != optionIdxMaster {
+		t.Errorf("moving up from first option = %d, want %d", got, optionIdxMaster)
+	}
+
+	for _, titleOptions := range []bool{false, true} {
+		m.titleOptions = titleOptions
+		m.optionScrollTarget = 0
+		m.optionIndex = optionIdxReset
+		m.scrollOptionSelectionIntoView()
+		viewport := m.optionViewportRect()
+		if got, want := m.optionScrollTarget, m.maxOptionScrollOffset(); got != want {
+			t.Errorf("titleOptions=%t: last option scroll target = %v, want bottom %v",
+				titleOptions, got, want)
+		}
+		rowScreenY := m.optionRowY(optionIdxReset) - m.optionScrollTarget
+		if rowScreenY < viewport.y || rowScreenY+optionItemFontSize > viewport.y+viewport.h {
+			t.Errorf("titleOptions=%t: last option bounds = [%v, %v], want inside [%v, %v]",
+				titleOptions, rowScreenY, rowScreenY+optionItemFontSize, viewport.y, viewport.y+viewport.h)
+		}
+	}
+}
+
+func TestOptionSelectionAtTopScrollsBackToHeading(t *testing.T) {
+	for _, titleOptions := range []bool{false, true} {
+		m := &MenuScene{
+			game:               &Game{},
+			titleOptions:       titleOptions,
+			optionIndex:        optionIdxMaster,
+			optionScrollOffset: 100,
+			optionScrollTarget: 100,
+		}
+		m.scrollOptionSelectionIntoView()
+		if m.optionScrollTarget != 0 {
+			t.Errorf("titleOptions=%t: top option scroll target = %v, want 0",
+				titleOptions, m.optionScrollTarget)
+		}
+		viewport := m.optionViewportRect()
+		headerY := volumePanelY + m.optionPanelHeadingOffset() - 34 - m.optionScrollTarget
+		if headerY < viewport.y || headerY+optionHeaderFontSize > viewport.y+viewport.h {
+			t.Errorf("titleOptions=%t: heading bounds = [%v, %v], want inside [%v, %v]",
+				titleOptions, headerY, headerY+optionHeaderFontSize, viewport.y, viewport.y+viewport.h)
+		}
 	}
 }
 
@@ -237,25 +328,26 @@ func TestOptionArrowsAlignWithSliderEdges(t *testing.T) {
 	}
 }
 
-func TestScrollOptionOffsetByWheel(t *testing.T) {
+func TestScrollPositionByWheel(t *testing.T) {
 	tests := []struct {
-		name     string
-		offset   float64
-		wheelY   float64
-		max      float64
-		expected float64
+		name          string
+		position      float64
+		wheelY        float64
+		maxPosition   float64
+		pixelsPerUnit float64
+		expected      float64
 	}{
-		{name: "wheel up reveals earlier options", offset: 120, wheelY: 1, max: 200, expected: 60},
-		{name: "wheel down reveals later options", offset: 60, wheelY: -1, max: 200, expected: 120},
-		{name: "wheel up stops at top", offset: 20, wheelY: 1, max: 200, expected: 0},
-		{name: "wheel down stops at bottom", offset: 180, wheelY: -1, max: 200, expected: 200},
+		{name: "pixel scrolling", position: 120, wheelY: 1, maxPosition: 200, pixelsPerUnit: 1, expected: 60},
+		{name: "row scrolling", position: 4, wheelY: -1, maxPosition: 8, pixelsPerUnit: 30, expected: 6},
+		{name: "stops at top", position: 20, wheelY: 1, maxPosition: 200, pixelsPerUnit: 1, expected: 0},
+		{name: "stops at bottom", position: 180, wheelY: -1, maxPosition: 200, pixelsPerUnit: 1, expected: 200},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := scrollOptionOffsetByWheel(tt.offset, tt.wheelY, tt.max); got != tt.expected {
-				t.Errorf("scrollOptionOffsetByWheel(%v, %v, %v) = %v, want %v",
-					tt.offset, tt.wheelY, tt.max, got, tt.expected)
+			if got := scrollPositionByWheel(tt.position, tt.wheelY, tt.maxPosition, tt.pixelsPerUnit); got != tt.expected {
+				t.Errorf("scrollPositionByWheel(%v, %v, %v, %v) = %v, want %v",
+					tt.position, tt.wheelY, tt.maxPosition, tt.pixelsPerUnit, got, tt.expected)
 			}
 		})
 	}

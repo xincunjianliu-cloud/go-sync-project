@@ -10,19 +10,6 @@ import (
 
 const debugModeEnabled = true
 
-// nextUnlockedSkillIndex moves the skill menu cursor by dir (+1/-1),
-// wrapping around, skipping over skills the character hasn't unlocked yet.
-func (s *BattleScene) nextUnlockedSkillIndex(charIdx, from, dir, n int) int {
-	idx := from
-	for range n {
-		idx = (idx + dir + n) % n
-		if s.game.IsSkillUnlocked(charIdx, idx) {
-			return idx
-		}
-	}
-	return from
-}
-
 func (s *BattleScene) firstUnlockedSkillIndex(charIdx int, skills []SkillDef) int {
 	for i := range skills {
 		if s.game.IsSkillUnlocked(charIdx, i) {
@@ -465,8 +452,7 @@ func (s *BattleScene) Update(dt float64) Scene {
 			}
 			return s
 		}
-		if isMenuUpPressed() || isMenuDownPressed() {
-			s.gameOverIdx = (s.gameOverIdx + 1) % 2
+		if moveBinaryChoiceIndex(&s.gameOverIdx, isMenuUpPressed(), isMenuDownPressed()) {
 			s.game.Audio.PlaySEByKey("cursor")
 		}
 		if isConfirmKeyPressed() {
@@ -625,7 +611,7 @@ func (s *BattleScene) Update(dt float64) Scene {
 		s.updateHealTargetSelect()
 
 	case phaseItemMenu:
-		s.updateItemMenu()
+		s.updateItemMenu(dt)
 
 	case phaseItemTarget:
 		s.updateItemTargetSelect()

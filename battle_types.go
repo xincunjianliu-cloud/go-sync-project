@@ -118,6 +118,8 @@ const (
 	phaseBattleEnd
 )
 
+const cmdItem = -1
+
 const (
 	cmdNormalAttack = iota
 	cmdSkill
@@ -542,7 +544,9 @@ type BattleScene struct {
 	itemIndex         int
 	itemFirstVisible  int
 	itemScrollBarDrag dragScrollState
-	itemScrollAccum   float64
+	itemScrollOffset  float64
+	itemScrollTarget  float64
+	itemListDrag      dragScrollState
 	pendingItemID     string
 	itemTargetIndex   int
 
@@ -626,6 +630,7 @@ type BattleScene struct {
 	lastEnemyTarget  [partySize]int
 	lastHealTarget   [partySize]int
 	lastItemTarget   [partySize]int
+	lastItemIndex    [partySize]int
 
 	attackAnimType int
 	skillGlowLevel int

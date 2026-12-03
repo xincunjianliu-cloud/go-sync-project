@@ -1,30 +1,8 @@
 package main
 
-import "github.com/hajimehoshi/ebiten/v2"
-
-func (m *MenuScene) hitTestItemListRows(rowCount int) (int, bool) {
-	firstVisible, lastVisible := menuItemVisibleRange(rowCount, m.itemListIndex, m.itemListFirstVisible)
-	rects := make([]tapRect, lastVisible-firstVisible)
-	rowRight := itemCountX + 20
-	if _, _, _, _, _, hasScrollBar := menuItemScrollBarGeometry(rowCount, firstVisible, lastVisible); hasScrollBar {
-		barX := menuFrameRight - itemScrollBarRightGap - scrollBarTrackWidth
-		rowRight = min(rowRight, barX-itemScrollBarTouchPadX)
-	}
-	for i := range rects {
-		y := itemRowStartY + float64(i)*itemRowGapY
-		rects[i] = tapRect{
-			x: skillNameX - 4,
-			y: y - itemRowGapY/2,
-			w: rowRight - (skillNameX - 4),
-			h: itemRowGapY,
-		}
-	}
-	row, ok := hitTestTapRects(rects)
-	if !ok {
-		return 0, false
-	}
-	return firstVisible + row, true
-}
+import (
+	"math"
+)
 
 func menuItemVisibleRowCount(itemCount int) int {
 	if itemCount <= 0 {
@@ -36,80 +14,116 @@ func menuItemVisibleRowCount(itemCount int) int {
 	return min(visibleRows, itemCount)
 }
 
-func menuItemVisibleRange(itemCount, selectedIndex, requestedFirst int) (first, last int) {
+func (m *MenuScene) syncItemListFirstVisible(itemCount int) {
 	visibleRows := menuItemVisibleRowCount(itemCount)
-	if visibleRows <= 0 {
-		return 0, 0
+	maxOffset := max(float64(itemCount-visibleRows), 0)
+	m.itemListScrollTarget = max(0, min(m.itemListScrollTarget, maxOffset))
+	first := int(math.Floor(m.itemListScrollTarget))
+	if m.itemListIndex < first {
+		m.itemListScrollTarget = float64(m.itemListIndex)
+	} else if m.itemListIndex >= first+visibleRows {
+		m.itemListScrollTarget = float64(m.itemListIndex - visibleRows + 1)
 	}
-
-	selectedIndex = max(0, min(selectedIndex, itemCount-1))
-	first = max(0, min(requestedFirst, itemCount-visibleRows))
-	if selectedIndex < first {
-		first = selectedIndex
-	} else if selectedIndex >= first+visibleRows {
-		first = selectedIndex - visibleRows + 1
-	}
-	return first, first + visibleRows
 }
 
-func (m *MenuScene) syncItemListFirstVisible(itemCount int) {
-	m.itemListFirstVisible, _ = menuItemVisibleRange(itemCount, m.itemListIndex, m.itemListFirstVisible)
+func (m *MenuScene) clampItemSelectionToScroll(itemCount int) {
+	first := int(math.Floor(m.itemListScrollTarget))
+	last := min(first+menuItemVisibleRowCount(itemCount), itemCount)
+	m.itemListIndex = max(first, min(m.itemListIndex, last-1))
+}
+
+func (m *MenuScene) rememberItemListIndex() {
+	m.game.LastItemListIndex = m.itemListIndex
 }
 
 func (m *MenuScene) updateItemListScrollBar(itemCount int) bool {
-	firstVisible, lastVisible := menuItemVisibleRange(itemCount, m.itemListIndex, m.itemListFirstVisible)
-	barX, trackY, trackHeight, _, thumbH, ok := menuItemScrollBarGeometry(itemCount, firstVisible, lastVisible)
-	if !ok {
-		m.itemScrollBarDrag.step(float64(gameWidth)+1, 0, 0, 0)
-		return false
+	visibleRows := menuItemVisibleRowCount(itemCount)
+	maxOffset := max(float64(itemCount-visibleRows), 0)
+	firstVisible := int(math.Floor(m.itemListScrollOffset))
+	lastVisible := min(firstVisible+visibleRows, itemCount)
+	barX, trackY, trackHeight, _, thumbH, ok := menuItemScrollBarGeometryAtOffset(itemCount, firstVisible, lastVisible, m.itemListScrollOffset)
+	hitbox := tapRect{}
+	if ok {
+		hitbox = scrollBarHitbox(barX, trackY, scrollBarCursorWidth, trackHeight, itemScrollBarTouchPadX)
 	}
 
-	dragRectX := barX - itemScrollBarTouchPadX
-	dragRectW := scrollBarCursorWidth + itemScrollBarTouchPadX*2
-	delta := m.itemScrollBarDrag.step(dragRectX, trackY, dragRectW, trackHeight)
-	moveRange := max(trackHeight-thumbH, 0)
-	if delta != 0 && moveRange > 0 {
-		visibleRows := lastVisible - firstVisible
-		maxFirst := itemCount - visibleRows
-		m.itemScrollBarDrag.stepScrollTop(
-			-delta/moveRange*float64(maxFirst),
-			1,
-			&m.itemListFirstVisible,
-			maxFirst,
-			&m.itemScrollAccum,
-		)
-		m.itemListFirstVisible = max(0, min(m.itemListFirstVisible, maxFirst))
-		last := m.itemListFirstVisible + visibleRows
-		m.itemListIndex = max(m.itemListFirstVisible, min(m.itemListIndex, last-1))
-	}
-	return m.itemScrollBarDrag.active || m.itemScrollBarDrag.justTapped
-}
-
-func (m *MenuScene) scrollItemListByWheel(itemCount int, wheelY float64) {
-	firstVisible, lastVisible := menuItemVisibleRange(itemCount, m.itemListIndex, m.itemListFirstVisible)
-	visibleRows := lastVisible - firstVisible
-	maxFirst := itemCount - visibleRows
-	if maxFirst <= 0 || wheelY == 0 {
-		return
-	}
-
-	stepScrollTopByWheel(
-		wheelY,
-		itemRowGapY,
-		&m.itemListFirstVisible,
-		maxFirst,
-		&m.itemScrollAccum,
+	position, changed, handled := updateScrollBarPosition(
+		&m.itemScrollBarDrag, hitbox, thumbH, m.itemListScrollOffset, maxOffset,
 	)
-	m.itemListFirstVisible = max(0, min(m.itemListFirstVisible, maxFirst))
-	if m.itemListFirstVisible == 0 && m.itemScrollAccum > 0 ||
-		m.itemListFirstVisible == maxFirst && m.itemScrollAccum < 0 {
-		m.itemScrollAccum = 0
+	if changed {
+		m.itemListScrollOffset = position
+		m.itemListScrollTarget = m.itemListScrollOffset
+		m.clampItemSelectionToScroll(itemCount)
+		m.rememberItemListIndex()
 	}
-	last := m.itemListFirstVisible + visibleRows
-	m.itemListIndex = max(m.itemListFirstVisible, min(m.itemListIndex, last-1))
+	return handled
 }
 
-func menuItemScrollBarGeometry(itemCount, firstVisible, lastVisible int) (barX, trackY, trackHeight, thumbY, thumbH float64, ok bool) {
+func (m *MenuScene) menuItemListViewport(itemCount int) tapRect {
+	visibleRows := menuItemVisibleRowCount(itemCount)
+	rowRight := itemCountX + 20
+	if itemCount > visibleRows {
+		barX := menuFrameRight - itemScrollBarRightGap - scrollBarTrackWidth
+		rowRight = min(rowRight, barX-itemScrollBarTouchPadX)
+	}
+	left := skillNameX - 4
+	top := itemRowStartY - itemRowGapY/2
+	return tapRect{x: left, y: top, w: rowRight - left, h: float64(visibleRows) * itemRowGapY}
+}
+
+func (m *MenuScene) hitTestItemListPoint(itemCount int, p touchPoint) (int, bool) {
+	viewport := m.menuItemListViewport(itemCount)
+	if !viewport.contains(p) {
+		return -1, false
+	}
+	offsetPixels := m.itemListScrollOffset * itemRowGapY
+	row := int(math.Round((p.y - itemRowStartY + offsetPixels) / itemRowGapY))
+	if row < 0 || row >= itemCount {
+		return -1, false
+	}
+	return row, true
+}
+
+func (m *MenuScene) updateItemListScroll(dt float64, itemCount int) (int, bool, bool) {
+	visibleRows := menuItemVisibleRowCount(itemCount)
+	maxOffset := max(float64(itemCount-visibleRows), 0)
+	m.itemListScrollTarget = max(0, min(m.itemListScrollTarget, maxOffset))
+	m.itemListScrollOffset = approachScrollPosition(m.itemListScrollOffset, m.itemListScrollTarget, dt, maxOffset)
+
+	if m.updateItemListScrollBar(itemCount) {
+		return -1, false, true
+	}
+
+	viewport := m.menuItemListViewport(itemCount)
+	if wheelY := wheelDeltaInViewport(viewport); wheelY != 0 && maxOffset > 0 {
+		m.itemListScrollTarget = scrollPositionByWheel(m.itemListScrollTarget, wheelY, maxOffset, itemRowGapY)
+		m.clampItemSelectionToScroll(itemCount)
+		m.rememberItemListIndex()
+		return -1, false, true
+	}
+
+	delta := m.itemListDrag.step(viewport.x, viewport.y, viewport.w, viewport.h)
+	if delta != 0 {
+		m.itemListScrollOffset = scrollPositionAfterDrag(m.itemListScrollOffset, -delta/itemRowGapY, 0, maxOffset)
+		m.itemListScrollTarget = m.itemListScrollOffset
+		m.clampItemSelectionToScroll(itemCount)
+		m.rememberItemListIndex()
+	}
+	if m.itemListDrag.active {
+		return -1, false, true
+	}
+	if m.itemListDrag.justTapped {
+		if idx, ok := m.hitTestItemListPoint(itemCount, touchPoint{m.itemListDrag.tapX, m.itemListDrag.tapY}); ok {
+			return idx, true, false
+		}
+	}
+	if delta != 0 {
+		return -1, false, true
+	}
+	return -1, false, false
+}
+
+func menuItemScrollBarGeometryAtOffset(itemCount, firstVisible, lastVisible int, scrollOffset float64) (barX, trackY, trackHeight, thumbY, thumbH float64, ok bool) {
 	visibleRows := lastVisible - firstVisible
 	if itemCount <= visibleRows || visibleRows <= 0 {
 		return 0, 0, 0, 0, 0, false
@@ -119,11 +133,8 @@ func menuItemScrollBarGeometry(itemCount, firstVisible, lastVisible int) (barX, 
 	trackHeight = min(itemScrollBarTrackH, menuFrameBottom-menuFrameTop)
 	trackY = menuFrameTop + (menuFrameBottom-menuFrameTop-trackHeight)/2
 	thumbH = min(trackHeight, max(itemScrollBarMinH, trackHeight*float64(visibleRows)/float64(itemCount)))
-	moveRange := max(trackHeight-thumbH, 0)
 	maxStart := itemCount - visibleRows
-	ratio := float64(firstVisible) / float64(maxStart)
-	ratio = max(0, min(ratio, 1))
-	thumbY = trackY + ratio*moveRange
+	thumbY = scrollBarThumbY(trackY, trackHeight, thumbH, scrollOffset, float64(maxStart))
 	return barX, trackY, trackHeight, thumbY, thumbH, true
 }
 
@@ -138,21 +149,11 @@ func itemUsableInField(slot InventorySlot) bool {
 	return ok && def.UsableInField
 }
 
-func nextItemListIndex(itemCount, from, dir int) (int, bool) {
-	if itemCount <= 0 || dir == 0 {
-		return 0, false
-	}
-	idx := (from + dir) % itemCount
-	if idx < 0 {
-		idx += itemCount
-	}
-	return idx, true
-}
-
 func (m *MenuScene) clampItemListIndex(itemCount int) {
 	if itemCount <= 0 {
 		m.itemListIndex = 0
-		m.itemListFirstVisible = 0
+		m.itemListScrollOffset = 0
+		m.itemListScrollTarget = 0
 		return
 	}
 	if m.itemListIndex >= itemCount {
@@ -163,7 +164,7 @@ func (m *MenuScene) clampItemListIndex(itemCount int) {
 	}
 }
 
-func (m *MenuScene) updateItemList() {
+func (m *MenuScene) updateItemList(dt float64) {
 	if isEscapePressed() {
 		m.game.Audio.PlaySEByKey("cancel")
 		m.menuState = menuStateMain
@@ -180,30 +181,29 @@ func (m *MenuScene) updateItemList() {
 	m.clampItemListIndex(len(items))
 
 	if isMenuDownRepeat() {
-		if idx, ok := nextItemListIndex(len(items), m.itemListIndex, 1); ok && idx != m.itemListIndex {
-			m.itemListIndex = idx
+		if moveListIndex(&m.itemListIndex, 1, len(items)) {
+			m.rememberItemListIndex()
 			m.game.Audio.PlaySEByKey("cursor")
 		}
 	}
 	if isMenuUpRepeat() {
-		if idx, ok := nextItemListIndex(len(items), m.itemListIndex, -1); ok && idx != m.itemListIndex {
-			m.itemListIndex = idx
+		if moveListIndex(&m.itemListIndex, -1, len(items)) {
+			m.rememberItemListIndex()
 			m.game.Audio.PlaySEByKey("cursor")
 		}
 	}
 	m.syncItemListFirstVisible(len(items))
-	if m.updateItemListScrollBar(len(items)) {
+	idx, tapped, handled := m.updateItemListScroll(dt, len(items))
+	if handled {
 		return
 	}
-	_, wheelY := ebiten.Wheel()
-	m.scrollItemListByWheel(len(items), wheelY)
 
-	tapped := false
-	if idx, ok := m.hitTestItemListRows(len(items)); ok {
+	if tapped {
 		if idx != m.itemListIndex {
 			m.game.Audio.PlaySEByKey("cursor")
 		}
 		m.itemListIndex = idx
+		m.rememberItemListIndex()
 		m.syncItemListFirstVisible(len(items))
 		tapped = true
 	}
@@ -255,17 +255,17 @@ func clampMenuItemTargetIndex(index, partyCount int, allowSingle, allowAll bool)
 	if !allowSingle {
 		return partyCount
 	}
-	cycleLen := partyCount
+	optionCount := partyCount
 	if allowAll {
-		cycleLen++
+		optionCount++
 	}
-	if cycleLen <= 0 {
+	if optionCount <= 0 {
 		return 0
 	}
-	return max(0, min(index, cycleLen-1))
+	return max(0, min(index, optionCount-1))
 }
 
-func (m *MenuScene) updateItemTarget() {
+func (m *MenuScene) updateItemTarget(dt float64) {
 	if isEscapePressed() {
 		m.game.Audio.PlaySEByKey("cancel")
 		m.pendingItemID = ""
@@ -293,18 +293,18 @@ func (m *MenuScene) updateItemTarget() {
 
 	items := m.menuItems()
 	m.syncItemListFirstVisible(len(items))
-	if m.updateItemListScrollBar(len(items)) {
+	idx, tapped, handled := m.updateItemListScroll(dt, len(items))
+	if handled {
 		return
 	}
-	_, wheelY := ebiten.Wheel()
-	m.scrollItemListByWheel(len(items), wheelY)
-	if idx, ok := m.hitTestItemListRows(len(items)); ok {
+	if tapped {
 		if items[idx].ItemID != m.pendingItemID {
 			if !itemUsableInField(items[idx]) {
 				return
 			}
 			m.game.Audio.PlaySEByKey("decide")
 			m.itemListIndex = idx
+			m.rememberItemListIndex()
 			m.syncItemListFirstVisible(len(items))
 			m.beginItemTarget(items[idx].ItemID)
 		}
@@ -312,17 +312,19 @@ func (m *MenuScene) updateItemTarget() {
 	}
 
 	if allowSingle {
-		cycleLen := partySize
+		optionCount := partySize
 		if allowAll {
-			cycleLen = partySize + 1
+			optionCount = partySize + 1
 		}
 		if isMenuUpRepeat() {
-			m.itemTargetIndex = (m.itemTargetIndex - 1 + cycleLen) % cycleLen
-			m.game.Audio.PlaySEByKey("cursor")
+			if moveListIndex(&m.itemTargetIndex, -1, optionCount) {
+				m.game.Audio.PlaySEByKey("cursor")
+			}
 		}
 		if isMenuDownRepeat() {
-			m.itemTargetIndex = (m.itemTargetIndex + 1) % cycleLen
-			m.game.Audio.PlaySEByKey("cursor")
+			if moveListIndex(&m.itemTargetIndex, 1, optionCount) {
+				m.game.Audio.PlaySEByKey("cursor")
+			}
 		}
 	}
 
@@ -330,7 +332,7 @@ func (m *MenuScene) updateItemTarget() {
 	if tappedOk && tappedIdx < partySize && !allowSingle {
 		tappedOk = false
 	}
-	tapped := tapSelect(tappedIdx, tappedOk, &m.itemTargetIndex, m.game.Audio)
+	tapped = tapSelect(tappedIdx, tappedOk, &m.itemTargetIndex, m.game.Audio)
 
 	if !isConfirmKeyPressed() && !tapped {
 		return
@@ -365,7 +367,6 @@ func (m *MenuScene) updateItemTarget() {
 		m.game.Audio.PlaySEByKey("menu_heal")
 	}
 	m.game.ConsumeItem(m.pendingItemID, 1)
-	m.game.LastItemListIndex = m.itemListIndex
 
 	if m.game.ItemCount(m.pendingItemID) <= 0 {
 		m.pendingItemID = ""

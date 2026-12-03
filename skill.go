@@ -288,6 +288,18 @@ func (g *Game) IsSkillUnlocked(charIdx, skillIdx int) bool {
 	return g.PlayerLv[charIdx] >= skills[skillIdx].UnlockLevel
 }
 
+func nextUnlockedSkillIndex(g *Game, charIdx, from, direction, skillCount int) int {
+	if direction == 0 {
+		return from
+	}
+	for idx := from + direction; idx >= 0 && idx < skillCount; idx += direction {
+		if g.IsSkillUnlocked(charIdx, idx) {
+			return idx
+		}
+	}
+	return from
+}
+
 // SkillUpgradeCost is the SP needed to upgrade sk from currentLv to
 // currentLv+1, or -1 if it can't go higher.
 func SkillUpgradeCost(sk SkillDef, currentLv int) int {

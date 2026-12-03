@@ -44,6 +44,16 @@ func isMenuDownRepeat() bool {
 	return keysRepeatFire(ebiten.KeyDown, ebiten.KeyS)
 }
 
+func moveBinaryChoiceIndex(index *int, up, down bool) bool {
+	if up {
+		return moveListIndex(index, -1, 2)
+	}
+	if down {
+		return moveListIndex(index, 1, 2)
+	}
+	return false
+}
+
 func isMenuCloseKeyPressed() bool {
 	return inpututil.IsKeyJustPressed(ebiten.KeyM)
 }

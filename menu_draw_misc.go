@@ -622,7 +622,7 @@ func (m *MenuScene) drawVolumePanel(screen *ebiten.Image) {
 	resetOp.ColorScale.ScaleWithColor(resetCol)
 	text.Draw(screen, resetLabel, resetFace, resetOp)
 
-	if barX, trackY, trackHeight, thumbY, thumbH, _, ok := m.optionScrollBarGeometry(); ok {
+	if barX, trackY, trackHeight, thumbY, thumbH, ok := m.optionScrollBarGeometry(); ok {
 		fillRect(fullScreen, barX, trackY, scrollBarTrackWidth, trackHeight, scrollBarTrackColor)
 		fillRect(fullScreen, barX, thumbY, scrollBarCursorWidth, thumbH, scrollBarCursorColor)
 	}

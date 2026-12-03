@@ -50,16 +50,21 @@ func (s *FieldScene) requestAutoSave() {
 func (s *FieldScene) openMessageLog() {
 	s.isLogActive = true
 	s.logScrollOffset = 0
+	s.logScrollTarget = 0
 	s.logCursorIndex = max(len(s.msgLog)-1, 0)
 	s.game.Audio.PlaySEByKey("log_open")
 }
 
-func (s *FieldScene) moveLogCursor(delta int) {
+func (s *FieldScene) moveLogCursor(delta int) bool {
 	n := len(s.msgLog)
 	if n == 0 {
-		return
+		return false
 	}
+	oldIndex := s.logCursorIndex
 	s.logCursorIndex = max(0, min(s.logCursorIndex+delta, n-1))
+	if s.logCursorIndex == oldIndex {
+		return false
+	}
 	endIndex := n - int(s.logScrollOffset)
 	startIndex := max(endIndex-logVisibleCount, 0)
 	if s.logCursorIndex < startIndex {
@@ -67,6 +72,8 @@ func (s *FieldScene) moveLogCursor(delta int) {
 	} else if s.logCursorIndex > endIndex-1 {
 		s.logScrollOffset = max(float64(n-s.logCursorIndex-1), 0)
 	}
+	s.logScrollTarget = s.logScrollOffset
+	return true
 }
 
 // applyFieldDebugCheats mirrors BattleScene.applyDebugCheats (Shift+key,
@@ -121,33 +128,42 @@ func (s *FieldScene) Update(dt float64) Scene {
 	s.wallAnimTick++
 
 	if s.isLogActive {
-		if isMenuUpPressed() {
-			s.moveLogCursor(-1)
-			s.game.Audio.PlaySEByKey("cursor")
+		if isMenuUpRepeat() {
+			if s.moveLogCursor(-1) {
+				s.game.Audio.PlaySEByKey("cursor")
+			}
 		}
-		if isMenuDownPressed() {
-			s.moveLogCursor(1)
-			s.game.Audio.PlaySEByKey("cursor")
+		if isMenuDownRepeat() {
+			if s.moveLogCursor(1) {
+				s.game.Audio.PlaySEByKey("cursor")
+			}
 		}
 
 		maxLogScroll := max(float64(len(s.msgLog)-logVisibleCount), 0)
-		barX, barY, barW, barH := logScrollBarRect(s.game, len(s.msgLog))
-		if scrollBarMoveAmt := s.logScrollBarDrag.step(barX, barY, barW, barH); scrollBarMoveAmt != 0 {
-			_, _, _, _, moveRange := logScrollBarGeometry(s.game, len(s.msgLog))
-			if moveRange > 0 {
-				s.logScrollBarDrag.stepContinuousScroll(-scrollBarMoveAmt/moveRange*maxLogScroll, &s.logScrollOffset, 0, maxLogScroll)
-			}
+		s.logScrollTarget = max(0, min(s.logScrollTarget, maxLogScroll))
+		s.logScrollOffset = approachScrollPosition(s.logScrollOffset, s.logScrollTarget, dt, maxLogScroll)
+		barX, _, barW, _ := logScrollBarRect(s.game, len(s.msgLog))
+		_, trackY, trackHeight, thumbH := logScrollBarGeometry(s.game, len(s.msgLog))
+		barHitbox := scrollBarHitbox(barX, trackY, barW, trackHeight, scrollBarTouchPad)
+		barPosition := maxLogScroll - s.logScrollOffset
+		barPosition, changed, _ := updateScrollBarPosition(
+			&s.logScrollBarDrag, barHitbox, thumbH, barPosition, maxLogScroll,
+		)
+		if changed {
+			s.logScrollOffset = maxLogScroll - barPosition
+			s.logScrollTarget = s.logScrollOffset
 		}
 		scrollBarHeld := s.logScrollBarDrag.active
 		rowPitch := float64(s.game.LogEntryImg.Bounds().Dy()) + logEntryGap
-		if _, wheelY := ebiten.Wheel(); wheelY != 0 && !scrollBarHeld && rowPitch > 0 {
-			s.logDrag.stepContinuousScroll(wheelY*wheelScrollPxPerNotch/rowPitch, &s.logScrollOffset, 0, maxLogScroll)
+		if wheelY := wheelDeltaInViewport(messageLogViewport(s.game)); wheelY != 0 && !scrollBarHeld && rowPitch > 0 {
+			s.logScrollTarget = scrollPositionByWheel(s.logScrollTarget, -wheelY, maxLogScroll, rowPitch)
 		}
 		if !scrollBarHeld {
-			barX, _, _, _, _ := logScrollBarGeometry(s.game, len(s.msgLog))
+			barX, _, _, _ := logScrollBarGeometry(s.game, len(s.msgLog))
 			moveAmt := s.logDrag.step(0, 0, barX-scrollBarTouchPad, float64(gameHeight))
 			if moveAmt != 0 && rowPitch > 0 {
-				s.logDrag.stepContinuousScroll(moveAmt/rowPitch, &s.logScrollOffset, 0, maxLogScroll)
+				s.logScrollOffset = scrollPositionAfterDrag(s.logScrollOffset, moveAmt/rowPitch, 0, maxLogScroll)
+				s.logScrollTarget = s.logScrollOffset
 			}
 			if s.logDrag.justTapped {
 				if idx, ok := hitTestLogEntries(s.game, len(s.msgLog), s.logScrollOffset, s.logDrag.tapX, s.logDrag.tapY); ok {
@@ -175,8 +191,7 @@ func (s *FieldScene) Update(dt float64) Scene {
 		s.msg.UpdateCharaAnim(currentSpeaker, currentExpression)
 	}
 	if s.isChoiceActive {
-		if isMenuUpPressed() || isMenuDownPressed() {
-			s.choiceIndex = 1 - s.choiceIndex
+		if moveBinaryChoiceIndex(&s.choiceIndex, isMenuUpPressed(), isMenuDownPressed()) {
 			s.game.Audio.PlaySEByKey("cursor")
 		}
 		if isConfirmKeyPressed() {
@@ -1358,8 +1373,7 @@ func (s *FieldScene) skipMessage() Scene {
 }
 
 func (s *FieldScene) updateMessageSkipConfirm() Scene {
-	if isMenuUpPressed() || isMenuDownPressed() {
-		s.msgSkipConfirmIdx = 1 - s.msgSkipConfirmIdx
+	if moveBinaryChoiceIndex(&s.msgSkipConfirmIdx, isMenuUpPressed(), isMenuDownPressed()) {
 		s.game.Audio.PlaySEByKey("cursor")
 	}
 	if isEscapePressed() {

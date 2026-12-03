@@ -369,6 +369,7 @@ type FieldScene struct {
 	msgLog            []EventCommand
 	isLogActive       bool
 	logScrollOffset   float64
+	logScrollTarget   float64
 	logCursorIndex    int
 	logDrag           dragScrollState
 	logScrollBarDrag  dragScrollState

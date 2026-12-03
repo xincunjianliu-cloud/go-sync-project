@@ -160,7 +160,6 @@ type Game struct {
 	LastSkillLevelCursor int
 	LastStatusCharIndex  int
 	LastItemListIndex    int
-	LastTitleMenuIndex   int
 
 	Fullscreen   bool
 	WindowWidth  int
@@ -357,7 +356,6 @@ func (g *Game) ResetForNewGame() {
 	g.LastSkillLevelCursor = 0
 	g.LastStatusCharIndex = 0
 	g.LastItemListIndex = 0
-	g.LastTitleMenuIndex = 0
 
 	g.UpdateObjective()
 }

@@ -22,12 +22,12 @@ const optionBrightnessStep = 5
 const optionControlRowGapY = 50.0
 const optionSectionGapY = 30.0
 
-// nextOptionIndex はカーソルをdir方向(+1/-1)に1行動かす（端でループ）。
-// 表示していない「画面モード」行は飛ばす。
+// nextOptionIndex はカーソルをdir方向(+1/-1)に1行動かす。
+// 表示していない「画面モード」行は飛ばし、一覧の端では止める。
 func (m *MenuScene) nextOptionIndex(from, dir int) int {
-	idx := (from + dir + optionCount) % optionCount
+	idx := stepListIndex(from, dir, optionCount)
 	if idx == optionIdxDisplayMode && !m.game.displayModeOptionVisible() {
-		idx = (idx + dir + optionCount) % optionCount
+		idx = stepListIndex(idx, dir, optionCount)
 	}
 	return idx
 }
@@ -39,8 +39,7 @@ func isSliderOptionRow(idx int) bool {
 func (m *MenuScene) optionViewportRect() tapRect {
 	top := volumePanelY + m.optionPanelHeadingOffset() - 40
 	bottom := float64(gameHeight) - menuDescOffsetY - 24
-	barX := menuFrameRight - itemScrollBarRightGap - scrollBarTrackWidth
-	right := barX - itemScrollBarTouchPadX
+	right := m.optionLayoutX(optionScrollBarMenuX) - itemScrollBarTouchPadX
 	return tapRect{x: menuFrameDividerX, y: top, w: right - menuFrameDividerX, h: bottom - top}
 }
 
@@ -50,29 +49,21 @@ func (m *MenuScene) maxOptionScrollOffset() float64 {
 	return max(contentBottom-m.optionViewportRect().y-m.optionViewportRect().h, 0)
 }
 
-func (m *MenuScene) optionScrollBarGeometry() (barX, trackY, trackHeight, thumbY, thumbH, moveRange float64, ok bool) {
+func (m *MenuScene) optionScrollBarGeometry() (barX, trackY, trackHeight, thumbY, thumbH float64, ok bool) {
 	viewport := m.optionViewportRect()
 	_, _, _, _, _, _, _, _, _, _, _, resetY := m.optionRowPositions()
 	contentBottom := resetY + optionItemFontSize + 4
 	contentHeight := contentBottom - viewport.y
 	if contentHeight <= 0 {
-		return 0, 0, 0, 0, 0, 0, false
+		return 0, 0, 0, 0, 0, false
 	}
 
-	barX = menuFrameRight - itemScrollBarRightGap - scrollBarTrackWidth
+	barX = m.optionLayoutX(optionScrollBarMenuX)
 	trackHeight = min(itemScrollBarTrackH, menuFrameBottom-menuFrameTop)
-	trackY = menuFrameTop + (menuFrameBottom-menuFrameTop-trackHeight)/2
+	trackY = menuFrameTop + (menuFrameBottom-menuFrameTop-trackHeight)/2 + m.optionPanelHeadingOffset()
 	thumbH = min(trackHeight, max(itemScrollBarMinH, trackHeight*viewport.h/contentHeight))
-	moveRange = max(trackHeight-thumbH, 0)
-
-	maxOffset := m.maxOptionScrollOffset()
-	ratio := 0.0
-	if maxOffset > 0 {
-		ratio = m.optionScrollOffset / maxOffset
-		ratio = max(0, min(ratio, 1))
-	}
-	thumbY = trackY + ratio*moveRange
-	return barX, trackY, trackHeight, thumbY, thumbH, moveRange, true
+	thumbY = scrollBarThumbY(trackY, trackHeight, thumbH, m.optionScrollOffset, m.maxOptionScrollOffset())
+	return barX, trackY, trackHeight, thumbY, thumbH, true
 }
 
 func (m *MenuScene) clipOptionTapRect(rect tapRect) tapRect {
@@ -88,39 +79,46 @@ func (m *MenuScene) clipOptionTapRect(rect tapRect) tapRect {
 }
 
 func (m *MenuScene) updateOptionScrollBar() bool {
-	barX, trackY, trackHeight, _, _, moveRange, ok := m.optionScrollBarGeometry()
-	if !ok {
-		return false
+	barX, trackY, trackHeight, _, thumbH, ok := m.optionScrollBarGeometry()
+	hitbox := tapRect{}
+	if ok {
+		hitbox = scrollBarHitbox(barX, trackY, scrollBarCursorWidth, trackHeight, itemScrollBarTouchPadX)
 	}
-	dragRectX := barX - itemScrollBarTouchPadX
-	dragRectW := scrollBarCursorWidth + itemScrollBarTouchPadX*2
-	delta := m.optionScrollBarDrag.update(dragRectX, trackY, dragRectW, trackHeight)
-	maxOffset := m.maxOptionScrollOffset()
-	if delta != 0 && moveRange > 0 && maxOffset > 0 {
-		m.optionScrollOffset += delta / moveRange * maxOffset
-		m.optionScrollOffset = max(0, min(m.optionScrollOffset, maxOffset))
+
+	position, changed, handled := updateScrollBarPosition(
+		&m.optionScrollBarDrag, hitbox, thumbH, m.optionScrollOffset, m.maxOptionScrollOffset(),
+	)
+	if changed {
+		m.optionScrollOffset = position
+		m.optionScrollTarget = m.optionScrollOffset
 	}
-	return m.optionScrollBarDrag.active || m.optionScrollBarDrag.justTapped
+	return handled
 }
 
 func (m *MenuScene) updateOptionScrollWheel() bool {
-	_, wheelY := ebiten.Wheel()
+	wheelY := wheelDeltaInViewport(m.optionViewportRect())
 	if wheelY == 0 {
 		return false
 	}
-	mouseX, mouseY := ebiten.CursorPosition()
-	viewport := m.optionViewportRect()
-	mouse := touchPoint{float64(mouseX), float64(mouseY)}
-	if !mouse.inRect(viewport.x, viewport.y, viewport.w, viewport.h) {
-		return false
-	}
-	before := m.optionScrollOffset
-	m.optionScrollOffset = scrollOptionOffsetByWheel(m.optionScrollOffset, wheelY, m.maxOptionScrollOffset())
-	return m.optionScrollOffset != before
+	before := m.optionScrollTarget
+	m.optionScrollTarget = scrollPositionByWheel(m.optionScrollTarget, wheelY, m.maxOptionScrollOffset(), 1)
+	return m.optionScrollTarget != before
 }
 
-func scrollOptionOffsetByWheel(offset, wheelY, maxOffset float64) float64 {
-	return max(0, min(offset-wheelY*wheelScrollPxPerNotch, maxOffset))
+func (m *MenuScene) updateOptionContentDrag() (touchPoint, bool, bool) {
+	viewport := m.optionViewportRect()
+	delta := m.optionContentDrag.step(viewport.x, viewport.y, viewport.w, viewport.h)
+	if delta != 0 {
+		m.optionScrollOffset = scrollPositionAfterDrag(m.optionScrollOffset, -delta, 0, m.maxOptionScrollOffset())
+		m.optionScrollTarget = m.optionScrollOffset
+	}
+	if m.optionContentDrag.active || delta != 0 {
+		return touchPoint{}, false, true
+	}
+	if m.optionContentDrag.justTapped {
+		return touchPoint{m.optionContentDrag.tapX, m.optionContentDrag.tapY}, true, false
+	}
+	return touchPoint{}, false, false
 }
 
 func optionVolumeRowCenterY(rowTopY float64) float64 {
@@ -154,15 +152,24 @@ func (m *MenuScene) optionRowY(idx int) float64 {
 
 func (m *MenuScene) scrollOptionSelectionIntoView() {
 	viewport := m.optionViewportRect()
+	if m.optionIndex == optionIdxMaster {
+		m.optionScrollTarget = 0
+		return
+	}
+	if m.optionIndex == optionIdxReset {
+		m.optionScrollTarget = m.maxOptionScrollOffset()
+		return
+	}
+
 	rowY := m.optionRowY(m.optionIndex)
 	margin := optionItemFontSize / 2
-	screenY := rowY - m.optionScrollOffset
+	screenY := rowY - m.optionScrollTarget
 	if screenY < viewport.y+margin {
-		m.optionScrollOffset = rowY - viewport.y - margin
+		m.optionScrollTarget = rowY - viewport.y - margin
 	} else if screenY > viewport.y+viewport.h-margin {
-		m.optionScrollOffset = rowY - (viewport.y + viewport.h - margin)
+		m.optionScrollTarget = rowY - (viewport.y + viewport.h - margin)
 	}
-	m.optionScrollOffset = max(0, min(m.optionScrollOffset, m.maxOptionScrollOffset()))
+	m.optionScrollTarget = max(0, min(m.optionScrollTarget, m.maxOptionScrollOffset()))
 }
 
 func (m *MenuScene) optionRowPositions() (masterBarY, bgmBarY, seBarY, displayRowY, speedRowY, descRowY, sysHeaderY, cursorRowY, autoSaveRowY, brightnessRowY, resetDividerY, resetY float64) {
@@ -218,6 +225,8 @@ const (
 	optionControlWidth float64 = 245
 )
 
+const optionScrollBarMenuX = 920.0
+
 const optionItemLabelIndent = 45.0
 
 // 項目名の左端から操作欄の右端までを、区切り線の中央に合わせる。
@@ -254,6 +263,19 @@ func (m *MenuScene) optionScreenY(y float64) float64 {
 }
 
 func (m *MenuScene) hitTestOptionList() (int, bool) {
+	return hitTestTapRects(m.optionListTapRects())
+}
+
+func (m *MenuScene) hitTestOptionListAt(p touchPoint) (int, bool) {
+	for i, rect := range m.optionListTapRects() {
+		if rect.contains(p) {
+			return i, true
+		}
+	}
+	return 0, false
+}
+
+func (m *MenuScene) optionListTapRects() []tapRect {
 	masterBarY, bgmBarY, seBarY, displayRowY, speedRowY, _, _, cursorRowY, autoSaveRowY, brightnessRowY, _, resetY := m.optionRowPositions()
 	volumeRects := []tapRect{
 		m.clipOptionTapRect(tapRect{x: m.optionLayoutX(volumeGroupX - 4), y: optionVolumeRowCenterY(masterBarY) - m.optionScrollOffset - 16, w: volumeLabelBarGap + optionRowContentOffsetX + volumeBarW + 4, h: 32}),
@@ -273,7 +295,7 @@ func (m *MenuScene) hitTestOptionList() (int, bool) {
 	resetRect := m.clipOptionTapRect(tapRect{x: m.optionLayoutX(volumeGroupX - 4), y: resetY - m.optionScrollOffset + 10 - 16, w: volumeLabelBarGap + volumeBarW + 4, h: 32})
 
 	rects := append(append(append(volumeRects, ctrlRects...), brightnessRect), resetRect)
-	return hitTestTapRects(rects)
+	return rects
 }
 
 var uiMobileArrowsEnabled bool
@@ -292,7 +314,7 @@ func hitTestLeftRightArrow(x, y float64) bool {
 	return ok
 }
 
-func (m *MenuScene) updateOption() {
+func (m *MenuScene) updateOption(dt float64) {
 	if isEscapePressed() {
 		m.game.Audio.PlaySEByKey("cancel")
 		m.finishVolumeInput()
@@ -304,6 +326,7 @@ func (m *MenuScene) updateOption() {
 		return
 	}
 
+	m.optionScrollOffset = approachScrollPosition(m.optionScrollOffset, m.optionScrollTarget, dt, m.maxOptionScrollOffset())
 	if m.updateOptionScrollBar() {
 		return
 	}
@@ -316,6 +339,19 @@ func (m *MenuScene) updateOption() {
 		return
 	}
 
+	tapPoint, tapped, handled := m.updateOptionContentDrag()
+	if handled {
+		return
+	}
+	if tapped {
+		if idx, dir, ok := m.hitTestOptionArrowsAt(tapPoint); ok {
+			m.optionIndex = idx
+			m.changeOptionValue(idx, dir)
+			m.game.Audio.PlaySEByKey("cursor")
+			return
+		}
+	}
+
 	if idx, dir, ok := m.hitTestOptionArrows(); ok {
 		m.optionIndex = idx
 		m.changeOptionValue(idx, dir)
@@ -325,14 +361,22 @@ func (m *MenuScene) updateOption() {
 
 	selectionMoved := false
 	if isMenuUpRepeat() {
-		m.optionIndex = m.nextOptionIndex(m.optionIndex, -1)
-		m.game.Audio.PlaySEByKey("cursor")
-		selectionMoved = true
+		next := m.nextOptionIndex(m.optionIndex, -1)
+		if next != m.optionIndex {
+			m.optionIndex = next
+			m.game.Audio.PlaySEByKey("cursor")
+			selectionMoved = true
+		} else if m.optionIndex == optionIdxMaster && m.optionScrollTarget != 0 {
+			selectionMoved = true
+		}
 	}
 	if isMenuDownRepeat() {
-		m.optionIndex = m.nextOptionIndex(m.optionIndex, +1)
-		m.game.Audio.PlaySEByKey("cursor")
-		selectionMoved = true
+		next := m.nextOptionIndex(m.optionIndex, +1)
+		if next != m.optionIndex {
+			m.optionIndex = next
+			m.game.Audio.PlaySEByKey("cursor")
+			selectionMoved = true
+		}
 	}
 	if m.optionIndex == optionIdxDisplayMode && !m.game.displayModeOptionVisible() {
 		m.optionIndex = optionIdxMessageSpeed
@@ -341,7 +385,10 @@ func (m *MenuScene) updateOption() {
 	if selectionMoved {
 		m.scrollOptionSelectionIntoView()
 	}
-	tappedIdx, tappedOk := m.hitTestOptionList()
+	tappedIdx, tappedOk := 0, false
+	if tapped {
+		tappedIdx, tappedOk = m.hitTestOptionListAt(tapPoint)
+	}
 	if tappedOk {
 		if tappedIdx != m.optionIndex {
 			m.game.Audio.PlaySEByKey("cursor")
@@ -388,6 +435,15 @@ func (m *MenuScene) updateOption() {
 }
 
 func (m *MenuScene) hitTestOptionArrows() (int, int, bool) {
+	for _, p := range justPressedTouchPoints() {
+		if idx, dir, ok := m.hitTestOptionArrowsAt(p); ok {
+			return idx, dir, true
+		}
+	}
+	return 0, 0, false
+}
+
+func (m *MenuScene) hitTestOptionArrowsAt(p touchPoint) (int, int, bool) {
 	_, _, _, displayRowY, speedRowY, _, _, cursorRowY, autoSaveRowY, _, _, _ := m.optionRowPositions()
 	face := m.game.FontFace(optionItemFontSize)
 	barX := m.optionVolumeBarX()
@@ -408,8 +464,7 @@ func (m *MenuScene) hitTestOptionArrows() (int, int, bool) {
 	}
 	for _, a := range arrows {
 		rx, ry, rw, rh := arrowHitRect(a.x, a.y)
-		_, hit := hitTestTapRects([]tapRect{m.clipOptionTapRect(tapRect{x: rx, y: ry, w: rw, h: rh})})
-		if a.visible && hit {
+		if a.visible && m.clipOptionTapRect(tapRect{x: rx, y: ry, w: rw, h: rh}).contains(p) {
 			return a.idx, a.dir, true
 		}
 	}
@@ -492,7 +547,6 @@ func (m *MenuScene) performOptionReset() {
 	m.game.LastSkillLevelCursor = 0
 	m.game.LastStatusCharIndex = 0
 	m.game.LastItemListIndex = 0
-	m.game.LastTitleMenuIndex = 0
 	if m.game.displayModeOptionVisible() {
 		m.game.setFullscreen(m.game.defaultFullscreenSetting())
 	}

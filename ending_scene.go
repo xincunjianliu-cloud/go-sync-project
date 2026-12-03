@@ -80,6 +80,7 @@ type EndingScene struct {
 
 	slotIndex         int
 	slotScrollTop     int
+	slotScrollTarget  float64
 	slotData          [saveSlotCount]*SaveData
 	slotThumbs        [saveSlotCount]*ebiten.Image
 	slotDrag          dragScrollState
@@ -199,7 +200,7 @@ func (s *EndingScene) Update(dt float64) Scene {
 	case endingPhaseAskSave:
 		s.updateAskSave()
 	case endingPhaseSaveSlot:
-		s.updateSaveSlot()
+		s.updateSaveSlot(dt)
 	case endingPhaseSlotConfirm:
 		s.updateSlotConfirm()
 	case endingPhaseSaveDone:
@@ -240,8 +241,7 @@ func endingCreditRollDuration(musicDuration, musicOffset float64) float64 {
 }
 
 func (s *EndingScene) updateSkipConfirm() {
-	if isMenuUpPressed() || isMenuDownPressed() {
-		s.skipConfirmIdx = 1 - s.skipConfirmIdx
+	if moveBinaryChoiceIndex(&s.skipConfirmIdx, isMenuUpPressed(), isMenuDownPressed()) {
 		s.game.Audio.PlaySEByKey("cursor")
 	}
 	if isEscapePressed() {
@@ -294,8 +294,7 @@ func (s *EndingScene) updateAskSave() {
 	if consumeDialogInputLock(&s.inputLockTicks) {
 		return
 	}
-	if isMenuUpPressed() || isMenuDownPressed() {
-		s.askSaveIndex = 1 - s.askSaveIndex
+	if moveBinaryChoiceIndex(&s.askSaveIndex, isMenuUpPressed(), isMenuDownPressed()) {
 		s.game.Audio.PlaySEByKey("cursor")
 	}
 	tappedIdx, tappedOk := hitTestConfirmDialog(confirmImageOffsetX)
@@ -312,6 +311,8 @@ func (s *EndingScene) updateAskSave() {
 	s.reloadSlotData()
 	s.slotIndex = 1
 	s.slotScrollTop = 0
+	s.slotScrollTarget = 0
+	s.slotDragAccum = 0
 	s.phase = endingPhaseSaveSlot
 }
 
@@ -322,16 +323,22 @@ func (s *EndingScene) reloadSlotData() {
 	}
 }
 
-func (s *EndingScene) updateSaveSlot() {
-	if isMenuUpPressed() {
-		s.slotIndex = (s.slotIndex - 1 + saveSlotCount) % saveSlotCount
-		s.slotScrollTop = clampSlotScrollTop(s.slotScrollTop, s.slotIndex)
-		s.game.Audio.PlaySEByKey("cursor")
+func (s *EndingScene) updateSaveSlot(dt float64) {
+	if isMenuUpRepeat() {
+		next := stepSlotIndex(s.slotIndex, -1, true)
+		if next != s.slotIndex {
+			s.slotIndex = next
+			s.game.Audio.PlaySEByKey("cursor")
+		}
+		s.slotScrollTarget = float64(clampSlotScrollTopForMode(int(s.slotScrollTarget), s.slotIndex, true))
 	}
-	if isMenuDownPressed() {
-		s.slotIndex = (s.slotIndex + 1) % saveSlotCount
-		s.slotScrollTop = clampSlotScrollTop(s.slotScrollTop, s.slotIndex)
-		s.game.Audio.PlaySEByKey("cursor")
+	if isMenuDownRepeat() {
+		next := stepSlotIndex(s.slotIndex, 1, true)
+		if next != s.slotIndex {
+			s.slotIndex = next
+			s.game.Audio.PlaySEByKey("cursor")
+		}
+		s.slotScrollTarget = float64(clampSlotScrollTopForMode(int(s.slotScrollTarget), s.slotIndex, true))
 	}
 	if isEscapePressed() {
 		s.game.Audio.PlaySEByKey("cancel")
@@ -340,34 +347,12 @@ func (s *EndingScene) updateSaveSlot() {
 		return
 	}
 
-	cardH := float64(s.game.SaveThumbFrameImg.Bounds().Dy())
-
-	barX, barY, barW, barH := slotScrollBarRect(slotCardStartX-80, slotCardStartY)
-	if scrollBarMoveAmt := s.slotScrollBarDrag.step(barX, barY, barW, barH); scrollBarMoveAmt != 0 {
-		if moveRange := slotScrollBarMoveRange(); moveRange > 0 {
-			s.slotScrollBarDrag.stepScrollTop(-scrollBarMoveAmt/moveRange*float64(maxSlotScrollTop)*cardH, cardH, &s.slotScrollTop, maxSlotScrollTop, &s.slotDragAccum)
-		}
-	}
-	scrollBarHeld := s.slotScrollBarDrag.active
-
-	if _, wheelY := ebiten.Wheel(); wheelY != 0 && !scrollBarHeld {
-		s.slotDrag.stepScrollTop(wheelY*wheelScrollPxPerNotch, cardH, &s.slotScrollTop, maxSlotScrollTop, &s.slotDragAccum)
-	}
-
-	dragArea := cardH * slotsPerPageView
-	dragRight := slotScrollBarX(slotCardStartX-80) - scrollBarTouchPad
-	moveAmt := s.slotDrag.step(0, slotCardStartY, dragRight, dragArea)
-
-	tapped := false
-	if s.slotDrag.justTapped {
-		if idx, ok := hitTestSlotList(s.game, s.slotDrag.tapX, s.slotDrag.tapY, s.slotScrollTop, slotCardStartX-80, slotCardStartY); ok {
-			s.slotIndex = idx
-			tapped = true
-		}
-	}
-
-	if !scrollBarHeld {
-		s.slotDrag.stepScrollTop(moveAmt, cardH, &s.slotScrollTop, maxSlotScrollTop, &s.slotDragAccum)
+	tappedIndex, tapped := updateSlotListScroll(
+		dt, s.game, &s.slotScrollBarDrag, &s.slotDrag, &s.slotScrollTop, &s.slotDragAccum, &s.slotScrollTarget,
+		slotCardStartX-80, slotCardStartY, 0, true,
+	)
+	if tapped {
+		s.slotIndex = tappedIndex
 	}
 
 	if !isConfirmKeyPressed() && !tapped {
@@ -388,8 +373,7 @@ func (s *EndingScene) updateSlotConfirm() {
 	if consumeDialogInputLock(&s.inputLockTicks) {
 		return
 	}
-	if isMenuUpPressed() || isMenuDownPressed() {
-		s.confirmIndex = 1 - s.confirmIndex
+	if moveBinaryChoiceIndex(&s.confirmIndex, isMenuUpPressed(), isMenuDownPressed()) {
 		s.game.Audio.PlaySEByKey("cursor")
 	}
 	if isEscapePressed() {
@@ -506,14 +490,14 @@ func (s *EndingScene) Draw(screen *ebiten.Image) {
 		s.drawEndingLogo(screen)
 		return
 	case endingPhaseSaveSlot:
-		drawSlotList(screen, s.game, s.slotIndex, s.slotData, s.slotThumbs, s.slotScrollTop, slotCardStartX-80, slotCardStartY, s.slotDragAccum)
+		drawSlotList(screen, s.game, s.slotIndex, s.slotData, s.slotThumbs, s.slotScrollTop, slotCardStartX-80, slotCardStartY, s.slotDragAccum, true)
 		return
 	case endingPhaseSlotConfirm:
-		drawSlotList(screen, s.game, s.slotIndex, s.slotData, s.slotThumbs, s.slotScrollTop, slotCardStartX-80, slotCardStartY, s.slotDragAccum)
+		drawSlotList(screen, s.game, s.slotIndex, s.slotData, s.slotThumbs, s.slotScrollTop, slotCardStartX-80, slotCardStartY, s.slotDragAccum, true)
 		drawConfirmDialog(screen, s.game, "セーブしますか？", s.confirmIndex, confirmImageOffsetX)
 		return
 	case endingPhaseSaveDone:
-		drawSlotList(screen, s.game, s.slotIndex, s.slotData, s.slotThumbs, s.slotScrollTop, slotCardStartX-80, slotCardStartY, s.slotDragAccum)
+		drawSlotList(screen, s.game, s.slotIndex, s.slotData, s.slotThumbs, s.slotScrollTop, slotCardStartX-80, slotCardStartY, s.slotDragAccum, true)
 		s.drawSaveDone(screen)
 		return
 	}

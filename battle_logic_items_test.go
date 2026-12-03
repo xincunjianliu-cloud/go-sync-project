@@ -203,6 +203,21 @@ func TestBattleItemGaugeAndReturnPosition(t *testing.T) {
 	}
 }
 
+func TestBattleItemRemainsSelectedOnNextPlayerMenu(t *testing.T) {
+	g := &Game{Inventory: []InventorySlot{{ItemID: "potion", Count: 2}}}
+	scene := &BattleScene{
+		game:         g,
+		waitingActor: 0,
+	}
+	potion, _ := GetItemDef("potion")
+	scene.finishUsingBattleItem(potion, -1)
+
+	scene.openPlayerMenu(0)
+	if !scene.itemButtonArmed {
+		t.Fatal("item button was not selected after using an item")
+	}
+}
+
 func TestBattleItemListOnlyCountsRowsVisibleOnScreen(t *testing.T) {
 	const panelTop, panelBottom = 297.0, float64(gameHeight)
 	rows := visibleBattleItemRowCount(len(ItemDatabase), panelTop, panelBottom)
@@ -228,6 +243,39 @@ func TestBattleItemVisibleRangeHonorsScrollbarPosition(t *testing.T) {
 	if first != scene.itemFirstVisible || last != scene.itemFirstVisible+rows {
 		t.Errorf("visible range after scrollbar move = [%d, %d), want [%d, %d)",
 			first, last, scene.itemFirstVisible, scene.itemFirstVisible+rows)
+	}
+}
+
+func TestBattleItemTapRowsStayAlignedAfterScrolling(t *testing.T) {
+	windowX, windowY := 765.0, 313.5
+	rects := battleItemRowTapRects(windowX, windowY, windowX+176, 3, 9)
+
+	if len(rects) != 6 {
+		t.Fatalf("tap row count = %d, want 6", len(rects))
+	}
+	for row, rect := range rects {
+		wantY := windowY + battleSubLabelLocalY + float64(row)*battleSubRowHeight - battleSubRowHeight/2
+		if rect.y != wantY {
+			t.Errorf("tap row %d y = %.1f, want %.1f", row, rect.y, wantY)
+		}
+	}
+}
+
+func TestBattleItemPointHitTestMatchesFractionalScroll(t *testing.T) {
+	panel := ebiten.NewImage(190, 253)
+	defer panel.Deallocate()
+	scene := &BattleScene{
+		game:             &Game{SkillPanelImg: panel},
+		itemScrollOffset: 1.5,
+	}
+	_, windowY, _, _ := scene.battleSubPanelOrigin()
+	viewport := scene.battleItemListViewport(12)
+	point := touchPoint{
+		x: viewport.x + 10,
+		y: windowY + battleSubLabelLocalY + 2*battleSubRowHeight - 1.5*battleSubRowHeight,
+	}
+	if got, ok := scene.hitTestBattleItemPoint(12, point); !ok || got != 2 {
+		t.Fatalf("fractional-scroll hit = (%d, %t), want (2, true)", got, ok)
 	}
 }
 

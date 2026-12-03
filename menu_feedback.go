@@ -27,8 +27,7 @@ func (m *MenuScene) pollConfirmDialog() confirmResult {
 		m.game.Audio.PlaySEByKey("cancel")
 		return confirmNo
 	}
-	if isMenuUpPressed() || isMenuDownPressed() {
-		m.confirmIndex = 1 - m.confirmIndex
+	if moveBinaryChoiceIndex(&m.confirmIndex, isMenuUpPressed(), isMenuDownPressed()) {
 		m.game.Audio.PlaySEByKey("cursor")
 	}
 	if idx, ok := hitTestConfirmDialog(confirmImageOffsetX); ok {

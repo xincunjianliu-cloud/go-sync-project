@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"image/color"
+	"math"
 	"slices"
 
 	"github.com/hajimehoshi/ebiten/v2"
@@ -127,9 +128,20 @@ func (s *BattleScene) hitTestBattleItemRowsFrom(itemCount, firstVisible, lastVis
 	if hasScrollBar {
 		rowRight = min(rowRight, barX-itemScrollBarTouchPadX)
 	}
+	rects := battleItemRowTapRects(windowX, windowY, rowRight, firstVisible, lastVisible)
+	if row, ok := hitTestTapRects(rects); ok {
+		return firstVisible + row, true
+	}
+	return 0, false
+}
+
+func battleItemRowTapRects(windowX, windowY, rowRight float64, firstVisible, lastVisible int) []tapRect {
+	if lastVisible <= firstVisible {
+		return nil
+	}
 	rects := make([]tapRect, lastVisible-firstVisible)
 	for row := range rects {
-		_, y := battleSubPanelTextPoint(windowX, windowY, firstVisible+row)
+		_, y := battleSubPanelTextPoint(windowX, windowY, row)
 		rects[row] = tapRect{
 			x: windowX,
 			y: y - battleSubRowHeight/2,
@@ -137,10 +149,38 @@ func (s *BattleScene) hitTestBattleItemRowsFrom(itemCount, firstVisible, lastVis
 			h: battleSubRowHeight,
 		}
 	}
-	if row, ok := hitTestTapRects(rects); ok {
-		return firstVisible + row, true
+	return rects
+}
+
+func (s *BattleScene) battleItemListViewport(itemCount int) tapRect {
+	windowX, windowY, windowW, windowH := s.battleSubPanelOrigin()
+	panelBottom := min(windowY+windowH, float64(gameHeight))
+	visibleRows := visibleBattleItemRowCount(itemCount, windowY, panelBottom)
+	first, last := s.battleItemVisibleRange(itemCount)
+	barX, _, _, _, _, hasScrollBar := s.battleItemScrollBarGeometry(itemCount, first, last)
+	right := windowX + windowW
+	if hasScrollBar {
+		right = min(right, barX-itemScrollBarTouchPadX)
 	}
-	return 0, false
+	top := windowY + battleSubLabelLocalY - battleSubRowHeight/2
+	height := min(float64(visibleRows)*battleSubRowHeight, panelBottom-top)
+	return tapRect{x: windowX, y: top, w: right - windowX, h: height}
+}
+
+func (s *BattleScene) hitTestBattleItemPoint(itemCount int, p touchPoint) (int, bool) {
+	viewport := s.battleItemListViewport(itemCount)
+	if !viewport.contains(p) {
+		return -1, false
+	}
+	_, windowY, _, _ := s.battleSubPanelOrigin()
+	firstRow := int(math.Floor(s.itemScrollOffset))
+	offsetInRow := s.itemScrollOffset - float64(firstRow)
+	row := int(math.Round((p.y-windowY-battleSubLabelLocalY)/battleSubRowHeight + offsetInRow))
+	index := firstRow + row
+	if index < 0 || index >= itemCount {
+		return -1, false
+	}
+	return index, true
 }
 
 func (s *BattleScene) battleItemVisibleRange(itemCount int) (start, end int) {
@@ -151,11 +191,6 @@ func (s *BattleScene) battleItemVisibleRange(itemCount int) (start, end int) {
 	panelBottom := min(panelTop+panelHeight, float64(gameHeight))
 	visibleRows := visibleBattleItemRowCount(itemCount, panelTop, panelBottom)
 	start = max(0, min(s.itemFirstVisible, itemCount-visibleRows))
-	if s.itemIndex < start {
-		start = s.itemIndex
-	} else if s.itemIndex >= start+visibleRows {
-		start = s.itemIndex - visibleRows + 1
-	}
 	return start, start + visibleRows
 }
 
@@ -165,6 +200,10 @@ func visibleBattleItemRowCount(itemCount int, panelTop, panelBottom float64) int
 }
 
 func (s *BattleScene) battleItemScrollBarGeometry(itemCount, firstVisible, lastVisible int) (barX, trackY, trackHeight, thumbY, thumbH float64, ok bool) {
+	return s.battleItemScrollBarGeometryAtOffset(itemCount, firstVisible, lastVisible, float64(firstVisible))
+}
+
+func (s *BattleScene) battleItemScrollBarGeometryAtOffset(itemCount, firstVisible, lastVisible int, scrollOffset float64) (barX, trackY, trackHeight, thumbY, thumbH float64, ok bool) {
 	visibleRows := lastVisible - firstVisible
 	if itemCount <= visibleRows || visibleRows <= 0 {
 		return 0, 0, 0, 0, 0, false
@@ -178,14 +217,8 @@ func (s *BattleScene) battleItemScrollBarGeometry(itemCount, firstVisible, lastV
 	barX = windowX + windowW - battleItemScrollBarRightGap - scrollBarTrackWidth
 
 	thumbH = min(trackHeight, max(24.0, trackHeight*(float64(visibleRows)/float64(itemCount))))
-	moveRange := max(trackHeight-thumbH, 0)
 	maxStart := itemCount - visibleRows
-	ratio := 0.0
-	if maxStart > 0 {
-		ratio = float64(firstVisible) / float64(maxStart)
-		ratio = max(0, min(ratio, 1))
-	}
-	thumbY = trackY + ratio*moveRange
+	thumbY = scrollBarThumbY(trackY, trackHeight, thumbH, scrollOffset, float64(maxStart))
 	return barX, trackY, trackHeight, thumbY, thumbH, true
 }
 

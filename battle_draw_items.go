@@ -2,6 +2,8 @@ package main
 
 import (
 	"fmt"
+	"image"
+	"math"
 
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/text/v2"
@@ -31,7 +33,15 @@ func (s *BattleScene) drawItemSubMenu(screen *ebiten.Image) {
 		return
 	}
 
-	firstVisible, lastVisible := s.battleItemVisibleRange(len(items))
+	scrollOffset := s.itemScrollOffset
+	firstVisible := int(math.Floor(scrollOffset))
+	viewport := s.battleItemListViewport(len(items))
+	listRect := image.Rect(int(viewport.x), int(viewport.y), int(viewport.x+viewport.w), int(viewport.y+viewport.h))
+	dst := screen.SubImage(listRect).(*ebiten.Image)
+	_, panelTop, _, panelHeight := s.battleSubPanelOrigin()
+	panelBottom := min(panelTop+panelHeight, float64(gameHeight))
+	visibleRows := visibleBattleItemRowCount(len(items), panelTop, panelBottom)
+	lastVisible := min(firstVisible+visibleRows+1, len(items))
 	for i := firstVisible; i < lastVisible; i++ {
 		slot := items[i]
 		def, ok := GetItemDef(slot.ItemID)
@@ -46,26 +56,28 @@ func (s *BattleScene) drawItemSubMenu(screen *ebiten.Image) {
 
 		itemFace := s.game.FontFace(18)
 		row := i - firstVisible
-		baseX, baseY := battleSubPanelTextPoint(windowX, windowY, row)
+		baseX, rowY := battleSubPanelTextPoint(windowX, windowY, i)
+		baseY := rowY - scrollOffset*battleSubRowHeight
 		if selected {
 			arrowOp := &text.DrawOptions{}
 			arrowOp.GeoM.Translate(baseX-text.Advance("▶ ", itemFace), baseY)
 			arrowOp.ColorScale.ScaleWithColor(labelCol)
-			text.Draw(screen, "▶", itemFace, arrowOp)
+			text.Draw(dst, "▶", itemFace, arrowOp)
 		}
 		op := &text.DrawOptions{}
 		op.GeoM.Translate(baseX, baseY)
 		op.ColorScale.ScaleWithColor(labelCol)
-		text.Draw(screen, def.Name, itemFace, op)
+		text.Draw(dst, def.Name, itemFace, op)
 
 		countOp := &text.DrawOptions{}
+		countOp.PrimaryAlign = text.AlignEnd
 		countX, _ := battleSubPanelMPPoint(windowX, windowY, row)
 		countOp.GeoM.Translate(countX, baseY)
 		countOp.ColorScale.ScaleWithColor(labelCol)
-		text.Draw(screen, fmt.Sprintf("x%d", slot.Count), itemFace, countOp)
+		text.Draw(dst, fmt.Sprintf("x%d", slot.Count), itemFace, countOp)
 	}
 
-	barX, trackY, trackHeight, thumbY, thumbH, ok := s.battleItemScrollBarGeometry(len(items), firstVisible, lastVisible)
+	barX, trackY, trackHeight, thumbY, thumbH, ok := s.battleItemScrollBarGeometryAtOffset(len(items), firstVisible, min(firstVisible+visibleRows, len(items)), scrollOffset)
 	if ok {
 		fillRect(screen, barX, trackY, scrollBarTrackWidth, trackHeight, scrollBarTrackColor)
 		fillRect(screen, barX, thumbY, scrollBarCursorWidth, thumbH, scrollBarCursorColor)

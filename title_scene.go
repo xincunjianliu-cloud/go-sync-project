@@ -29,14 +29,7 @@ type TitleScene struct {
 }
 
 func NewTitleScene(game *Game) *TitleScene {
-	_, autoSaveErr := LoadGame(0)
-	hasSave := autoSaveErr == nil
-	for i := 1; !hasSave && i <= maxSaveSlots; i++ {
-		if runtimeFileExists(saveFilePath(i)) {
-			hasSave = true
-			break
-		}
-	}
+	hasSave := hasManualSaveFile()
 
 	initialIndex := 0
 	if hasSave {
@@ -46,7 +39,6 @@ func NewTitleScene(game *Game) *TitleScene {
 	if runtime.GOOS != "js" {
 		menuCount++
 	}
-	initialIndex = game.rememberedIndex(game.LastTitleMenuIndex)
 	if initialIndex < 0 || initialIndex >= menuCount {
 		initialIndex = 0
 		if hasSave {
@@ -62,6 +54,17 @@ func NewTitleScene(game *Game) *TitleScene {
 		menuIndex:   initialIndex,
 		hasSaveFile: hasSave,
 	}
+}
+
+func hasManualSaveFile() bool {
+	hasSave := false
+	for i := 1; i <= maxSaveSlots; i++ {
+		if runtimeFileExists(saveFilePath(i)) {
+			hasSave = true
+			break
+		}
+	}
+	return hasSave
 }
 
 // desiredBGM はゲームオーバーからタイトルに戻る場合など、画面フェードを
@@ -80,8 +83,7 @@ func (s *TitleScene) Update(dt float64) Scene {
 		if consumeDialogInputLock(&s.inputLockTicks) {
 			return s
 		}
-		if isMenuUpPressed() || isMenuDownPressed() {
-			s.exitConfirmIdx = 1 - s.exitConfirmIdx
+		if moveBinaryChoiceIndex(&s.exitConfirmIdx, isMenuUpPressed(), isMenuDownPressed()) {
 			s.game.Audio.PlaySEByKey("cursor")
 		}
 		if isEscapePressed() {
@@ -106,20 +108,19 @@ func (s *TitleScene) Update(dt float64) Scene {
 		menuCount++
 	}
 	if isMenuDownPressed() {
-		s.menuIndex = (s.menuIndex + 1) % menuCount
-		s.game.LastTitleMenuIndex = s.menuIndex
-		s.game.Audio.PlaySEByKey("cursor")
+		if moveListIndex(&s.menuIndex, 1, menuCount) {
+			s.game.Audio.PlaySEByKey("cursor")
+		}
 	}
 	if isMenuUpPressed() {
-		s.menuIndex = (s.menuIndex - 1 + menuCount) % menuCount
-		s.game.LastTitleMenuIndex = s.menuIndex
-		s.game.Audio.PlaySEByKey("cursor")
+		if moveListIndex(&s.menuIndex, -1, menuCount) {
+			s.game.Audio.PlaySEByKey("cursor")
+		}
 	}
 
 	tapped := false
 	if idx, ok := s.hitTestMainMenu(); ok {
 		s.menuIndex = idx
-		s.game.LastTitleMenuIndex = s.menuIndex
 		tapped = true
 	}
 
@@ -474,6 +475,7 @@ type LoadSlotScene struct {
 	backScene         Scene
 	slotIndex         int
 	slotScrollTop     int
+	slotScrollTarget  float64
 	slotData          [saveSlotCount]*SaveData
 	slotThumbs        [saveSlotCount]*ebiten.Image
 	slotDrag          dragScrollState
@@ -498,6 +500,7 @@ func NewLoadSlotScene(game *Game, backScene Scene) *LoadSlotScene {
 		}
 	}
 	s.slotScrollTop = clampSlotScrollTop(0, s.slotIndex)
+	s.slotScrollTarget = float64(s.slotScrollTop)
 	return s
 }
 
@@ -506,44 +509,28 @@ func (s *LoadSlotScene) Update(dt float64) Scene {
 		s.game.Audio.PlaySEByKey("cancel")
 		return s.backScene
 	}
-	if isMenuUpPressed() {
-		s.slotIndex = (s.slotIndex - 1 + saveSlotCount) % saveSlotCount
-		s.slotScrollTop = clampSlotScrollTop(s.slotScrollTop, s.slotIndex)
-		s.game.Audio.PlaySEByKey("cursor")
-	}
-	if isMenuDownPressed() {
-		s.slotIndex = (s.slotIndex + 1) % saveSlotCount
-		s.slotScrollTop = clampSlotScrollTop(s.slotScrollTop, s.slotIndex)
-		s.game.Audio.PlaySEByKey("cursor")
-	}
-	cardH := float64(s.game.SaveThumbFrameImg.Bounds().Dy())
-
-	barX, barY, barW, barH := slotScrollBarRect(slotCardStartX-80, slotCardStartY)
-	if scrollBarMoveAmt := s.slotScrollBarDrag.step(barX, barY, barW, barH); scrollBarMoveAmt != 0 {
-		if moveRange := slotScrollBarMoveRange(); moveRange > 0 {
-			s.slotScrollBarDrag.stepScrollTop(-scrollBarMoveAmt/moveRange*float64(maxSlotScrollTop)*cardH, cardH, &s.slotScrollTop, maxSlotScrollTop, &s.slotDragAccum)
+	if isMenuUpRepeat() {
+		next := stepListIndex(s.slotIndex, -1, saveSlotCount)
+		if next != s.slotIndex {
+			s.slotIndex = next
+			s.game.Audio.PlaySEByKey("cursor")
 		}
+		s.slotScrollTarget = float64(clampSlotScrollTop(int(s.slotScrollTarget), s.slotIndex))
 	}
-	scrollBarHeld := s.slotScrollBarDrag.active
-
-	if _, wheelY := ebiten.Wheel(); wheelY != 0 && !scrollBarHeld {
-		s.slotDrag.stepScrollTop(wheelY*wheelScrollPxPerNotch, cardH, &s.slotScrollTop, maxSlotScrollTop, &s.slotDragAccum)
-	}
-
-	dragArea := cardH * slotsPerPageView
-	dragRight := slotScrollBarX(slotCardStartX-80) - scrollBarTouchPad
-	moveAmt := s.slotDrag.step(0, slotCardStartY, dragRight, dragArea)
-
-	tapped := false
-	if s.slotDrag.justTapped {
-		if idx, ok := hitTestSlotList(s.game, s.slotDrag.tapX, s.slotDrag.tapY, s.slotScrollTop, slotCardStartX-80, slotCardStartY); ok {
-			s.slotIndex = idx
-			tapped = true
+	if isMenuDownRepeat() {
+		next := stepListIndex(s.slotIndex, 1, saveSlotCount)
+		if next != s.slotIndex {
+			s.slotIndex = next
+			s.game.Audio.PlaySEByKey("cursor")
 		}
+		s.slotScrollTarget = float64(clampSlotScrollTop(int(s.slotScrollTarget), s.slotIndex))
 	}
-
-	if !scrollBarHeld {
-		s.slotDrag.stepScrollTop(moveAmt, cardH, &s.slotScrollTop, maxSlotScrollTop, &s.slotDragAccum)
+	tappedIndex, tapped := updateSlotListScroll(
+		dt, s.game, &s.slotScrollBarDrag, &s.slotDrag, &s.slotScrollTop, &s.slotDragAccum, &s.slotScrollTarget,
+		slotCardStartX-80, slotCardStartY, 0, false,
+	)
+	if tapped {
+		s.slotIndex = tappedIndex
 	}
 
 	if isConfirmKeyPressed() || tapped {
@@ -600,7 +587,7 @@ func (s *LoadSlotScene) Draw(screen *ebiten.Image) {
 	titleOp.GeoM.Translate(titleMenuHeadingX, titleMenuHeadingY)
 	titleOp.ColorScale.ScaleWithColor(uiColorText)
 	text.Draw(screen, "ロードメニュー", s.game.FontFace(titleMenuHeadingFontSize), titleOp)
-	drawSlotList(screen, s.game, s.slotIndex, s.slotData, s.slotThumbs, s.slotScrollTop, slotCardStartX-80, slotCardStartY, s.slotDragAccum)
+	drawSlotList(screen, s.game, s.slotIndex, s.slotData, s.slotThumbs, s.slotScrollTop, slotCardStartX-80, slotCardStartY, s.slotDragAccum, false)
 	drawBackButton(screen, s.game)
 
 	desc := menuCommandDescriptions["ロード"]

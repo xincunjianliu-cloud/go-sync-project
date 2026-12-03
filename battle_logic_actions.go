@@ -11,6 +11,11 @@ func (s *BattleScene) executeRewind() {
 	if s.game.Audio != nil {
 		s.game.Audio.PlaySEByKey("rewind")
 	}
+	if s.waitingActor >= 0 && s.waitingActor < partySize {
+		if s.lastCommandIndex[s.waitingActor] == cmdItem {
+			s.lastCommandIndex[s.waitingActor] = cmdNormalAttack
+		}
+	}
 	s.consumeAllGaugePoints()
 	s.rewindActive = true
 	s.rewindTimer = 15.0
@@ -535,19 +540,10 @@ func (s *BattleScene) enemyTargetsForAttack(isAll bool) []int {
 	return []int{s.firstAliveEnemySlot()}
 }
 
-func (s *BattleScene) restoredEnemyTarget(p int) int {
-	if p < 0 || p >= partySize {
-		return s.firstAliveEnemySlot()
-	}
-	return firstValidTarget(s.lastEnemyTarget[p], len(s.enemies), func(i int) bool {
-		return s.enemies[i].HP > 0
-	})
-}
-
 func (s *BattleScene) updateTargetSelect() {
 	p := s.waitingActor
 
-	// Up/down cycles through the alive enemies and, for skills that can hit
+	// Up/down moves through the alive enemies and, for skills that can hit
 	// everyone (and only while more than one enemy is alive), a trailing
 	// "全体" row (targetIndex == maxEnemies) - the same way heal/item target
 	// selection offers its "全員" row. Forced-all skills stay on that row.
@@ -564,12 +560,14 @@ func (s *BattleScene) updateTargetSelect() {
 			}
 		}
 		if isMenuDownPressed() {
-			curPos = (curPos + 1) % len(options)
+			moveListIndex(&curPos, 1, len(options))
 		} else {
-			curPos = (curPos - 1 + len(options)) % len(options)
+			moveListIndex(&curPos, -1, len(options))
 		}
-		s.targetIndex = options[curPos]
-		s.game.Audio.PlaySEByKey("cursor")
+		if next := options[curPos]; next != s.targetIndex {
+			s.targetIndex = next
+			s.game.Audio.PlaySEByKey("cursor")
+		}
 	}
 
 	tappedIdx, tappedOk := s.hitTestEnemyTarget()
@@ -745,32 +743,6 @@ func allyTargetOptions(data SkillLevelData) []int {
 	return options
 }
 
-// firstAllyTarget is where the ally target cursor starts for data.
-func (s *BattleScene) firstAllyTarget(data SkillLevelData) int {
-	if data.Target == TargetAll {
-		return partySize
-	}
-	return firstValidTarget(0, partySize, func(i int) bool {
-		return s.allyTargetValid(data, i)
-	})
-}
-
-func (s *BattleScene) restoredHealTarget(p int, data SkillLevelData) int {
-	if data.Target == TargetAll {
-		return partySize
-	}
-	if data.Target == TargetBoth && p >= 0 && p < partySize && s.lastHealTarget[p] == partySize {
-		return partySize
-	}
-	last := 0
-	if p >= 0 && p < partySize {
-		last = s.lastHealTarget[p]
-	}
-	return firstValidTarget(last, partySize, func(i int) bool {
-		return s.allyTargetValid(data, i)
-	})
-}
-
 func (s *BattleScene) updateHealTargetSelect() {
 	p := s.waitingActor
 	data, ok := s.pendingSkillData()
@@ -789,14 +761,14 @@ func (s *BattleScene) updateHealTargetSelect() {
 			}
 		}
 		if isMenuDownPressed() {
-			curPos = (curPos + 1) % len(options)
+			moveListIndex(&curPos, 1, len(options))
 		} else {
-			curPos = (curPos - 1 + len(options)) % len(options)
+			moveListIndex(&curPos, -1, len(options))
 		}
-		if len(options) > 1 {
+		if next := options[curPos]; next != s.healTargetIndex {
+			s.healTargetIndex = next
 			s.game.Audio.PlaySEByKey("cursor")
 		}
-		s.healTargetIndex = options[curPos]
 	}
 
 	tappedIdx, tappedOk := s.hitTestHealTargets(data.Target != TargetSingle)

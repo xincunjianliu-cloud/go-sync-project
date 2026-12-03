@@ -2,6 +2,8 @@ package main
 
 import (
 	"fmt"
+	"image"
+	"math"
 
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/text/v2"
@@ -24,14 +26,20 @@ func (m *MenuScene) drawItemListMenu(screen *ebiten.Image) {
 		return
 	}
 
-	firstVisible, lastVisible := menuItemVisibleRange(len(items), m.itemListIndex, m.itemListFirstVisible)
+	scrollOffset := m.itemListScrollOffset
+	firstVisible := int(math.Floor(scrollOffset))
+	visibleRows := menuItemVisibleRowCount(len(items))
+	lastVisible := min(firstVisible+visibleRows+1, len(items))
+	viewport := m.menuItemListViewport(len(items))
+	listRect := image.Rect(int(viewport.x), int(viewport.y), int(viewport.x+viewport.w), int(viewport.y+viewport.h))
+	dst := screen.SubImage(listRect).(*ebiten.Image)
 	for i := firstVisible; i < lastVisible; i++ {
 		slot := items[i]
 		def, ok := GetItemDef(slot.ItemID)
 		if !ok {
 			continue
 		}
-		rowCenterY := itemRowStartY + float64(i-firstVisible)*itemRowGapY
+		rowCenterY := itemRowStartY + float64(i)*itemRowGapY - scrollOffset*itemRowGapY
 
 		selected := false
 		switch m.menuState {
@@ -54,23 +62,23 @@ func (m *MenuScene) drawItemListMenu(screen *ebiten.Image) {
 			arrowOp.GeoM.Translate(skillNameX, rowCenterY)
 			arrowOp.SecondaryAlign = text.AlignCenter
 			arrowOp.ColorScale.ScaleWithColor(nameCol)
-			text.Draw(screen, "▶", nameFace, arrowOp)
+			text.Draw(dst, "▶", nameFace, arrowOp)
 		}
 		nameOp := &text.DrawOptions{}
 		nameOp.GeoM.Translate(skillNameX+text.Advance("▶ ", nameFace), rowCenterY)
 		nameOp.SecondaryAlign = text.AlignCenter
 		nameOp.ColorScale.ScaleWithColor(nameCol)
-		text.Draw(screen, def.Name, nameFace, nameOp)
+		text.Draw(dst, def.Name, nameFace, nameOp)
 
 		countOp := &text.DrawOptions{}
 		countOp.GeoM.Translate(itemCountX, rowCenterY)
 		countOp.SecondaryAlign = text.AlignCenter
 		countOp.PrimaryAlign = text.AlignEnd
 		countOp.ColorScale.ScaleWithColor(nameCol)
-		text.Draw(screen, fmt.Sprintf("x%d", slot.Count), m.game.FontFace(itemCountFontSize), countOp)
+		text.Draw(dst, fmt.Sprintf("x%d", slot.Count), m.game.FontFace(itemCountFontSize), countOp)
 	}
 
-	barX, trackY, trackHeight, thumbY, thumbH, ok := menuItemScrollBarGeometry(len(items), firstVisible, lastVisible)
+	barX, trackY, trackHeight, thumbY, thumbH, ok := menuItemScrollBarGeometryAtOffset(len(items), firstVisible, min(firstVisible+visibleRows, len(items)), scrollOffset)
 	if ok {
 		fillRect(screen, barX, trackY, scrollBarTrackWidth, trackHeight, scrollBarTrackColor)
 		fillRect(screen, barX, thumbY, scrollBarCursorWidth, thumbH, scrollBarCursorColor)

@@ -415,11 +415,14 @@ func (s *BattleScene) actsBefore(a, b int) bool {
 func (s *BattleScene) openPlayerMenu(actor int) {
 	s.waitingActor = actor
 	s.activePlayer = actor + 1
-	s.commandIndex = s.lastCommandIndex[actor]
 	s.pendingSynergy = false
 	s.commandTapArmed = false
 	s.rewindButtonArmed = false
-	s.itemButtonArmed = false
+	s.itemButtonArmed = s.lastCommandIndex[actor] == cmdItem && s.hasAnyBattleUsableItem()
+	s.commandIndex = s.lastCommandIndex[actor]
+	if s.commandIndex == cmdItem {
+		s.commandIndex = cmdNormalAttack
+	}
 	s.battlePhase = phasePlayerMenu
 	s.playerPose[actor] = poseReady
 	s.playerAnimTimer[actor] = 0
@@ -488,6 +491,7 @@ func (s *BattleScene) updatePlayerMenu() Scene {
 	tapped := tapArmSelectOrConfirm(tappedIdx, tappedOk, &s.commandIndex, &s.commandTapArmed, s.game.Audio)
 	rewindConfirm := tapArmButtonConfirm(rewindTapped, &s.rewindButtonArmed, s.game.Audio)
 	itemConfirm := tapArmButtonConfirm(itemTapped, &s.itemButtonArmed, s.game.Audio)
+	confirm := isConfirmKeyPressed() || tapped
 
 	if (s.gaugeUnlocked && inpututil.IsKeyJustPressed(ebiten.KeyF)) || rewindConfirm {
 		p := s.waitingActor
@@ -499,21 +503,21 @@ func (s *BattleScene) updatePlayerMenu() Scene {
 		s.game.Audio.PlaySEByKey("error")
 	}
 
-	if hasBattleItem && (inpututil.IsKeyJustPressed(ebiten.KeyI) || itemConfirm) {
+	if hasBattleItem && (inpututil.IsKeyJustPressed(ebiten.KeyI) || itemConfirm || (s.itemButtonArmed && confirm)) {
 		p := s.waitingActor
 		if p >= 0 && p < partySize {
 			s.game.Audio.PlaySEByKey("decide")
-			s.itemIndex = 0
+			s.itemIndex = s.lastItemIndex[p]
 			s.itemFirstVisible = 0
 			s.itemScrollBarDrag = dragScrollState{}
-			s.itemScrollAccum = 0
+			s.itemScrollOffset = 0
+			s.itemScrollTarget = 0
+			s.itemListDrag = dragScrollState{}
 			s.battlePhase = phaseItemMenu
 			return nil
 		}
 		s.game.Audio.PlaySEByKey("error")
 	}
-
-	confirm := isConfirmKeyPressed() || tapped
 
 	if !confirm {
 		return nil
@@ -540,7 +544,9 @@ func (s *BattleScene) updatePlayerMenu() Scene {
 	case cmdNormalAttack:
 		s.pendingSkill = 0
 		s.pendingSynergy = false
-		s.targetIndex = s.restoredEnemyTarget(p)
+		s.targetIndex = firstValidTarget(s.lastEnemyTarget[p], len(s.enemies), func(i int) bool {
+			return s.enemies[i].HP > 0
+		})
 		s.battlePhase = phaseTargetSelect
 		return nil
 	case cmdSkill:
@@ -563,7 +569,9 @@ func (s *BattleScene) updatePlayerMenu() Scene {
 		if s.othersAllInWaitStance(p) {
 			s.pendingSkill = 0
 			s.pendingSynergy = true
-			s.targetIndex = s.restoredEnemyTarget(p)
+			s.targetIndex = firstValidTarget(s.lastEnemyTarget[p], len(s.enemies), func(i int) bool {
+				return s.enemies[i].HP > 0
+			})
 			s.battlePhase = phaseTargetSelect
 			return nil
 		}
@@ -619,12 +627,16 @@ func (s *BattleScene) updateSkillMenu() {
 	menuLen := len(skills)
 
 	if isMenuDownPressed() {
-		s.skillIndex = s.nextUnlockedSkillIndex(p, s.skillIndex, 1, menuLen)
-		s.game.Audio.PlaySEByKey("cursor")
+		if next := nextUnlockedSkillIndex(s.game, p, s.skillIndex, 1, menuLen); next != s.skillIndex {
+			s.skillIndex = next
+			s.game.Audio.PlaySEByKey("cursor")
+		}
 	}
 	if isMenuUpPressed() {
-		s.skillIndex = s.nextUnlockedSkillIndex(p, s.skillIndex, -1, menuLen)
-		s.game.Audio.PlaySEByKey("cursor")
+		if next := nextUnlockedSkillIndex(s.game, p, s.skillIndex, -1, menuLen); next != s.skillIndex {
+			s.skillIndex = next
+			s.game.Audio.PlaySEByKey("cursor")
+		}
 	}
 
 	arrowTapped := s.handleSkillLevelArrowTaps(p, skills)
@@ -705,7 +717,13 @@ func (s *BattleScene) updateSkillMenu() {
 		return
 	}
 	if data.targetsAlly() {
-		s.healTargetIndex = s.restoredHealTarget(p, data)
+		if data.Target == TargetAll {
+			s.healTargetIndex = partySize
+		} else {
+			s.healTargetIndex = firstValidTarget(s.lastHealTarget[p], partySize, func(i int) bool {
+				return s.allyTargetValid(data, i)
+			})
+		}
 		s.battlePhase = phaseHealSelect
 		return
 	}
@@ -713,7 +731,9 @@ func (s *BattleScene) updateSkillMenu() {
 	if data.Target == TargetAll {
 		s.targetIndex = maxEnemies
 	} else {
-		s.targetIndex = s.restoredEnemyTarget(p)
+		s.targetIndex = firstValidTarget(s.lastEnemyTarget[p], len(s.enemies), func(i int) bool {
+			return s.enemies[i].HP > 0
+		})
 	}
 	s.battlePhase = phaseTargetSelect
 }

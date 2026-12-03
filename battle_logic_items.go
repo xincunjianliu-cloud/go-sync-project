@@ -1,6 +1,8 @@
 package main
 
-import "github.com/hajimehoshi/ebiten/v2"
+import (
+	"math"
+)
 
 func (s *BattleScene) battleUsableItems() []InventorySlot {
 	return filterInventory(s.game.Inventory, func(def ItemDef) bool {
@@ -15,7 +17,7 @@ func (s *BattleScene) hasAnyBattleUsableItem() bool {
 	return len(s.battleUsableItems()) > 0
 }
 
-func (s *BattleScene) updateItemMenu() {
+func (s *BattleScene) updateItemMenu(dt float64) {
 	p := s.waitingActor
 	if p < 0 || p >= partySize {
 		s.battlePhase = phasePlayerMenu
@@ -39,23 +41,21 @@ func (s *BattleScene) updateItemMenu() {
 		s.itemIndex = 0
 	}
 
-	if isMenuDownPressed() {
-		s.itemIndex = (s.itemIndex + 1) % len(items)
-		s.game.Audio.PlaySEByKey("cursor")
+	if isMenuDownRepeat() {
+		if moveListIndex(&s.itemIndex, 1, len(items)) {
+			s.game.Audio.PlaySEByKey("cursor")
+		}
 	}
-	if isMenuUpPressed() {
-		s.itemIndex = (s.itemIndex - 1 + len(items)) % len(items)
-		s.game.Audio.PlaySEByKey("cursor")
+	if isMenuUpRepeat() {
+		if moveListIndex(&s.itemIndex, -1, len(items)) {
+			s.game.Audio.PlaySEByKey("cursor")
+		}
 	}
-	firstVisible, lastVisible := s.battleItemVisibleRange(len(items))
-	s.itemFirstVisible = firstVisible
-	if s.updateBattleItemScrollBar(len(items), firstVisible, lastVisible) {
+	s.syncBattleItemScrollTarget(len(items))
+	tappedIdx, tappedOk, handled := s.updateBattleItemScroll(dt, len(items))
+	if handled {
 		return
 	}
-	_, wheelY := ebiten.Wheel()
-	s.scrollBattleItemListByWheel(len(items), wheelY)
-	firstVisible, lastVisible = s.battleItemVisibleRange(len(items))
-	tappedIdx, tappedOk := s.hitTestBattleItemRowsFrom(len(items), firstVisible, lastVisible)
 	tapped := tapSelectOrConfirm(tappedIdx, tappedOk, &s.itemIndex, s.game.Audio)
 	s.itemFirstVisible, _ = s.battleItemVisibleRange(len(items))
 	if !tappedOk && s.isTapOutsideBattleSubPanel() {
@@ -81,80 +81,92 @@ func (s *BattleScene) updateItemMenu() {
 	if def.Target == TargetAll {
 		s.itemTargetIndex = partySize
 	} else {
-		s.itemTargetIndex = s.restoredBattleItemTarget(def)
+		s.itemTargetIndex = firstValidTarget(s.lastItemTarget[s.waitingActor], partySize, func(i int) bool {
+			if def.Revive {
+				return s.game.PlayerHP[i] <= 0
+			}
+			return s.game.PlayerHP[i] > 0
+		})
 	}
 	s.battlePhase = phaseItemTarget
 }
 
-func (s *BattleScene) restoredBattleItemTarget(def ItemDef) int {
-	if def.Target == TargetAll {
-		return partySize
+func (s *BattleScene) syncBattleItemScrollTarget(itemCount int) {
+	_, panelTop, _, panelHeight := s.battleSubPanelOrigin()
+	panelBottom := min(panelTop+panelHeight, float64(gameHeight))
+	visibleRows := visibleBattleItemRowCount(itemCount, panelTop, panelBottom)
+	maxOffset := max(float64(itemCount-visibleRows), 0)
+	s.itemScrollTarget = max(0, min(s.itemScrollTarget, maxOffset))
+	first := int(math.Floor(s.itemScrollTarget))
+	if s.itemIndex < first {
+		s.itemScrollTarget = float64(s.itemIndex)
+	} else if s.itemIndex >= first+visibleRows {
+		s.itemScrollTarget = float64(s.itemIndex - visibleRows + 1)
 	}
-	last := 0
-	if s.waitingActor >= 0 && s.waitingActor < partySize {
-		last = s.lastItemTarget[s.waitingActor]
-	}
-	if def.Target == TargetBoth && last == partySize {
-		return partySize
-	}
-	return firstValidTarget(last, partySize, func(i int) bool {
-		if def.Revive {
-			return s.game.PlayerHP[i] <= 0
-		}
-		return s.game.PlayerHP[i] > 0
-	})
 }
 
-func (s *BattleScene) updateBattleItemScrollBar(itemCount, firstVisible, lastVisible int) bool {
-	barX, trackY, trackHeight, _, thumbH, ok := s.battleItemScrollBarGeometry(itemCount, firstVisible, lastVisible)
-	if !ok {
-		s.itemScrollBarDrag.step(float64(gameWidth)+1, 0, 0, 0)
-		return false
-	}
-
-	dragRectX := barX - itemScrollBarTouchPadX
-	dragRectW := scrollBarCursorWidth + itemScrollBarTouchPadX*2
-	delta := s.itemScrollBarDrag.step(dragRectX, trackY, dragRectW, trackHeight)
-	moveRange := max(trackHeight-thumbH, 0)
-	if delta != 0 && moveRange > 0 {
-		visibleRows := lastVisible - firstVisible
-		maxFirst := itemCount - visibleRows
-		s.itemScrollBarDrag.stepScrollTop(
-			-delta/moveRange*float64(maxFirst),
-			1,
-			&s.itemFirstVisible,
-			maxFirst,
-			&s.itemScrollAccum,
-		)
-		s.itemFirstVisible = max(0, min(s.itemFirstVisible, maxFirst))
-		last := s.itemFirstVisible + visibleRows
-		s.itemIndex = max(s.itemFirstVisible, min(s.itemIndex, last-1))
-	}
-	return s.itemScrollBarDrag.active || s.itemScrollBarDrag.justTapped
+func (s *BattleScene) clampBattleItemSelectionToScroll(itemCount int) {
+	_, panelTop, _, panelHeight := s.battleSubPanelOrigin()
+	panelBottom := min(panelTop+panelHeight, float64(gameHeight))
+	visibleRows := visibleBattleItemRowCount(itemCount, panelTop, panelBottom)
+	first := int(math.Floor(s.itemScrollTarget))
+	last := min(first+visibleRows, itemCount)
+	s.itemIndex = max(first, min(s.itemIndex, last-1))
+	s.itemFirstVisible = int(math.Floor(s.itemScrollOffset))
 }
 
-func (s *BattleScene) scrollBattleItemListByWheel(itemCount int, wheelY float64) {
+func (s *BattleScene) updateBattleItemScroll(dt float64, itemCount int) (int, bool, bool) {
+	_, panelTop, _, panelHeight := s.battleSubPanelOrigin()
+	panelBottom := min(panelTop+panelHeight, float64(gameHeight))
+	visibleRows := visibleBattleItemRowCount(itemCount, panelTop, panelBottom)
+	maxOffset := max(float64(itemCount-visibleRows), 0)
+	s.itemScrollTarget = max(0, min(s.itemScrollTarget, maxOffset))
+	s.itemScrollOffset = approachScrollPosition(s.itemScrollOffset, s.itemScrollTarget, dt, maxOffset)
+	s.itemFirstVisible = int(math.Floor(s.itemScrollOffset))
 	firstVisible, lastVisible := s.battleItemVisibleRange(itemCount)
-	visibleRows := lastVisible - firstVisible
-	maxFirst := itemCount - visibleRows
-	if maxFirst <= 0 || wheelY == 0 {
-		return
+	s.itemFirstVisible = firstVisible
+	barX, trackY, trackHeight, _, thumbH, ok := s.battleItemScrollBarGeometryAtOffset(itemCount, firstVisible, lastVisible, s.itemScrollOffset)
+	hitbox := tapRect{}
+	if ok {
+		hitbox = scrollBarHitbox(barX, trackY, scrollBarCursorWidth, trackHeight, itemScrollBarTouchPadX)
+	}
+	position, changed, handled := updateScrollBarPosition(
+		&s.itemScrollBarDrag, hitbox, thumbH, s.itemScrollOffset, maxOffset,
+	)
+	if changed {
+		s.itemScrollOffset = position
+		s.itemScrollTarget = s.itemScrollOffset
+		s.clampBattleItemSelectionToScroll(itemCount)
+	}
+	if handled {
+		return -1, false, true
 	}
 
-	stepScrollTopByWheel(
-		wheelY,
-		battleSubRowHeight,
-		&s.itemFirstVisible,
-		maxFirst,
-		&s.itemScrollAccum,
-	)
-	s.itemFirstVisible = max(0, min(s.itemFirstVisible, maxFirst))
-	if s.itemFirstVisible == 0 && s.itemScrollAccum > 0 ||
-		s.itemFirstVisible == maxFirst && s.itemScrollAccum < 0 {
-		s.itemScrollAccum = 0
+	viewport := s.battleItemListViewport(itemCount)
+	if wheelY := wheelDeltaInViewport(viewport); wheelY != 0 && maxOffset > 0 {
+		s.itemScrollTarget = scrollPositionByWheel(s.itemScrollTarget, wheelY, maxOffset, battleSubRowHeight)
+		s.clampBattleItemSelectionToScroll(itemCount)
+		return -1, false, true
 	}
-	last := s.itemFirstVisible + visibleRows
-	s.itemIndex = max(s.itemFirstVisible, min(s.itemIndex, last-1))
+
+	delta := s.itemListDrag.step(viewport.x, viewport.y, viewport.w, viewport.h)
+	if delta != 0 {
+		s.itemScrollOffset = scrollPositionAfterDrag(s.itemScrollOffset, -delta/battleSubRowHeight, 0, maxOffset)
+		s.itemScrollTarget = s.itemScrollOffset
+		s.clampBattleItemSelectionToScroll(itemCount)
+	}
+	if s.itemListDrag.active {
+		return -1, false, true
+	}
+	if s.itemListDrag.justTapped {
+		if idx, ok := s.hitTestBattleItemPoint(itemCount, touchPoint{s.itemListDrag.tapX, s.itemListDrag.tapY}); ok {
+			return idx, true, false
+		}
+	}
+	if delta != 0 {
+		return -1, false, true
+	}
+	return -1, false, false
 }
 
 func (s *BattleScene) updateItemTargetSelect() {
@@ -180,20 +192,22 @@ func (s *BattleScene) updateItemTargetSelect() {
 		})
 	}
 
-	cycleLen := partySize
+	optionCount := partySize
 	if allowSingle && allowAll {
-		cycleLen = partySize + 1
+		optionCount = partySize + 1
 	} else if !allowSingle {
-		cycleLen = 1
+		optionCount = 1
 		s.itemTargetIndex = partySize
 	}
 	if allowSingle && isMenuUpPressed() {
-		s.itemTargetIndex = (s.itemTargetIndex - 1 + cycleLen) % cycleLen
-		s.game.Audio.PlaySEByKey("cursor")
+		if moveListIndex(&s.itemTargetIndex, -1, optionCount) {
+			s.game.Audio.PlaySEByKey("cursor")
+		}
 	}
 	if allowSingle && isMenuDownPressed() {
-		s.itemTargetIndex = (s.itemTargetIndex + 1) % cycleLen
-		s.game.Audio.PlaySEByKey("cursor")
+		if moveListIndex(&s.itemTargetIndex, 1, optionCount) {
+			s.game.Audio.PlaySEByKey("cursor")
+		}
 	}
 
 	tappedIdx, tappedOk := s.hitTestItemTargets(allowAll)
@@ -305,6 +319,10 @@ func (s *BattleScene) useBattleItemWithoutTarget(def ItemDef) {
 			return
 		}
 		s.game.ConsumeItem(def.ID, 1)
+		p := s.waitingActor
+		if p >= 0 && p < partySize {
+			s.lastItemIndex[p] = s.itemIndex
+		}
 		s.game.Audio.PlaySEByKey("item_use")
 		s.game.Audio.PlaySEByKeyRepeated("dash", 3)
 		s.completeFlee()
@@ -314,6 +332,11 @@ func (s *BattleScene) useBattleItemWithoutTarget(def ItemDef) {
 }
 
 func (s *BattleScene) finishUsingBattleItem(def ItemDef, ctReductionTarget int) {
+	p := s.waitingActor
+	if p >= 0 && p < partySize {
+		s.lastItemIndex[p] = s.itemIndex
+		s.lastCommandIndex[p] = cmdItem
+	}
 	s.game.Audio.PlaySEByKey("item_use")
 	s.game.ConsumeItem(def.ID, 1)
 	s.addGaugePoint(def.GaugePoint)
