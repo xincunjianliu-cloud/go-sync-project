@@ -7,9 +7,10 @@ func TestMoveLogCursorScrollsToOldestEntry(t *testing.T) {
 		msgLog:         make([]EventCommand, 14),
 		logCursorIndex: 13,
 	}
+	scene.logScroll.jumpTo(scene.maxLogScroll())
 
 	for ticks := 1; ticks <= 100; ticks++ {
-		if repeatFires(ticks, menuCursorRepeatDelayTicks, menuCursorRepeatIntervalTicks) {
+		if repeatFires(ticks, menuRepeatDelayTicks, menuRepeatEvery) {
 			scene.moveLogCursor(-1)
 		}
 	}
@@ -17,10 +18,8 @@ func TestMoveLogCursorScrollsToOldestEntry(t *testing.T) {
 	if scene.logCursorIndex != 0 {
 		t.Errorf("log cursor = %d, want oldest entry 0", scene.logCursorIndex)
 	}
-	wantOffset := float64(len(scene.msgLog) - logVisibleCount)
-	if scene.logScrollOffset != wantOffset || scene.logScrollTarget != wantOffset {
-		t.Errorf("log scroll offset/target = %.1f/%.1f, want %.1f",
-			scene.logScrollOffset, scene.logScrollTarget, wantOffset)
+	if scene.logScroll.target != 0 {
+		t.Errorf("log scroll target = %.1f, want the top (0)", scene.logScroll.target)
 	}
 	if scene.moveLogCursor(-1) {
 		t.Error("cursor reported movement past the oldest log entry")

@@ -1,8 +1,6 @@
 package main
 
 import (
-	"strings"
-
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/text/v2"
 )
@@ -21,16 +19,23 @@ const (
 	charaDarkTone   = 0.45
 
 	msgNameXRatio = 160.0 / float64(gameWidth)
-	msgNameYRatio = 410.0 / float64(gameHeight)
+	msgNameYRatio = 407.0 / float64(gameHeight)
 
 	msgTextStartXRatio = 180.0 / float64(gameWidth)
 	msgTextStartYRatio = 450.0 / float64(gameHeight)
 
 	msgArrowXRatio = 720.0 / float64(gameWidth)
-	msgArrowYRatio = 510.0 / float64(gameHeight)
+	msgArrowYRatio = 521.0 / float64(gameHeight)
 
-	msgLineSpacingExtra = 8.0
+	msgLineSpacingExtra = 10.0
 	msgArrowFontSize    = 10.0
+
+	// msgFontSize は会話の名前と本文の大きさ。
+	msgFontSize = 23.0
+	// msgTextMaxWidth より長い行は自動で折り返す。
+	msgTextMaxWidth = 700.0
+	// msgMaxLines 行をこえた分は表示しない。
+	msgMaxLines = 2
 )
 
 type charaState struct {
@@ -197,16 +202,15 @@ func (m *MessageSystem) Draw(screen *ebiten.Image, cmd EventCommand, g *Game, si
 	count := min((m.ticks-m.msgStart)/m.speed(), len(runes))
 	visibleText := string(runes[:count])
 
-	lines := strings.Split(visibleText, "\n")
-
 	fontFace := g.FontFace(size)
+	lines := wrapMapBubbleText(visibleText, fontFace, msgTextMaxWidth)
 	lineSpacing := fontFace.Metrics().HAscent + fontFace.Metrics().HDescent + msgLineSpacingExtra
 
 	startY := float64(gameHeight) * msgTextStartYRatio
 	startX := float64(gameWidth) * msgTextStartXRatio
 
 	for i, line := range lines {
-		if i >= 3 {
+		if i >= msgMaxLines {
 			break
 		}
 		drawText(screen, line, fontFace, startX, startY+float64(i)*lineSpacing, uiColorText)

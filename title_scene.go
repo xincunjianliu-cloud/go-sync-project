@@ -65,24 +65,10 @@ func (s *TitleScene) Update(dt float64) Scene {
 	}
 
 	if s.confirmExit {
-		if consumeDialogInputLock(&s.inputLockTicks) {
-			return s
-		}
-		if moveBinaryChoiceIndex(&s.exitConfirmIdx, isMenuUpPressed(), isMenuDownPressed()) {
-			s.game.Audio.PlaySEByKey("cursor")
-		}
-		if isEscapePressed() {
-			s.game.Audio.PlaySEByKey("cancel")
-			s.confirmExit = false
-			return s
-		}
-		tappedIdx, tappedOk := hitTestConfirmDialog(confirmImageOffsetX)
-		confirmTapped := tapSelectOrConfirm(tappedIdx, tappedOk, &s.exitConfirmIdx, s.game.Audio)
-		if isConfirmKeyPressed() || confirmTapped {
-			if s.exitConfirmIdx == 0 {
-				os.Exit(0)
-			}
-			s.game.Audio.PlaySEByKey("cancel")
+		switch pollYesNoDialog(s.game, &s.exitConfirmIdx, &s.inputLockTicks, true) {
+		case confirmYes:
+			os.Exit(0)
+		case confirmNo:
 			s.confirmExit = false
 		}
 		return s
@@ -92,15 +78,8 @@ func (s *TitleScene) Update(dt float64) Scene {
 	if s.hasExitOption() {
 		menuCount++
 	}
-	if isMenuDownPressed() {
-		if moveListIndex(&s.menuIndex, 1, menuCount) {
-			s.game.Audio.PlaySEByKey("cursor")
-		}
-	}
-	if isMenuUpPressed() {
-		if moveListIndex(&s.menuIndex, -1, menuCount) {
-			s.game.Audio.PlaySEByKey("cursor")
-		}
+	if moveListIndex(&s.menuIndex, menuStepY(), menuCount) {
+		s.game.Audio.PlaySEByKey("cursor")
 	}
 
 	tapped := false
@@ -477,16 +456,12 @@ func (g *Game) loadThumb(slot int, assign func(*ebiten.Image)) {
 }
 
 type LoadSlotScene struct {
-	game              *Game
-	backScene         Scene
-	slotIndex         int
-	slotScrollTop     int
-	slotScrollTarget  float64
-	slotData          [saveSlotCount]*SaveData
-	slotThumbs        [saveSlotCount]*ebiten.Image
-	slotDrag          dragScrollState
-	slotScrollBarDrag dragScrollState
-	slotDragAccum     float64
+	game       *Game
+	backScene  Scene
+	slotIndex  int
+	slotScroll scrollView
+	slotData   [saveSlotCount]*SaveData
+	slotThumbs [saveSlotCount]*ebiten.Image
 }
 
 func NewLoadSlotScene(game *Game, backScene Scene) *LoadSlotScene {
@@ -502,8 +477,7 @@ func NewLoadSlotScene(game *Game, backScene Scene) *LoadSlotScene {
 			break
 		}
 	}
-	s.slotScrollTop = clampSlotScrollTopForMode(0, s.slotIndex, false)
-	s.slotScrollTarget = float64(s.slotScrollTop)
+	showSlotAtOnce(&s.slotScroll, s.slotIndex, false)
 	return s
 }
 
@@ -512,21 +486,13 @@ func (s *LoadSlotScene) Update(dt float64) Scene {
 		s.game.Audio.PlaySEByKey("cancel")
 		return s.backScene
 	}
-	updateSlotKeys(s.game, &s.slotIndex, &s.slotScrollTarget, false)
-	tappedIndex, tapped := updateSlotListScroll(
-		dt, s.game, &s.slotScrollBarDrag, &s.slotDrag, &s.slotScrollTop, &s.slotDragAccum, &s.slotScrollTarget,
-		slotCardStartX-80, slotCardStartY, 0, false,
-	)
-	if tapped {
-		s.slotIndex = tappedIndex
-	}
-
-	if isConfirmKeyPressed() || tapped {
+	if updateSlotSelection(dt, s.game, &s.slotScroll, &s.slotIndex, slotCardStartX-80, slotCardStartY, 0, false) {
 		d := s.slotData[s.slotIndex]
 		if d == nil {
 			s.game.Audio.PlaySEByKey("error")
 			return s
 		}
+		s.game.Audio.PlaySEByKey("game_start")
 		s.game.applySaveData(d)
 
 		s.game.ChangeSceneAtLoadPoint(d.CurrentMap, func() Scene {
@@ -545,7 +511,7 @@ func (s *LoadSlotScene) Update(dt float64) Scene {
 func (s *LoadSlotScene) Draw(screen *ebiten.Image) {
 	screen.Fill(color.RGBA{0, 0, 0, 255})
 	drawText(screen, "ロードメニュー", s.game.FontFace(titleMenuHeadingFontSize), titleMenuHeadingX, titleMenuHeadingY, uiColorText)
-	drawSlotList(screen, s.game, s.slotIndex, s.slotData, s.slotThumbs, s.slotScrollTop, slotCardStartX-80, slotCardStartY, s.slotDragAccum, false)
+	drawSlotList(screen, s.game, s.slotIndex, s.slotData, s.slotThumbs, s.slotScroll.offset, slotCardStartX-80, slotCardStartY, false)
 	drawBackButton(screen, s.game)
 
 	desc := menuCommandDescriptions["ロード"]

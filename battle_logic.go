@@ -376,6 +376,9 @@ func (s *BattleScene) Update(dt float64) Scene {
 					if hit.nonLethal {
 						hit.dmg = min(hit.dmg, s.enemies[hit.slot].HP-1)
 					}
+					if hit.scan {
+						s.enemies[hit.slot].Scanned = true
+					}
 					totalDmg += max(hit.dmg, 0)
 				}
 				s.applyDamageToEnemySlot(hit.slot, hit.dmg)
@@ -466,17 +469,23 @@ func (s *BattleScene) Update(dt float64) Scene {
 		if s.balance != nil {
 			return s.balance.exit()
 		}
-		if moveBinaryChoiceIndex(&s.gameOverIdx, isMenuUpPressed(), isMenuDownPressed()) {
+		if moveListIndex(&s.gameOverIdx, menuStepY(), 2) {
 			s.game.Audio.PlaySEByKey("cursor")
 		}
-		if isConfirmKeyPressed() {
+		tappedIdx, tapped := hitTestTapRects(gameOverChoiceRects())
+		if tapped {
+			s.gameOverIdx = tappedIdx
+		}
+		if isConfirmKeyPressed() || tapped {
 			s.game.Audio.PlaySEByKey("decide")
 			if s.gameOverIdx == 0 {
 				for i := range partySize {
 					s.game.PlayerHP[i] = s.preBattlePlayerHP[i]
 					s.game.PlayerMP[i] = s.preBattlePlayerMP[i]
 				}
-				return NewBattleScene(s.game, s.originMap, s.originX, s.originY, s.originDir, s.enemyType, s.enemyNames)
+				retry := NewBattleScene(s.game, s.originMap, s.originX, s.originY, s.originDir, s.enemyType, s.enemyNames)
+				retry.talk = s.talk
+				return retry
 			}
 			return NewTitleScene(s.game)
 		}

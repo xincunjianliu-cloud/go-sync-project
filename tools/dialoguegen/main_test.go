@@ -52,18 +52,71 @@ func TestConfigAllSourcesErrorsWithoutSpreadsheetID(t *testing.T) {
 	}
 }
 
-func TestBuildFileJSONFirstBackgroundWins(t *testing.T) {
+func commandTexts(d *bossDialogueJSON) string {
+	var texts []string
+	for _, c := range d.Commands {
+		texts = append(texts, c.Text)
+	}
+	return strings.Join(texts, "|")
+}
+
+func TestBuildFileJSONBackgroundPerRow(t *testing.T) {
 	rows := [][]string{
 		{"id", "text", "background"},
-		{"opening", "むかしむかし……", "opening_bg"},
-		{"opening", "あるところに", "should_be_ignored"},
+		{"opening", "one", "bg_a"},
+		{"opening", "two", ""},
+		{"opening", "three", "bg_b"},
+		{"opening", "four", "map"},
+		{"late", "one", ""},
+		{"late", "two", "bg_a"},
 	}
 	out, err := buildFileJSON(rows)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if got := out["opening"].First.Background; got != "opening_bg" {
-		t.Fatalf("expected background %q (first non-blank wins), got %q", "opening_bg", got)
+	if got := out["opening"].First.Background; got != "bg_a" {
+		t.Fatalf("first row's background: got %q", got)
+	}
+	if got, want := commandTexts(out["opening"].First), "one|two|SET_BACKGROUND_bg_b|three|SET_BACKGROUND_|four"; got != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+	if got := out["late"].First.Background; got != "" {
+		t.Fatalf("a background on a later row must not show from the start, got %q", got)
+	}
+	if got, want := commandTexts(out["late"].First), "one|SET_BACKGROUND_bg_a|two"; got != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+}
+
+func TestBuildFileJSONBattle(t *testing.T) {
+	names, err := loadEnemyNames(filepath.Join("..", "..", enemyStatsPath))
+	if err != nil {
+		t.Fatal(err)
+	}
+	knownEnemies = names
+	defer func() { knownEnemies = nil }()
+
+	out, err := buildFileJSON([][]string{
+		{"id", "text", "battle"},
+		{"a", "来るぞ", "スライム1"},
+		{"a", "まだいる", "スライム1、 スライム2"},
+		{"a", "勝った", ""},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := commandTexts(out["a"].First), "来るぞ|START_BATTLE_スライム1|まだいる|START_BATTLE_スライム1,スライム2|勝った"; got != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+
+	for _, bad := range []string{"スライムX", "boss_1", "スライム1,スライム1,スライム1,スライム1,スライム1", ","} {
+		_, err := buildFileJSON([][]string{{"id", "text", "battle"}, {"a", "ok", ""}, {"a", "来るぞ", bad}})
+		if err == nil || !strings.Contains(err.Error(), "row 3") {
+			t.Errorf("battle %q: want an error naming row 3, got %v", bad, err)
+		}
+	}
+	if _, err := buildBossFileJSON([][]string{{"phase", "text", "battle"}, {"battle", "x", "スライム1"}}); err == nil {
+		t.Error("battle in a boss tab must be an error")
 	}
 }
 
@@ -84,17 +137,17 @@ func TestBuildFileJSONGroupsByIDAndPhase(t *testing.T) {
 	if !ok {
 		t.Fatalf("expected gate_hint entry, got %+v", out)
 	}
-	if entry.First == nil || len(entry.First.Commands) != 4 {
-		t.Fatalf("expected 2 commands in first, got %+v", entry.First)
+	if entry.First == nil || len(entry.First.Commands) != 3 {
+		t.Fatalf("expected a BGM change + 2 lines in first, got %+v", entry.First)
 	}
-	if c := entry.First.Commands; c[0].Text != "PLAY_BGM_talk_tense" || c[2].Text != "STOP_BGM" {
-		t.Fatalf("expected PLAY_BGM_talk_tense then STOP_BGM, got %+v", c)
+	if c := entry.First.Commands; c[0].Text != "PLAY_BGM_talk_tense" {
+		t.Fatalf("expected PLAY_BGM_talk_tense first, got %+v", c)
 	}
-	if entry.First.Commands[3].Expression != 2 {
-		t.Fatalf("expected expression 2 on second line, got %d", entry.First.Commands[1].Expression)
+	if got := entry.First.Commands[2].Expression; got != 2 {
+		t.Fatalf("expected expression 2 on second line, got %d", got)
 	}
-	if entry.Repeat == nil || len(entry.Repeat.Commands) != 2 {
-		t.Fatalf("expected STOP_BGM + 1 line in repeat, got %+v", entry.Repeat)
+	if entry.Repeat == nil || len(entry.Repeat.Commands) != 1 {
+		t.Fatalf("expected 1 line in repeat, got %+v", entry.Repeat)
 	}
 }
 
@@ -174,7 +227,7 @@ func TestBuildFileJSONKeepsValidRowsWhenAnotherRowIsBlank(t *testing.T) {
 	if !ok || entry.First == nil {
 		t.Fatalf("expected opening entry, got %+v", out)
 	}
-	if len(entry.First.Commands) != 4 {
+	if len(entry.First.Commands) != 2 {
 		t.Fatalf("expected 2 valid lines, got %+v", entry.First.Commands)
 	}
 }
@@ -218,11 +271,11 @@ func TestBuildBossFileJSONGroupsByPhase(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if out.Battle == nil || len(out.Battle.Commands) != 4 {
-		t.Fatalf("expected 2 battle commands, got %+v", out.Battle)
+	if out.Battle == nil || len(out.Battle.Commands) != 3 {
+		t.Fatalf("expected a BGM change + 2 battle lines, got %+v", out.Battle)
 	}
-	if c := out.Battle.Commands; c[0].Text != "PLAY_BGM_talk_tense" || c[2].Text != "STOP_BGM" {
-		t.Fatalf("expected PLAY_BGM_talk_tense then STOP_BGM, got %+v", c)
+	if c := out.Battle.Commands; c[0].Text != "PLAY_BGM_talk_tense" {
+		t.Fatalf("expected PLAY_BGM_talk_tense first, got %+v", c)
 	}
 	if out.Clear == nil || len(out.Clear.Commands) != 3 {
 		t.Fatalf("expected 2 clear commands, got %+v", out.Clear)
@@ -251,7 +304,7 @@ func TestBuildBossFileJSONKeepsPlaceholderEmptyText(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if out.Battle == nil || len(out.Battle.Commands) != 2 {
+	if out.Battle == nil || len(out.Battle.Commands) != 1 {
 		t.Fatalf("expected the placeholder empty-text row to be kept, got %+v", out.Battle)
 	}
 }
@@ -261,18 +314,46 @@ func TestBuildFileJSONBGMPerRow(t *testing.T) {
 		{"id", "text", "bgm"},
 		{"a", "one", "talk_tense"},
 		{"a", "two", ""},
-		{"a", "three", "talk_sad"},
+		{"a", "three", "stop"},
+		{"a", "four", "talk_sad"},
 	}
 	out, err := buildFileJSON(rows)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	var got []string
-	for _, c := range out["a"].First.Commands {
-		got = append(got, c.Text)
+	if got, want := commandTexts(out["a"].First), "PLAY_BGM_talk_tense|one|two|STOP_BGM|three|PLAY_BGM_talk_sad|four"; got != want {
+		t.Fatalf("got %q, want %q", got, want)
 	}
-	want := []string{"PLAY_BGM_talk_tense", "one", "STOP_BGM", "two", "PLAY_BGM_talk_sad", "three"}
-	if strings.Join(got, "|") != strings.Join(want, "|") {
-		t.Fatalf("got %v, want %v", got, want)
+}
+
+func TestSlashBreaksLine(t *testing.T) {
+	for in, want := range map[string]string{
+		"一行目/二行目":     "一行目\n二行目",
+		"一行目／二行目":     "一行目\n二行目",
+		"一行目 /\n　二行目": "一行目\n二行目",
+		"一行目\n二行目":    "一行目\n二行目",
+		"一行目/":        "一行目",
+	} {
+		story, err := buildFileJSON([][]string{{"id", "text"}, {"a", in}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := story["a"].First.Commands[0].Text; got != want {
+			t.Errorf("story %q: got %q, want %q", in, got, want)
+		}
+		boss, err := buildBossFileJSON([][]string{{"phase", "text"}, {"battle", in}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := boss.Battle.Commands[0].Text; got != want {
+			t.Errorf("boss %q: got %q, want %q", in, got, want)
+		}
+	}
+	out, err := buildFileJSON([][]string{{"id", "speaker", "text"}, {"a", "SYSTEM_COMMAND", "X/Y"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := out["a"].First.Commands[0].Text; got != "X/Y" {
+		t.Errorf("SYSTEM_COMMAND text changed to %q", got)
 	}
 }

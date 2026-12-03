@@ -10,17 +10,9 @@
         "text": "あれが噂のボスか...油断するなよ！"
       },
       {
-        "speaker": "SYSTEM_COMMAND",
-        "text": "STOP_BGM"
-      },
-      {
         "speaker": "boss1",
         "text": "貴様...ここまで来るとはな",
         "expression": 2
-      },
-      {
-        "speaker": "SYSTEM_COMMAND",
-        "text": "STOP_BGM"
       },
       {
         "speaker": "player1",
@@ -41,10 +33,6 @@
       {
         "speaker": "boss1",
         "text": "馬鹿な...この俺が..."
-      },
-      {
-        "speaker": "SYSTEM_COMMAND",
-        "text": "STOP_BGM"
       },
       {
         "speaker": "player1",

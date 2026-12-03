@@ -107,7 +107,7 @@ func (s *BattleScene) updateRewind(dt float64) {
 }
 
 func (s *BattleScene) fleeSuccessRate() int {
-	if s.isBossBattle() {
+	if s.fleeForbidden() {
 		return 0
 	}
 	alive := s.aliveEnemyIndices()
@@ -131,6 +131,11 @@ func (s *BattleScene) fleeSuccessRate() int {
 
 func (s *BattleScene) isBossBattle() bool {
 	return strings.HasPrefix(s.enemyType, "boss_")
+}
+
+// fleeForbidden は逃げられない戦闘(ボス戦・会話の途中の戦闘)か。
+func (s *BattleScene) fleeForbidden() bool {
+	return s.isBossBattle() || s.talk != nil
 }
 
 const atbBaseSpeed = 15.0
@@ -441,23 +446,22 @@ func hitTestCommandMenu(game *Game) (int, bool) {
 }
 
 func (s *BattleScene) updatePlayerMenu() Scene {
-	if isMenuUpPressed() {
-		s.commandIndex = cmdNormalAttack
-		s.game.Audio.PlaySEByKey("cursor")
+	command := -1
+	switch {
+	case isMenuUp():
+		command = cmdNormalAttack
+	case isMenuLeft():
+		command = cmdSkill
+	case isMenuRight():
+		command = cmdWait
+	case isMenuDown():
+		command = cmdFlee
 	}
-	if isMenuLeftPressed() {
-		s.commandIndex = cmdSkill
-		s.game.Audio.PlaySEByKey("cursor")
-	}
-	if isMenuRightPressed() {
-		s.commandIndex = cmdWait
-		s.game.Audio.PlaySEByKey("cursor")
-	}
-	if isMenuDownPressed() {
-		s.commandIndex = cmdFlee
-		s.game.Audio.PlaySEByKey("cursor")
-	}
-	if isMenuUpPressed() || isMenuLeftPressed() || isMenuRightPressed() || isMenuDownPressed() {
+	if command >= 0 {
+		if command != s.commandIndex || s.rewindButtonArmed || s.itemButtonArmed {
+			s.game.Audio.PlaySEByKey("cursor")
+		}
+		s.commandIndex = command
 		s.rewindButtonArmed = false
 		s.itemButtonArmed = false
 	}
@@ -505,10 +509,7 @@ func (s *BattleScene) updatePlayerMenu() Scene {
 			s.game.Audio.PlaySEByKey("decide")
 			s.itemIndex = s.lastItemIndex[p]
 			s.itemFirstVisible = 0
-			s.itemScrollBarDrag = dragScrollState{}
-			s.itemScrollOffset = 0
-			s.itemScrollTarget = 0
-			s.itemListDrag = dragScrollState{}
+			s.itemScroll = scrollView{}
 			s.battlePhase = phaseItemMenu
 			return nil
 		}
@@ -614,6 +615,7 @@ func (s *BattleScene) playSkillLevelCursorSE(level int) {
 func (s *BattleScene) updateSkillMenu() {
 	if s.skillMenuOpenTimer > 0 {
 		s.skillMenuOpenTimer -= 1.0 / 60.0
+		menuKeys.wait()
 		return
 	}
 	p := s.waitingActor
@@ -623,17 +625,9 @@ func (s *BattleScene) updateSkillMenu() {
 	skills := s.game.CharacterSkills(p)
 	menuLen := len(skills)
 
-	if isMenuDownPressed() {
-		if next := nextUnlockedSkillIndex(s.game, p, s.skillIndex, 1, menuLen); next != s.skillIndex {
-			s.skillIndex = next
-			s.game.Audio.PlaySEByKey("cursor")
-		}
-	}
-	if isMenuUpPressed() {
-		if next := nextUnlockedSkillIndex(s.game, p, s.skillIndex, -1, menuLen); next != s.skillIndex {
-			s.skillIndex = next
-			s.game.Audio.PlaySEByKey("cursor")
-		}
+	if next := nextUnlockedSkillIndex(s.game, p, s.skillIndex, menuStepY(), menuLen); next != s.skillIndex {
+		s.skillIndex = next
+		s.game.Audio.PlaySEByKey("cursor")
 	}
 
 	arrowTapped := s.handleSkillLevelArrowTaps(p, skills)
@@ -655,17 +649,10 @@ func (s *BattleScene) updateSkillMenu() {
 		s.skillLevelCursors[p][s.skillIndex] = curLv
 	}
 
-	if isMenuRightPressed() {
-		if s.skillLevelCursors[p][s.skillIndex] < curLv {
-			s.skillLevelCursors[p][s.skillIndex]++
-			s.playSkillLevelCursorSE(s.skillLevelCursors[p][s.skillIndex])
-		}
-	}
-	if isMenuLeftPressed() {
-		if s.skillLevelCursors[p][s.skillIndex] > 1 {
-			s.skillLevelCursors[p][s.skillIndex]--
-			s.playSkillLevelCursorSE(s.skillLevelCursors[p][s.skillIndex])
-		}
+	levelIdx := s.skillLevelCursors[p][s.skillIndex] - 1
+	if moveListIndex(&levelIdx, menuStepX(), curLv) {
+		s.skillLevelCursors[p][s.skillIndex] = levelIdx + 1
+		s.playSkillLevelCursorSE(levelIdx + 1)
 	}
 	if isEscapePressed() || (!arrowTapped && !tappedOk && s.isTapOutsideBattleSubPanel()) {
 		s.game.Audio.PlaySEByKey("cancel")

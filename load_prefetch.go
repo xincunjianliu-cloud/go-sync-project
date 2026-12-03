@@ -82,6 +82,8 @@ func (g *Game) prefetchDialogueAssets(bd BossDialogue) {
 				if p, ok := resolveBGMKey(strings.TrimPrefix(cmd.Text, cmdPlayBGMPrefix)); ok {
 					bgm = append(bgm, p)
 				}
+			case strings.HasPrefix(cmd.Text, cmdSetBackgroundPrefix):
+				g.prepareBackgroundImage(strings.TrimPrefix(cmd.Text, cmdSetBackgroundPrefix))
 			case strings.HasPrefix(cmd.Text, cmdStartBattlePrefix):
 				evType := strings.TrimPrefix(cmd.Text, cmdStartBattlePrefix)
 				g.Audio.Prewarm(prioSoon, bossBattleBGM(evType))

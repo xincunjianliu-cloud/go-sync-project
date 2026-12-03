@@ -224,7 +224,7 @@ func (m *MenuScene) Draw(screen *ebiten.Image) {
 
 	case menuStateSaveSlot, menuStateLoadSlot, menuStateSaveConfirm, menuStateLoadConfirm, menuStateSaveDone:
 		m.drawCommandList(screen)
-		drawSlotList(screen, m.game, m.slotIndex, m.slotData, m.slotThumbs, m.slotScrollTop, slotCardStartX, slotCardStartY, m.slotDragAccum, m.saveMode)
+		drawSlotList(screen, m.game, m.slotIndex, m.slotData, m.slotThumbs, m.slotScroll.offset, slotCardStartX, slotCardStartY, m.saveMode)
 		switch m.menuState {
 		case menuStateSaveConfirm:
 			drawConfirmDialog(screen, m.game, "セーブしますか？\n※すでにセーブデータがある場合は上書きされます。", m.confirmIndex, confirmImageOffsetX)

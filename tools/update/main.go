@@ -3,10 +3,11 @@
 //
 //	go run ./tools/update
 //
-// 1. 会話を取り込む(tools/dialoguegen)
-// 2. 強さを取り込む(tools/genstats)
-// 3. rpg.tiled-project の一覧(会話・敵・戦闘背景など)と、ゲームの最初のマップ
-//    (start_map_generated.go)を作り直す
+//  1. 強さを取り込む(tools/genstats)
+//  2. 会話を取り込む(tools/dialoguegen)。battle列の敵の名前を1の結果と
+//     照らし合わせるので、強さより後に行う
+//  3. rpg.tiled-project の一覧(会話・敵・戦闘背景など)と、ゲームの最初のマップ
+//     (start_map_generated.go)を作り直す
 //
 // 1か2が失敗しても残りは進め、最後に失敗したものをまとめて表示する。
 package main
@@ -29,8 +30,8 @@ func main() {
 		os.Exit(1)
 	}
 	steps := []step{
-		{label: "会話の取り込み", args: []string{"run", "./tools/dialoguegen"}},
 		{label: "強さの取り込み", args: []string{"run", "./tools/genstats"}},
+		{label: "会話の取り込み", args: []string{"run", "./tools/dialoguegen"}},
 		{label: "Tiledの一覧と最初のマップの作り直し", args: []string{"test", "-count=1", "-run", "^(TestTiledProjectUpToDate|TestStartMapUpToDate)$", "."},
 			env: []string{"UPDATE_TILED_PROJECT=1"}},
 	}

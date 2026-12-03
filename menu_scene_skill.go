@@ -85,17 +85,9 @@ func (m *MenuScene) updateSkillCharSel() {
 		m.menuState = menuStateMain
 		return
 	}
-	if isMenuUpRepeat() {
-		if moveListIndex(&m.skillCharIndex, -1, partySize) {
-			m.game.LastSkillCharIndex = m.skillCharIndex
-			m.game.Audio.PlaySEByKey("cursor")
-		}
-	}
-	if isMenuDownRepeat() {
-		if moveListIndex(&m.skillCharIndex, 1, partySize) {
-			m.game.LastSkillCharIndex = m.skillCharIndex
-			m.game.Audio.PlaySEByKey("cursor")
-		}
+	if moveListIndex(&m.skillCharIndex, menuStepY(), partySize) {
+		m.game.LastSkillCharIndex = m.skillCharIndex
+		m.game.Audio.PlaySEByKey("cursor")
 	}
 	tapped := false
 	if idx, ok := m.hitTestPartyRows(false); ok {
@@ -265,11 +257,7 @@ func (m *MenuScene) updateSkillSub() {
 		m.upgradeHoldArmed = false
 		return
 	}
-	if up, down := isMenuUpRepeat(), isMenuDownRepeat(); up || down {
-		dir := 1
-		if up {
-			dir = -1
-		}
+	if dir := menuStepY(); dir != 0 {
 		next := nextUnlockedSkillIndex(m.game, m.skillCharIndex, m.skillSubIndex, dir, n)
 		if next != m.skillSubIndex {
 			m.skillSubIndex = next
@@ -282,13 +270,9 @@ func (m *MenuScene) updateSkillSub() {
 		}
 		return
 	}
-	if isMenuRightPressed() && m.skillLevelCursor < reachable {
-		m.skillLevelCursor++
-		m.game.LastSkillLevelCursor = m.skillLevelCursor
-		m.game.Audio.PlaySEByKey("cursor")
-	}
-	if isMenuLeftPressed() && m.skillLevelCursor > 1 {
-		m.skillLevelCursor--
+	levelIdx := m.skillLevelCursor - 1
+	if moveListIndex(&levelIdx, menuStepX(), reachable) {
+		m.skillLevelCursor = levelIdx + 1
 		m.game.LastSkillLevelCursor = m.skillLevelCursor
 		m.game.Audio.PlaySEByKey("cursor")
 	}
@@ -357,30 +341,11 @@ func (m *MenuScene) updateHealTarget() {
 	if len(options) == 0 {
 		return
 	}
-	curPos := 0
-	found := false
-	for i, idx := range options {
-		if idx == m.healTargetIndex {
-			curPos = i
-			found = true
-			break
-		}
-	}
-	if !found {
+	if !slices.Contains(options, m.healTargetIndex) {
 		m.healTargetIndex = options[0]
-		curPos = 0
 	}
-	if isMenuUpPressed() {
-		if moveListIndex(&curPos, -1, len(options)) {
-			m.healTargetIndex = options[curPos]
-			m.game.Audio.PlaySEByKey("cursor")
-		}
-	}
-	if isMenuDownPressed() {
-		if moveListIndex(&curPos, 1, len(options)) {
-			m.healTargetIndex = options[curPos]
-			m.game.Audio.PlaySEByKey("cursor")
-		}
+	if moveAmongOptions(&m.healTargetIndex, menuStepY(), options) {
+		m.game.Audio.PlaySEByKey("cursor")
 	}
 	tappedIdx, tappedOk := m.hitTestPartyRows(data.Target == TargetAll || data.Target == TargetBoth)
 	tapped := tapSelect(tappedIdx, tappedOk, &m.healTargetIndex, m.game.Audio)

@@ -28,9 +28,7 @@ const (
 
 const (
 	// Hand-tuned, slightly-narrower-than-tall proportions for a normal
-	// "play button" cursor look (an early version derived these from
-	// rotating ▼'s bounding box, which looked stretched/wrong once
-	// rendered — not used anymore).
+	// "play button" cursor look.
 	triWidthRatio   = 0.45
 	triHeightRatio  = 0.5837
 	triCenterRatio  = -0.297 // 漢字と数字の真ん中の高さ(下線から)

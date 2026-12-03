@@ -31,20 +31,22 @@ func TestSaveSlotListOmitsAutoButLoadListKeepsIt(t *testing.T) {
 	if got := stepSlotIndex(maxSaveSlots, 1, true); got != maxSaveSlots {
 		t.Errorf("moving down from last save slot = %d, want %d", got, maxSaveSlots)
 	}
-	if got := clampSlotScrollTopForMode(0, maxSaveSlots, true); got != slotListMaxScrollTop(true) {
-		t.Errorf("scroll top for last save slot = %d, want %d", got, slotListMaxScrollTop(true))
+	var view scrollView
+	showSlotAtOnce(&view, maxSaveSlots, true)
+	if want := float64(slotListMaxScrollTop(true)); view.offset != want || view.target != want {
+		t.Errorf("scroll for last save slot = %v/%v, want %v", view.offset, view.target, want)
 	}
 
 	frame := ebiten.NewImage(100, 50)
 	defer frame.Deallocate()
 	game := &Game{SaveThumbFrameImg: frame}
-	if got, ok := hitTestSlotList(game, 10, 10, 0, 0, 0, 0, true); !ok || got != 1 {
+	if got, ok := hitTestSlotList(game, touchPoint{10, 10}, 0, 0, 0, true); !ok || got != 1 {
 		t.Errorf("first save card tap = (%d, %t), want (1, true)", got, ok)
 	}
-	if got, ok := hitTestSlotList(game, 10, 10, 0, 0, 0, 0, false); !ok || got != 0 {
+	if got, ok := hitTestSlotList(game, touchPoint{10, 10}, 0, 0, 0, false); !ok || got != 0 {
 		t.Errorf("first load card tap = (%d, %t), want auto slot (0, true)", got, ok)
 	}
-	if got, ok := hitTestSlotList(game, 10, 40, 0, -25, 0, 0, true); !ok || got != 2 {
+	if got, ok := hitTestSlotList(game, touchPoint{10, 40}, 0.5, 0, 0, true); !ok || got != 2 {
 		t.Errorf("fractionally scrolled second save card tap = (%d, %t), want (2, true)", got, ok)
 	}
 }

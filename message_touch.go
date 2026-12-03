@@ -12,8 +12,10 @@ import (
 const (
 	ctrlIconR        = 12.0
 	ctrlIconLabelGap = 6.0
-	ctrlMarginTop    = 18.0
-	ctrlKeyHintGapY  = 4.0
+	// ctrlIconBorderWidth はアイコンを囲む白い線の太さ。
+	ctrlIconBorderWidth = 2.0
+	ctrlMarginTop       = 18.0
+	ctrlKeyHintGapY     = 4.0
 
 	ctrlLabelFontSize = 20.0
 	ctrlIconTapMargin = 16.0
@@ -39,8 +41,11 @@ func msgControlPanelRect() (x, y, w, h float64) {
 	return
 }
 
+// drawIconBackdrop はアイコンの後ろの、白い線で囲んだ四角を描く。線は四角の内側に引く。
 func drawIconBackdrop(screen *ebiten.Image, cx, cy, r float64) {
-	vector.FillCircle(screen, float32(cx), float32(cy), float32(r), color.NRGBA{0, 0, 0, 150}, true)
+	fillRect(screen, cx-r, cy-r, r*2, r*2, color.NRGBA{0, 0, 0, 150})
+	const b = ctrlIconBorderWidth
+	vector.StrokeRect(screen, float32(cx-r+b/2), float32(cy-r+b/2), float32(r*2-b), float32(r*2-b), b, color.White, false)
 }
 
 func fillTriPath(screen *ebiten.Image, col color.Color, pts [][2]float64) {

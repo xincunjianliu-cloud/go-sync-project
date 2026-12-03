@@ -45,18 +45,18 @@ func TestMenuItemScrollTargetTracksSelection(t *testing.T) {
 
 	for _, tt := range tests {
 		scene := &MenuScene{
-			itemListIndex:        tt.selected,
-			itemListScrollTarget: float64(tt.requested),
+			itemListIndex:  tt.selected,
+			itemListScroll: scrollView{target: float64(tt.requested)},
 		}
-		scene.syncItemListFirstVisible(tt.itemCount)
-		if scene.itemListScrollTarget != tt.want {
-			t.Errorf("item scroll target = %v, want %v", scene.itemListScrollTarget, tt.want)
+		scene.showSelectedItem(tt.itemCount)
+		if scene.itemListScroll.target != tt.want {
+			t.Errorf("item scroll target = %v, want %v", scene.itemListScroll.target, tt.want)
 		}
 	}
 }
 
 func TestMenuItemPointHitTestMatchesFractionalScroll(t *testing.T) {
-	scene := &MenuScene{itemListScrollOffset: 1.5}
+	scene := &MenuScene{itemListScroll: scrollView{offset: 1.5}}
 	viewport := scene.menuItemListViewport(100)
 	point := touchPoint{
 		x: viewport.x + 10,

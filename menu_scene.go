@@ -25,9 +25,6 @@ const (
 	saveSlotCount = maxSaveSlots + 1
 
 	bgmVolumeStep = 0.01
-
-	bgmVolumeRepeatDelayTicks    = 18
-	bgmVolumeRepeatIntervalTicks = 2
 )
 
 const defaultBGMVolume = 0.7
@@ -60,25 +57,17 @@ type MenuScene struct {
 
 	previewTicks int
 
-	slotIndex         int
-	slotScrollTop     int
-	slotScrollTarget  float64
-	slotData          [saveSlotCount]*SaveData
-	slotThumbs        [saveSlotCount]*ebiten.Image
-	saveMode          bool
-	saveResultMsg     string
-	slotDrag          dragScrollState
-	slotScrollBarDrag dragScrollState
-	slotDragAccum     float64
+	slotIndex     int
+	slotScroll    scrollView
+	slotData      [saveSlotCount]*SaveData
+	slotThumbs    [saveSlotCount]*ebiten.Image
+	saveMode      bool
+	saveResultMsg string
 
-	volumeDragActive     bool
-	volumeDragRow        int
-	volumeLeftHoldTicks  int
-	volumeRightHoldTicks int
-	optionScrollBarDrag  dragScrollState
-	optionScrollOffset   float64
-	optionScrollTarget   float64
-	optionContentDrag    dragScrollState
+	volumeDragActive  bool
+	volumeDragRow     int
+	volumeKeysChanged bool
+	optionScroll      scrollView
 
 	confirmIndex           int
 	pendingSlot            int
@@ -91,13 +80,10 @@ type MenuScene struct {
 	pendingSkill      int
 	pendingSkillLevel int
 
-	itemListIndex        int
-	itemListScrollOffset float64
-	itemListScrollTarget float64
-	itemListDrag         dragScrollState
-	itemScrollBarDrag    dragScrollState
-	pendingItemID        string
-	itemTargetIndex      int
+	itemListIndex   int
+	itemListScroll  scrollView
+	pendingItemID   string
+	itemTargetIndex int
 }
 
 func NewMenuScene(game *Game, backScene Scene) *MenuScene {
@@ -250,17 +236,9 @@ func (m *MenuScene) updateMain() {
 		m.nextScene = m.backScene
 		return
 	}
-	if isMenuDownRepeat() {
-		if moveListIndex(&m.menuIndex, 1, len(m.commands)) {
-			m.game.LastMenuIndex = m.menuIndex
-			m.game.Audio.PlaySEByKey("cursor")
-		}
-	}
-	if isMenuUpRepeat() {
-		if moveListIndex(&m.menuIndex, -1, len(m.commands)) {
-			m.game.LastMenuIndex = m.menuIndex
-			m.game.Audio.PlaySEByKey("cursor")
-		}
+	if moveListIndex(&m.menuIndex, menuStepY(), len(m.commands)) {
+		m.game.LastMenuIndex = m.menuIndex
+		m.game.Audio.PlaySEByKey("cursor")
 	}
 	tapped := false
 	if idx, ok := m.hitTestMainCommandList(); ok {
@@ -334,17 +312,9 @@ func (m *MenuScene) updateStatus() {
 		m.menuState = m.statusBackState()
 		return
 	}
-	if isMenuRightPressed() {
-		if moveListIndex(&m.statusCharIndex, 1, partySize) {
-			m.game.LastStatusCharIndex = m.statusCharIndex
-			m.game.Audio.PlaySEByKey("cursor")
-		}
-	}
-	if isMenuLeftPressed() {
-		if moveListIndex(&m.statusCharIndex, -1, partySize) {
-			m.game.LastStatusCharIndex = m.statusCharIndex
-			m.game.Audio.PlaySEByKey("cursor")
-		}
+	if moveListIndex(&m.statusCharIndex, menuStepX(), partySize) {
+		m.game.LastStatusCharIndex = m.statusCharIndex
+		m.game.Audio.PlaySEByKey("cursor")
 	}
 	if idx, ok := m.hitTestStatusPartyIcons(); ok {
 		if idx != m.statusCharIndex {
@@ -372,9 +342,7 @@ func (m *MenuScene) updateStatus() {
 func (m *MenuScene) enterSlotScreen(save bool) {
 	m.saveMode = save
 	m.slotIndex = slotListFirstIndex(save)
-	m.slotScrollTop = clampSlotScrollTopForMode(0, m.slotIndex, save)
-	m.slotScrollTarget = float64(m.slotScrollTop)
-	m.slotDragAccum = 0
+	showSlotAtOnce(&m.slotScroll, m.slotIndex, save)
 	loadSlots(m.game, &m.slotData, &m.slotThumbs)
 	m.resetSlotDrag()
 	if save {
@@ -385,7 +353,7 @@ func (m *MenuScene) enterSlotScreen(save bool) {
 }
 
 func (m *MenuScene) resetSlotDrag() {
-	m.slotDrag = dragScrollState{suppressUntilRelease: true}
+	m.slotScroll.list = dragScrollState{suppressUntilRelease: true}
 }
 
 func (m *MenuScene) updateSlot(dt float64) {
@@ -394,20 +362,7 @@ func (m *MenuScene) updateSlot(dt float64) {
 		m.menuState = menuStateMain
 		return
 	}
-	updateSlotKeys(m.game, &m.slotIndex, &m.slotScrollTarget, m.saveMode)
-
-	tappedIndex, tapped := updateSlotListScroll(
-		dt, m.game, &m.slotScrollBarDrag, &m.slotDrag, &m.slotScrollTop, &m.slotDragAccum, &m.slotScrollTarget,
-		slotCardStartX, slotCardStartY, menuFrameDividerX, m.saveMode,
-	)
-	if tapped {
-		if tappedIndex != m.slotIndex {
-			m.game.Audio.PlaySEByKey("cursor")
-		}
-		m.slotIndex = tappedIndex
-	}
-
-	if !isConfirmKeyPressed() && !tapped {
+	if !updateSlotSelection(dt, m.game, &m.slotScroll, &m.slotIndex, slotCardStartX, slotCardStartY, menuFrameDividerX, m.saveMode) {
 		return
 	}
 

@@ -68,13 +68,15 @@ func newMapCheckScene(g *Game, openMap string, issues []mapIssue, start func()) 
 	return s
 }
 
-// wrapByWidth は文を、表示の幅に収まるように折り返す。
+// wrapByWidth は文を、表示の幅に収まるように折り返す。句読点と閉じかっこは行の頭に
+// 来ないよう、1文字だけなら幅をこえても前の行に残す。
 func wrapByWidth(s string, face text.Face, maxW float64) []string {
 	var out []string
 	line := ""
 	for _, r := range s {
 		next := line + string(r)
-		if line != "" && text.Advance(next, face) > maxW {
+		hang := strings.ContainsRune("、。」』", r) && text.Advance(line, face) <= maxW
+		if line != "" && !hang && text.Advance(next, face) > maxW {
 			out = append(out, line)
 			next = string(r)
 		}
@@ -93,12 +95,13 @@ func (s *mapCheckScene) Update(dt float64) Scene {
 		return s
 	}
 	maxScroll := max(len(s.lines)-s.visibleLines(), 0)
-	switch {
-	case inpututil.IsKeyJustPressed(ebiten.KeyArrowDown) || inpututil.IsKeyJustPressed(ebiten.KeyPageDown):
-		s.scroll = min(s.scroll+3, maxScroll)
-	case inpututil.IsKeyJustPressed(ebiten.KeyArrowUp) || inpututil.IsKeyJustPressed(ebiten.KeyPageUp):
-		s.scroll = max(s.scroll-3, 0)
+	step := menuStepY() * 3
+	if inpututil.IsKeyJustPressed(ebiten.KeyPageDown) {
+		step = s.visibleLines()
+	} else if inpututil.IsKeyJustPressed(ebiten.KeyPageUp) {
+		step = -s.visibleLines()
 	}
+	s.scroll = max(0, min(s.scroll+step, maxScroll))
 	if _, wy := ebiten.Wheel(); wy != 0 {
 		if wy < 0 {
 			s.scroll = min(s.scroll+2, maxScroll)

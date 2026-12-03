@@ -14,49 +14,31 @@ func menuItemVisibleRowCount(itemCount int) int {
 	return min(visibleRows, itemCount)
 }
 
-func (m *MenuScene) syncItemListFirstVisible(itemCount int) {
-	visibleRows := menuItemVisibleRowCount(itemCount)
-	maxOffset := max(float64(itemCount-visibleRows), 0)
-	m.itemListScrollTarget = max(0, min(m.itemListScrollTarget, maxOffset))
-	first := int(math.Floor(m.itemListScrollTarget))
-	if m.itemListIndex < first {
-		m.itemListScrollTarget = float64(m.itemListIndex)
-	} else if m.itemListIndex >= first+visibleRows {
-		m.itemListScrollTarget = float64(m.itemListIndex - visibleRows + 1)
-	}
-}
-
-func (m *MenuScene) clampItemSelectionToScroll(itemCount int) {
-	first := int(math.Floor(m.itemListScrollTarget))
-	last := min(first+menuItemVisibleRowCount(itemCount), itemCount)
-	m.itemListIndex = max(first, min(m.itemListIndex, last-1))
+// showSelectedItem は、選んでいるアイテムが見える所までスクロールさせる。
+func (m *MenuScene) showSelectedItem(itemCount int) {
+	m.itemListScroll.showRow(m.itemListIndex, menuItemVisibleRowCount(itemCount), itemCount)
 }
 
 func (m *MenuScene) rememberItemListIndex() {
 	m.game.LastItemListIndex = m.itemListIndex
 }
 
-func (m *MenuScene) updateItemListScrollBar(itemCount int) bool {
+func (m *MenuScene) itemListScrollArea(itemCount int) scrollArea {
 	visibleRows := menuItemVisibleRowCount(itemCount)
-	maxOffset := max(float64(itemCount-visibleRows), 0)
-	firstVisible := int(math.Floor(m.itemListScrollOffset))
-	lastVisible := min(firstVisible+visibleRows, itemCount)
-	barX, trackY, trackHeight, _, thumbH, ok := menuItemScrollBarGeometryAtOffset(itemCount, firstVisible, lastVisible, m.itemListScrollOffset)
-	hitbox := tapRect{}
-	if ok {
-		hitbox = scrollBarHitbox(barX, trackY, scrollBarCursorWidth, trackHeight, itemScrollBarTouchPadX)
+	first := int(m.itemListScroll.offset)
+	last := min(first+visibleRows, itemCount)
+	viewport := m.menuItemListViewport(itemCount)
+	area := scrollArea{
+		maxOffset: float64(itemCount - visibleRows),
+		unitPx:    itemRowGapY,
+		wheel:     viewport,
+		drag:      viewport,
 	}
-
-	position, changed, handled := updateScrollBarPosition(
-		&m.itemScrollBarDrag, hitbox, thumbH, m.itemListScrollOffset, maxOffset,
-	)
-	if changed {
-		m.itemListScrollOffset = position
-		m.itemListScrollTarget = m.itemListScrollOffset
-		m.clampItemSelectionToScroll(itemCount)
-		m.rememberItemListIndex()
+	if barX, trackY, trackHeight, _, thumbH, ok := menuItemScrollBarGeometryAtOffset(itemCount, first, last, m.itemListScroll.offset); ok {
+		area.bar = scrollBarHitbox(barX, trackY, scrollBarCursorWidth, trackHeight, itemScrollBarTouchPadX)
+		area.thumbH = thumbH
 	}
-	return handled
+	return area
 }
 
 func (m *MenuScene) menuItemListViewport(itemCount int) tapRect {
@@ -76,51 +58,12 @@ func (m *MenuScene) hitTestItemListPoint(itemCount int, p touchPoint) (int, bool
 	if !viewport.contains(p) {
 		return -1, false
 	}
-	offsetPixels := m.itemListScrollOffset * itemRowGapY
+	offsetPixels := m.itemListScroll.offset * itemRowGapY
 	row := int(math.Round((p.y - itemRowStartY + offsetPixels) / itemRowGapY))
 	if row < 0 || row >= itemCount {
 		return -1, false
 	}
 	return row, true
-}
-
-func (m *MenuScene) updateItemListScroll(dt float64, itemCount int) (int, bool, bool) {
-	visibleRows := menuItemVisibleRowCount(itemCount)
-	maxOffset := max(float64(itemCount-visibleRows), 0)
-	m.itemListScrollTarget = max(0, min(m.itemListScrollTarget, maxOffset))
-	m.itemListScrollOffset = approachScrollPosition(m.itemListScrollOffset, m.itemListScrollTarget, dt, maxOffset)
-
-	if m.updateItemListScrollBar(itemCount) {
-		return -1, false, true
-	}
-
-	viewport := m.menuItemListViewport(itemCount)
-	if wheelY := wheelDeltaInViewport(viewport); wheelY != 0 && maxOffset > 0 {
-		m.itemListScrollTarget = scrollPositionByWheel(m.itemListScrollTarget, wheelY, maxOffset, itemRowGapY)
-		m.clampItemSelectionToScroll(itemCount)
-		m.rememberItemListIndex()
-		return -1, false, true
-	}
-
-	delta := m.itemListDrag.step(viewport.x, viewport.y, viewport.w, viewport.h)
-	if delta != 0 {
-		m.itemListScrollOffset = scrollPositionAfterDrag(m.itemListScrollOffset, -delta/itemRowGapY, 0, maxOffset)
-		m.itemListScrollTarget = m.itemListScrollOffset
-		m.clampItemSelectionToScroll(itemCount)
-		m.rememberItemListIndex()
-	}
-	if m.itemListDrag.active {
-		return -1, false, true
-	}
-	if m.itemListDrag.justTapped {
-		if idx, ok := m.hitTestItemListPoint(itemCount, touchPoint{m.itemListDrag.tapX, m.itemListDrag.tapY}); ok {
-			return idx, true, false
-		}
-	}
-	if delta != 0 {
-		return -1, false, true
-	}
-	return -1, false, false
 }
 
 func menuItemScrollBarGeometryAtOffset(itemCount, firstVisible, lastVisible int, scrollOffset float64) (barX, trackY, trackHeight, thumbY, thumbH float64, ok bool) {
@@ -152,8 +95,7 @@ func itemUsableInField(slot InventorySlot) bool {
 func (m *MenuScene) clampItemListIndex(itemCount int) {
 	if itemCount <= 0 {
 		m.itemListIndex = 0
-		m.itemListScrollOffset = 0
-		m.itemListScrollTarget = 0
+		m.itemListScroll.jumpTo(0)
 		return
 	}
 	if m.itemListIndex >= itemCount {
@@ -180,32 +122,31 @@ func (m *MenuScene) updateItemList(dt float64) {
 	}
 	m.clampItemListIndex(len(items))
 
-	if isMenuDownRepeat() {
-		if moveListIndex(&m.itemListIndex, 1, len(items)) {
-			m.rememberItemListIndex()
-			m.game.Audio.PlaySEByKey("cursor")
-		}
+	if moveListIndex(&m.itemListIndex, menuStepY(), len(items)) {
+		m.rememberItemListIndex()
+		m.game.Audio.PlaySEByKey("cursor")
 	}
-	if isMenuUpRepeat() {
-		if moveListIndex(&m.itemListIndex, -1, len(items)) {
-			m.rememberItemListIndex()
-			m.game.Audio.PlaySEByKey("cursor")
-		}
+	m.showSelectedItem(len(items))
+	scroll := m.itemListScroll.update(dt, m.itemListScrollArea(len(items)))
+	if scroll.moved {
+		m.itemListIndex = m.itemListScroll.visibleRow(m.itemListIndex, menuItemVisibleRowCount(len(items)), len(items))
+		m.rememberItemListIndex()
 	}
-	m.syncItemListFirstVisible(len(items))
-	idx, tapped, handled := m.updateItemListScroll(dt, len(items))
-	if handled {
+	if scroll.busy {
 		return
 	}
 
-	if tapped {
-		if idx != m.itemListIndex {
-			m.game.Audio.PlaySEByKey("cursor")
+	tapped := false
+	if scroll.tapped {
+		var idx int
+		if idx, tapped = m.hitTestItemListPoint(len(items), scroll.tap); tapped {
+			if idx != m.itemListIndex {
+				m.game.Audio.PlaySEByKey("cursor")
+			}
+			m.itemListIndex = idx
+			m.rememberItemListIndex()
+			m.showSelectedItem(len(items))
 		}
-		m.itemListIndex = idx
-		m.rememberItemListIndex()
-		m.syncItemListFirstVisible(len(items))
-		tapped = true
 	}
 	if !isConfirmKeyPressed() && !tapped {
 		return
@@ -272,14 +213,17 @@ func (m *MenuScene) updateItemTarget(dt float64) {
 		m.itemTargetIndex = firstValidItemTarget(m.game, def, m.itemTargetIndex)
 	}
 	m.itemTargetIndex = clampMenuItemTargetIndex(m.itemTargetIndex, partySize, allowSingle, allowAll)
+	if moveAmongOptions(&m.itemTargetIndex, menuStepY(), itemTargetOptions(m.game, def)) {
+		m.game.Audio.PlaySEByKey("cursor")
+	}
 
+	// 対象を選んでいる間は、左の一覧は見るためだけにスクロールする。
 	items := m.menuItems()
-	m.syncItemListFirstVisible(len(items))
-	idx, tapped, handled := m.updateItemListScroll(dt, len(items))
-	if handled {
+	scroll := m.itemListScroll.update(dt, m.itemListScrollArea(len(items)))
+	if scroll.busy {
 		return
 	}
-	if tapped {
+	if idx, ok := m.hitTestItemListPoint(len(items), scroll.tap); ok && scroll.tapped {
 		if items[idx].ItemID != m.pendingItemID {
 			if !itemUsableInField(items[idx]) {
 				return
@@ -287,34 +231,17 @@ func (m *MenuScene) updateItemTarget(dt float64) {
 			m.game.Audio.PlaySEByKey("decide")
 			m.itemListIndex = idx
 			m.rememberItemListIndex()
-			m.syncItemListFirstVisible(len(items))
+			m.showSelectedItem(len(items))
 			m.beginItemTarget(items[idx].ItemID)
 		}
 		return
-	}
-
-	if allowSingle {
-		optionCount := partySize
-		if allowAll {
-			optionCount = partySize + 1
-		}
-		if isMenuUpRepeat() {
-			if moveListIndex(&m.itemTargetIndex, -1, optionCount) {
-				m.game.Audio.PlaySEByKey("cursor")
-			}
-		}
-		if isMenuDownRepeat() {
-			if moveListIndex(&m.itemTargetIndex, 1, optionCount) {
-				m.game.Audio.PlaySEByKey("cursor")
-			}
-		}
 	}
 
 	tappedIdx, tappedOk := m.hitTestPartyRows(allowAll)
 	if tappedOk && tappedIdx < partySize && !allowSingle {
 		tappedOk = false
 	}
-	tapped = tapSelect(tappedIdx, tappedOk, &m.itemTargetIndex, m.game.Audio)
+	tapped := tapSelect(tappedIdx, tappedOk, &m.itemTargetIndex, m.game.Audio)
 
 	if !isConfirmKeyPressed() && !tapped {
 		return

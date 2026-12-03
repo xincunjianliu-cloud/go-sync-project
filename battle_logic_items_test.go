@@ -250,8 +250,8 @@ func TestBattleItemPointHitTestMatchesFractionalScroll(t *testing.T) {
 	panel := ebiten.NewImage(190, 253)
 	defer panel.Deallocate()
 	scene := &BattleScene{
-		game:             &Game{SkillPanelImg: panel},
-		itemScrollOffset: 1.5,
+		game:       &Game{SkillPanelImg: panel},
+		itemScroll: scrollView{offset: 1.5},
 	}
 	_, windowY, _, _ := scene.battleSubPanelOrigin()
 	viewport := scene.battleItemListViewport(12)

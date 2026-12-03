@@ -80,6 +80,9 @@ type pendingPlayerHit struct {
 	crit bool
 	// nonLethal hits never take the enemy below 1 HP.
 	nonLethal bool
+	// scan reveals the enemy's HP and weaknesses (みやぶる) when the hit
+	// lands, i.e. once the caster's animation has finished.
+	scan bool
 }
 
 type rewindSnapshot struct {
@@ -479,6 +482,10 @@ type BattleScene struct {
 	rewindSnapshot          rewindSnapshot
 	pendingDamage2Scheduled bool
 
+	// talk は会話の途中で始まった戦闘のとき、勝った後に続ける会話。この
+	// 戦闘からは逃げられない。それ以外の戦闘ではnil。
+	talk *talkResume
+
 	originMap   string
 	originX     float64
 	originY     float64
@@ -535,14 +542,11 @@ type BattleScene struct {
 	pendingSkill   int
 	pendingSynergy bool
 
-	itemIndex         int
-	itemFirstVisible  int
-	itemScrollBarDrag dragScrollState
-	itemScrollOffset  float64
-	itemScrollTarget  float64
-	itemListDrag      dragScrollState
-	pendingItemID     string
-	itemTargetIndex   int
+	itemIndex        int
+	itemFirstVisible int
+	itemScroll       scrollView
+	pendingItemID    string
+	itemTargetIndex  int
 
 	skillLevelCursors [partySize][8]int
 	healTargetIndex   int

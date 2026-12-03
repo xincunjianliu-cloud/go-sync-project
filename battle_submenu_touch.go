@@ -21,6 +21,8 @@ const (
 	battleSubRowHeight          = 35.0
 	battleSubCountLocalX        = 176.0 // アイテムの個数(右端)
 	battleSubItemCountGap       = 5.0   // 名前と個数の間
+	battleSubItemFontSize       = 18.0
+	battleSubItemCenterY        = battleSubItemFontSize / 2 // アイテムの文字の真ん中(文字の上端から)
 	battleSubSkillFontSize      = 18.0
 	battleItemScrollBarRightGap = 6.0
 	battleItemScrollBarTrackH   = 198.5
@@ -145,9 +147,19 @@ func (s *BattleScene) battleItemListViewport(itemCount int) tapRect {
 	if hasScrollBar {
 		right = min(right, barX-itemScrollBarTouchPadX)
 	}
-	top := windowY + battleSubLabelLocalY - battleSubRowHeight/2
+	// 行の真ん中に文字が来るようにする。ずれると、スクロール中に上下の切れ方が偏る。
+	top := windowY + battleSubLabelLocalY + battleSubItemCenterY - battleSubRowHeight/2
 	height := min(float64(visibleRows)*battleSubRowHeight, panelBottom-top)
 	return tapRect{x: windowX, y: top, w: right - windowX, h: height}
+}
+
+// battleItemListClip はアイテムの文字を描く範囲。スクロールで隠れる行を切るだけなので、
+// 横は画面全体にする。押せる範囲をそのまま使うと、パネルの左に出る「▶」と、
+// スクロールバーのそばの個数が切れる。
+func (s *BattleScene) battleItemListClip(itemCount int) tapRect {
+	clip := s.battleItemListViewport(itemCount)
+	clip.x, clip.w = 0, gameWidth
+	return clip
 }
 
 func (s *BattleScene) hitTestBattleItemPoint(itemCount int, p touchPoint) (int, bool) {
@@ -155,11 +167,7 @@ func (s *BattleScene) hitTestBattleItemPoint(itemCount int, p touchPoint) (int, 
 	if !viewport.contains(p) {
 		return -1, false
 	}
-	_, windowY, _, _ := s.battleSubPanelOrigin()
-	firstRow := int(math.Floor(s.itemScrollOffset))
-	offsetInRow := s.itemScrollOffset - float64(firstRow)
-	row := int(math.Round((p.y-windowY-battleSubLabelLocalY)/battleSubRowHeight + offsetInRow))
-	index := firstRow + row
+	index := int(math.Floor((p.y-viewport.y)/battleSubRowHeight + s.itemScroll.offset))
 	if index < 0 || index >= itemCount {
 		return -1, false
 	}

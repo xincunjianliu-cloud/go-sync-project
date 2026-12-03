@@ -40,11 +40,11 @@ func skillUpgradeTutorialBody(page int) string {
 			"新たな効果が付与されることもあります。\n" +
 			"またそのスキルに関連したステータスが上昇します。"
 	case skillUpgradeTutorialPageKnockbackExample:
-		return "例えば「強撃」をレベル２に強化すると、\n" +
+		return "例えば「" + skillUpgradeTutorialSkillName() + "」をレベル2に強化すると、\n" +
 			"攻撃力アップに加えて敵をノックバックさせる\n" +
 			"効果が付与されます。"
 	case skillUpgradeTutorialPageAttackStatExample:
-		return "また「強撃」のような攻撃系スキルを強化すると、\n" +
+		return "また「" + skillUpgradeTutorialSkillName() + "」のような攻撃系スキルを強化すると、\n" +
 			"それに伴ってキャラクターの攻撃ステータスも\n" +
 			"上昇します。"
 	default:
@@ -54,15 +54,21 @@ func skillUpgradeTutorialBody(page int) string {
 }
 
 // skillUpgradeTutorialCharIdx/SkillIdx pick a single real character+skill
-// (the hero's 強撃) as the tutorial's live example on every mockup page, so
+// (the hero's first skill) as the tutorial's live example on every mockup page, so
 // the name/levels/costs shown always come from this game's real data
-// instead of invented placeholder text. 強撃 is always unlocked from level
+// instead of invented placeholder text. It is always unlocked from level
 // 1, so the tutorial always has something to show regardless of the
 // player's actual progress.
 const (
 	skillUpgradeTutorialCharIdx  = 0
 	skillUpgradeTutorialSkillIdx = 0
 )
+
+// skillUpgradeTutorialSkillName は説明文に出すスキル名。skill_data.go の名前を
+// 変えれば、説明文もそのまま変わる。
+func skillUpgradeTutorialSkillName() string {
+	return characterSkillSets[skillUpgradeTutorialCharIdx][skillUpgradeTutorialSkillIdx].Name
+}
 
 // skillUpgradeTutorialMockLevel is the skill level briefly forced onto the
 // example above while its mockup pages render, so the "next level" gauge,

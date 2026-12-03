@@ -3,24 +3,12 @@
     "first": {
       "commands": [
         {
-          "speaker": "SYSTEM_COMMAND",
-          "text": "STOP_BGM"
-        },
-        {
           "speaker": "player1",
           "text": "テスト"
         },
         {
-          "speaker": "SYSTEM_COMMAND",
-          "text": "STOP_BGM"
-        },
-        {
           "speaker": "player3",
           "text": "テスト"
-        },
-        {
-          "speaker": "SYSTEM_COMMAND",
-          "text": "STOP_BGM"
         },
         {
           "speaker": "player2",
@@ -28,207 +16,107 @@
         },
         {
           "speaker": "SYSTEM_COMMAND",
-          "text": "STOP_BGM"
+          "text": "SET_BACKGROUND_"
         },
         {
           "speaker": "player4",
           "text": "テスト"
         },
         {
-          "speaker": "SYSTEM_COMMAND",
-          "text": "STOP_BGM"
+          "speaker": "",
+          "text": ""
         },
         {
           "speaker": "",
           "text": ""
         },
         {
-          "speaker": "SYSTEM_COMMAND",
-          "text": "STOP_BGM"
+          "speaker": "",
+          "text": ""
         },
         {
           "speaker": "",
           "text": ""
         },
         {
-          "speaker": "SYSTEM_COMMAND",
-          "text": "STOP_BGM"
+          "speaker": "",
+          "text": ""
         },
         {
           "speaker": "",
           "text": ""
         },
         {
-          "speaker": "SYSTEM_COMMAND",
-          "text": "STOP_BGM"
+          "speaker": "",
+          "text": ""
         },
         {
           "speaker": "",
           "text": ""
         },
         {
-          "speaker": "SYSTEM_COMMAND",
-          "text": "STOP_BGM"
+          "speaker": "",
+          "text": ""
         },
         {
           "speaker": "",
           "text": ""
         },
         {
-          "speaker": "SYSTEM_COMMAND",
-          "text": "STOP_BGM"
+          "speaker": "",
+          "text": ""
         },
         {
           "speaker": "",
           "text": ""
         },
         {
-          "speaker": "SYSTEM_COMMAND",
-          "text": "STOP_BGM"
+          "speaker": "",
+          "text": ""
         },
         {
           "speaker": "",
           "text": ""
         },
         {
-          "speaker": "SYSTEM_COMMAND",
-          "text": "STOP_BGM"
+          "speaker": "",
+          "text": ""
         },
         {
           "speaker": "",
           "text": ""
         },
         {
-          "speaker": "SYSTEM_COMMAND",
-          "text": "STOP_BGM"
+          "speaker": "",
+          "text": ""
         },
         {
           "speaker": "",
           "text": ""
         },
         {
-          "speaker": "SYSTEM_COMMAND",
-          "text": "STOP_BGM"
+          "speaker": "",
+          "text": ""
         },
         {
           "speaker": "",
           "text": ""
         },
         {
-          "speaker": "SYSTEM_COMMAND",
-          "text": "STOP_BGM"
+          "speaker": "",
+          "text": ""
         },
         {
           "speaker": "",
           "text": ""
         },
         {
-          "speaker": "SYSTEM_COMMAND",
-          "text": "STOP_BGM"
-        },
-        {
           "speaker": "",
           "text": ""
         },
         {
-          "speaker": "SYSTEM_COMMAND",
-          "text": "STOP_BGM"
-        },
-        {
           "speaker": "",
           "text": ""
-        },
-        {
-          "speaker": "SYSTEM_COMMAND",
-          "text": "STOP_BGM"
-        },
-        {
-          "speaker": "",
-          "text": ""
-        },
-        {
-          "speaker": "SYSTEM_COMMAND",
-          "text": "STOP_BGM"
-        },
-        {
-          "speaker": "",
-          "text": ""
-        },
-        {
-          "speaker": "SYSTEM_COMMAND",
-          "text": "STOP_BGM"
-        },
-        {
-          "speaker": "",
-          "text": ""
-        },
-        {
-          "speaker": "SYSTEM_COMMAND",
-          "text": "STOP_BGM"
-        },
-        {
-          "speaker": "",
-          "text": ""
-        },
-        {
-          "speaker": "SYSTEM_COMMAND",
-          "text": "STOP_BGM"
-        },
-        {
-          "speaker": "",
-          "text": ""
-        },
-        {
-          "speaker": "SYSTEM_COMMAND",
-          "text": "STOP_BGM"
-        },
-        {
-          "speaker": "",
-          "text": ""
-        },
-        {
-          "speaker": "SYSTEM_COMMAND",
-          "text": "STOP_BGM"
-        },
-        {
-          "speaker": "",
-          "text": ""
-        },
-        {
-          "speaker": "SYSTEM_COMMAND",
-          "text": "STOP_BGM"
-        },
-        {
-          "speaker": "",
-          "text": ""
-        },
-        {
-          "speaker": "SYSTEM_COMMAND",
-          "text": "STOP_BGM"
-        },
-        {
-          "speaker": "",
-          "text": ""
-        },
-        {
-          "speaker": "SYSTEM_COMMAND",
-          "text": "STOP_BGM"
-        },
-        {
-          "speaker": "",
-          "text": ""
-        },
-        {
-          "speaker": "SYSTEM_COMMAND",
-          "text": "STOP_BGM"
-        },
-        {
-          "speaker": "",
-          "text": ""
-        },
-        {
-          "speaker": "SYSTEM_COMMAND",
-          "text": "STOP_BGM"
         },
         {
           "speaker": "",
@@ -237,7 +125,8 @@
       ],
       "speakerSlots": {
         "player1": 0
-      }
+      },
+      "background": "黒背景"
     }
   }
 }

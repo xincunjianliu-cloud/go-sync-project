@@ -478,6 +478,11 @@ func (g *Game) Update() error {
 	fieldMobileControlsEnabled = g.MobileMode && inFieldScene
 	uiMobileArrowsEnabled = g.MobileMode
 
+	menuKeys.update(readMenuKeyInput())
+	if g.fadeMode != FadeNone {
+		menuKeys.wait()
+	}
+
 	g.updateMouseCursorVisibility(dt)
 	g.updateFullscreenShortcut()
 	g.updateAutoFullscreen()
@@ -544,9 +549,18 @@ func (g *Game) ChangeSceneWithFade(nextScene Scene, durationSeconds float64) {
 	g.fadeAlpha = 0.0
 	g.fadeSpeed = 1.0 / durationSeconds
 	if bs, ok := nextScene.(bgmScene); ok {
-		path, fadeIn, hardCut := bs.desiredBGM(durationSeconds)
-		g.Audio.FadeOutThenPlay(path, durationSeconds, fadeIn, hardCut)
+		g.switchToSceneBGM(bs, durationSeconds)
 	}
+}
+
+// switchToSceneBGM は遷移先が希望する曲へ切り替える(空なら無音にする)。
+func (g *Game) switchToSceneBGM(bs bgmScene, durationSeconds float64) {
+	path, fadeIn, hardCut := bs.desiredBGM(durationSeconds)
+	if path == "" {
+		g.Audio.FadeOutBGM(durationSeconds)
+		return
+	}
+	g.Audio.FadeOutThenPlay(path, durationSeconds, fadeIn, hardCut)
 }
 
 // ChangeSceneWhenReady は、フィールド段階の画像が読み込み終わっていないと
@@ -630,8 +644,7 @@ func (g *Game) updateSceneLoading() {
 		// BGMは待っている間も流し続け(ロード地点では暗転と一緒にフェード
 		// アウト済み)、遷移先が決まった時点で切り替える。
 		if bs, ok := next.(bgmScene); ok {
-			path, fadeIn, hardCut := bs.desiredBGM(g.pendingDuration)
-			g.Audio.FadeOutThenPlay(path, g.pendingDuration, fadeIn, hardCut)
+			g.switchToSceneBGM(bs, g.pendingDuration)
 		}
 	}
 	if g.Audio.IsLoading() {

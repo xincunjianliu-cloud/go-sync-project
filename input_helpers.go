@@ -5,70 +5,8 @@ import (
 	"github.com/hajimehoshi/ebiten/v2/inpututil"
 )
 
-func isMenuUpPressed() bool {
-	return inpututil.IsKeyJustPressed(ebiten.KeyUp) || inpututil.IsKeyJustPressed(ebiten.KeyW)
-}
-
-func isMenuDownPressed() bool {
-	return inpututil.IsKeyJustPressed(ebiten.KeyDown) || inpututil.IsKeyJustPressed(ebiten.KeyS)
-}
-
-func isMenuLeftPressed() bool {
-	return inpututil.IsKeyJustPressed(ebiten.KeyLeft) || inpututil.IsKeyJustPressed(ebiten.KeyA)
-}
-
-func isMenuRightPressed() bool {
-	return inpututil.IsKeyJustPressed(ebiten.KeyRight) || inpututil.IsKeyJustPressed(ebiten.KeyD)
-}
-
-const (
-	menuCursorRepeatDelayTicks    = 20
-	menuCursorRepeatIntervalTicks = 5
-)
-
-func keysRepeatFire(keys ...ebiten.Key) bool {
-	ticks := 0
-	for _, k := range keys {
-		if d := inpututil.KeyPressDuration(k); d > ticks {
-			ticks = d
-		}
-	}
-	return repeatFires(ticks, menuCursorRepeatDelayTicks, menuCursorRepeatIntervalTicks)
-}
-
-func isMenuUpRepeat() bool {
-	return keysRepeatFire(ebiten.KeyUp, ebiten.KeyW)
-}
-
-func isMenuDownRepeat() bool {
-	return keysRepeatFire(ebiten.KeyDown, ebiten.KeyS)
-}
-
-func moveBinaryChoiceIndex(index *int, up, down bool) bool {
-	if up {
-		return moveListIndex(index, -1, 2)
-	}
-	if down {
-		return moveListIndex(index, 1, 2)
-	}
-	return false
-}
-
 func isMenuCloseKeyPressed() bool {
 	return inpututil.IsKeyJustPressed(ebiten.KeyM)
-}
-
-func repeatFires(ticks, delay, every int) bool {
-	if ticks <= 0 {
-		return false
-	}
-	if ticks == 1 {
-		return true
-	}
-	if ticks <= delay {
-		return false
-	}
-	return (ticks-delay)%every == 0
 }
 
 // Alt+Enterはフルスクリーン切り替え(updateFullscreenShortcut)に使うので、

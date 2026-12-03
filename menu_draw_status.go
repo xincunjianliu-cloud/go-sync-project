@@ -219,43 +219,20 @@ func loadSlots(game *Game, data *[saveSlotCount]*SaveData, thumbs *[saveSlotCoun
 	}
 }
 
-// updateSlotKeys は上下キーで選ぶスロットを動かし、見える位置までスクロールさせる。
-func updateSlotKeys(game *Game, index *int, scrollTarget *float64, saveMode bool) {
-	move := func(dir int) {
-		if next := stepSlotIndex(*index, dir, saveMode); next != *index {
-			*index = next
-			game.Audio.PlaySEByKey("cursor")
-		}
-		*scrollTarget = float64(clampSlotScrollTopForMode(int(*scrollTarget), *index, saveMode))
-	}
-	if isMenuUpRepeat() {
-		move(-1)
-	}
-	if isMenuDownRepeat() {
-		move(1)
-	}
+// showSlotAtOnce は、画面を開いたときに選んでいるスロットが見える位置から始める。
+func showSlotAtOnce(view *scrollView, index int, saveMode bool) {
+	*view = scrollView{}
+	view.showRow(index-slotListFirstIndex(saveMode), slotsPerPageView, slotListItemCount(saveMode))
+	view.offset = view.target
 }
 
-func clampSlotScrollTopForMode(scrollTop, selectedIndex int, saveMode bool) int {
-	selectedPosition := selectedIndex - slotListFirstIndex(saveMode)
-	if selectedPosition < scrollTop {
-		scrollTop = selectedPosition
-	} else if selectedPosition > scrollTop+slotsPerPageView-1 {
-		scrollTop = selectedPosition - slotsPerPageView + 1
-	}
-	if scrollTop < 0 {
-		scrollTop = 0
-	} else if maxScrollTop := slotListMaxScrollTop(saveMode); scrollTop > maxScrollTop {
-		scrollTop = maxScrollTop
-	}
-	return scrollTop
-}
-
-func drawSlotList(screen *ebiten.Image, g *Game, selectedIndex int, slotData [saveSlotCount]*SaveData, slotThumbs [saveSlotCount]*ebiten.Image, scrollTop int, cardStartX, cardStartY, dragOffsetY float64, saveMode bool) {
+func drawSlotList(screen *ebiten.Image, g *Game, selectedIndex int, slotData [saveSlotCount]*SaveData, slotThumbs [saveSlotCount]*ebiten.Image, scrollOffset, cardStartX, cardStartY float64, saveMode bool) {
 
 	cardH := float64(g.SaveThumbFrameImg.Bounds().Dy())
 	cardW := float64(g.SaveThumbFrameImg.Bounds().Dx())
 	itemCount := slotListItemCount(saveMode)
+	scrollTop := int(scrollOffset)
+	dragOffsetY := -(scrollOffset - float64(scrollTop)) * cardH
 
 	listRect := image.Rect(int(cardStartX), int(cardStartY), int(cardStartX+cardW), int(cardStartY+cardH*slotsPerPageView))
 	dst := screen.SubImage(listRect).(*ebiten.Image)
@@ -311,39 +288,27 @@ func drawSlotList(screen *ebiten.Image, g *Game, selectedIndex int, slotData [sa
 			drawText(dst, d.SavedAt, slotTextFace, tx, ty+slotTextLineGap*2, uiColorText)
 
 			playTime := FormatPlayTime(d.PlayTime)
-			drawText(dst, playTime, slotTextFace, thumbX-text.Advance(playTime, slotTextFace)-slotTextThumbGap, ty+slotTextLineGap, uiColorText)
+			drawText(dst, playTime, slotTextFace, thumbX-text.Advance(playTime, slotTextFace)-slotTextThumbGap, ty+slotTextLineGap*2, uiColorText)
 		}
 	}
 
 	barX := scrollBarX + (cardStartX - slotCardStartX)
 	barTop := slotScrollBarTop(cardStartY)
-	drawSaveScrollBar(screen, float64(scrollTop)-dragOffsetY/cardH, barX, barTop, slotListMaxScrollTop(saveMode))
+	drawSaveScrollBar(screen, scrollOffset, barX, barTop, slotListMaxScrollTop(saveMode))
 }
 
-func hitTestSlotList(g *Game, tapX, tapY float64, scrollTop int, dragOffsetY, cardStartX, cardStartY float64, saveMode bool) (int, bool) {
+func hitTestSlotList(g *Game, tap touchPoint, scrollOffset, cardStartX, cardStartY float64, saveMode bool) (int, bool) {
 	cardW := float64(g.SaveThumbFrameImg.Bounds().Dx())
 	cardH := float64(g.SaveThumbFrameImg.Bounds().Dy())
-	itemCount := slotListItemCount(saveMode)
-
-	var rects []tapRect
-	var absIdx []int
-	for dispIdx := range slotsPerPageView {
-		position := scrollTop + dispIdx
-		if position >= itemCount {
-			break
-		}
-		i := slotIndexAtListPosition(saveMode, position)
-		cardY := cardStartY + dragOffsetY + float64(dispIdx)*(cardH+slotCardGapY)
-		rects = append(rects, tapRect{x: cardStartX, y: cardY, w: cardW, h: cardH})
-		absIdx = append(absIdx, i)
+	viewport := tapRect{x: cardStartX, y: cardStartY, w: cardW, h: cardH * slotsPerPageView}
+	if cardH <= 0 || !viewport.contains(tap) {
+		return -1, false
 	}
-	p := touchPoint{tapX, tapY}
-	for i, r := range rects {
-		if r.contains(p) {
-			return absIdx[i], true
-		}
+	position := int((tap.y-cardStartY)/cardH + scrollOffset)
+	if position >= slotListItemCount(saveMode) {
+		return -1, false
 	}
-	return -1, false
+	return slotIndexAtListPosition(saveMode, position), true
 }
 
 func drawConfirmDialog(screen *ebiten.Image, game *Game, message string, selectedIndex int, horizontalOffset float64, showChoices ...bool) {
@@ -441,64 +406,46 @@ func slotScrollBarRect(cardStartX, cardStartY float64) (x, y, w, h float64) {
 	return
 }
 
-func updateSlotListScroll(dt float64, game *Game, scrollBarDrag, listDrag *dragScrollState, scrollTop *int, dragAccum, scrollTarget *float64, cardStartX, cardStartY, dragLeft float64, saveMode bool) (int, bool) {
-	cardHeight := float64(game.SaveThumbFrameImg.Bounds().Dy())
-	maxScrollTop := slotListMaxScrollTop(saveMode)
-	if cardHeight <= 0 {
-		return -1, false
+// updateSlotSelection はセーブスロットの一覧の操作。決定したらtrueを返す。
+// キーで選んで決定キー、またはスロットを1回タップで決まる。
+func updateSlotSelection(dt float64, game *Game, view *scrollView, index *int, cardStartX, cardStartY, dragLeft float64, saveMode bool) bool {
+	first := slotListFirstIndex(saveMode)
+	itemCount := slotListItemCount(saveMode)
+	moveTo := func(next int) {
+		if next != *index {
+			*index = next
+			game.Audio.PlaySEByKey("cursor")
+		}
+		view.showRow(next-first, slotsPerPageView, itemCount)
 	}
-	maxOffset := float64(maxScrollTop)
-	*scrollTarget = max(0, min(*scrollTarget, maxOffset))
-	position := float64(*scrollTop) - *dragAccum/cardHeight
-	position = approachScrollPosition(position, *scrollTarget, dt, maxOffset)
-	setSlotScrollPosition(position, scrollTop, dragAccum, cardHeight, maxOffset)
+	if step := menuStepY(); step != 0 {
+		moveTo(stepSlotIndex(*index, step, saveMode))
+	}
 
+	cardW := float64(game.SaveThumbFrameImg.Bounds().Dx())
+	cardH := float64(game.SaveThumbFrameImg.Bounds().Dy())
 	barX, barY, barW, barH := slotScrollBarRect(cardStartX, cardStartY)
-	scrollBarHandled := updateSlotScrollBar(
-		scrollBarDrag, scrollTop, dragAccum, scrollTarget, maxScrollTop, cardHeight,
-		tapRect{x: barX, y: barY, w: barW, h: barH},
-	)
-	cardWidth := float64(game.SaveThumbFrameImg.Bounds().Dx())
-	viewport := tapRect{x: cardStartX, y: cardStartY, w: cardWidth, h: cardHeight * slotsPerPageView}
-	if wheelY := wheelDeltaInViewport(viewport); wheelY != 0 && !scrollBarHandled {
-		*scrollTarget = scrollPositionByWheel(*scrollTarget, wheelY, maxOffset, cardHeight)
+	result := view.update(dt, scrollArea{
+		maxOffset: float64(slotListMaxScrollTop(saveMode)),
+		unitPx:    cardH,
+		wheel:     tapRect{x: cardStartX, y: cardStartY, w: cardW, h: cardH * slotsPerPageView},
+		drag:      tapRect{x: dragLeft, y: cardStartY, w: barX - dragLeft, h: cardH * slotsPerPageView},
+		bar:       tapRect{x: barX, y: barY, w: barW, h: barH},
+		thumbH:    scrollBarCursorH,
+	})
+	if result.moved {
+		*index = first + view.visibleRow(*index-first, slotsPerPageView, itemCount)
 	}
-
-	dragRight := slotScrollBarX(cardStartX) - scrollBarTouchPad
-	moveAmt := listDrag.step(dragLeft, cardStartY, dragRight-dragLeft, cardHeight*slotsPerPageView)
-	tappedIndex, tapped := -1, false
-	if listDrag.justTapped {
-		tappedIndex, tapped = hitTestSlotList(
-			game, listDrag.tapX, listDrag.tapY, *scrollTop, *dragAccum, cardStartX, cardStartY, saveMode,
-		)
-	}
-	if !scrollBarHandled && moveAmt != 0 {
-		position = scrollPositionAfterDrag(float64(*scrollTop)-*dragAccum/cardHeight, -moveAmt/cardHeight, 0, maxOffset)
-		setSlotScrollPosition(position, scrollTop, dragAccum, cardHeight, maxOffset)
-		*scrollTarget = position
-	}
-	return tappedIndex, tapped
-}
-
-func updateSlotScrollBar(drag *dragScrollState, scrollTop *int, dragAccum, scrollTarget *float64, maxScrollTop int, cardHeight float64, hitbox tapRect) bool {
-	if cardHeight <= 0 {
+	if result.busy {
 		return false
 	}
-	position := float64(*scrollTop) - *dragAccum/cardHeight
-	position, changed, handled := updateScrollBarPosition(
-		drag, hitbox, scrollBarCursorH, position, float64(maxScrollTop),
-	)
-	if changed {
-		setSlotScrollPosition(position, scrollTop, dragAccum, cardHeight, float64(maxScrollTop))
-		*scrollTarget = position
+	if result.tapped {
+		if tapped, ok := hitTestSlotList(game, result.tap, view.offset, cardStartX, cardStartY, saveMode); ok {
+			moveTo(tapped)
+			return true
+		}
 	}
-	return handled
-}
-
-func setSlotScrollPosition(position float64, scrollTop *int, dragAccum *float64, cardHeight, maxPosition float64) {
-	position = max(0, min(position, maxPosition))
-	*scrollTop = int(position)
-	*dragAccum = -(position - float64(*scrollTop)) * cardHeight
+	return isConfirmKeyPressed()
 }
 
 func drawSaveScrollBar(screen *ebiten.Image, scrollTop float64, scrollBarX, barTop float64, maxScrollTop int) {

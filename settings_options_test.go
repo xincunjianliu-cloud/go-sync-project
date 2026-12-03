@@ -154,7 +154,7 @@ func TestOptionScrollBarMatchesMenuListGeometry(t *testing.T) {
 	if maxScroll <= 0 {
 		t.Fatal("expected the expanded option panel to scroll")
 	}
-	m.optionScrollOffset = maxScroll
+	m.optionScroll.offset = maxScroll
 	_, _, _, bottomThumbY, _, _ := m.optionScrollBarGeometry()
 	if bottomThumbY <= topThumbY {
 		t.Errorf("scroll bar thumb did not move with content: top=%v bottom=%v", topThumbY, bottomThumbY)
@@ -205,15 +205,15 @@ func TestOptionKeyboardNavigationStopsAtListEnds(t *testing.T) {
 
 	for _, titleOptions := range []bool{false, true} {
 		m.titleOptions = titleOptions
-		m.optionScrollTarget = 0
+		m.optionScroll.target = 0
 		m.optionIndex = optionIdxReset
 		m.scrollOptionSelectionIntoView()
 		viewport := m.optionViewportRect()
-		if got, want := m.optionScrollTarget, m.maxOptionScrollOffset(); got != want {
+		if got, want := m.optionScroll.target, m.maxOptionScrollOffset(); got != want {
 			t.Errorf("titleOptions=%t: last option scroll target = %v, want bottom %v",
 				titleOptions, got, want)
 		}
-		rowScreenY := m.optionRowY(optionIdxReset) - m.optionScrollTarget
+		rowScreenY := m.optionRowY(optionIdxReset) - m.optionScroll.target
 		if rowScreenY < viewport.y || rowScreenY+optionItemFontSize > viewport.y+viewport.h {
 			t.Errorf("titleOptions=%t: last option bounds = [%v, %v], want inside [%v, %v]",
 				titleOptions, rowScreenY, rowScreenY+optionItemFontSize, viewport.y, viewport.y+viewport.h)
@@ -224,19 +224,18 @@ func TestOptionKeyboardNavigationStopsAtListEnds(t *testing.T) {
 func TestOptionSelectionAtTopScrollsBackToHeading(t *testing.T) {
 	for _, titleOptions := range []bool{false, true} {
 		m := &MenuScene{
-			game:               &Game{},
-			titleOptions:       titleOptions,
-			optionIndex:        optionIdxMaster,
-			optionScrollOffset: 100,
-			optionScrollTarget: 100,
+			game:         &Game{},
+			titleOptions: titleOptions,
+			optionIndex:  optionIdxMaster,
+			optionScroll: scrollView{offset: 100, target: 100},
 		}
 		m.scrollOptionSelectionIntoView()
-		if m.optionScrollTarget != 0 {
+		if m.optionScroll.target != 0 {
 			t.Errorf("titleOptions=%t: top option scroll target = %v, want 0",
-				titleOptions, m.optionScrollTarget)
+				titleOptions, m.optionScroll.target)
 		}
 		viewport := m.optionViewportRect()
-		headerY := volumePanelY + m.optionPanelHeadingOffset() - 34 - m.optionScrollTarget
+		headerY := volumePanelY + m.optionPanelHeadingOffset() - 34 - m.optionScroll.target
 		if headerY < viewport.y || headerY+optionHeaderFontSize > viewport.y+viewport.h {
 			t.Errorf("titleOptions=%t: heading bounds = [%v, %v], want inside [%v, %v]",
 				titleOptions, headerY, headerY+optionHeaderFontSize, viewport.y, viewport.y+viewport.h)

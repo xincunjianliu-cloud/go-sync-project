@@ -15,6 +15,7 @@ import (
 	"testing"
 	"unicode/utf8"
 
+	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/text/v2"
 	"golang.org/x/image/font/sfnt"
 )
@@ -160,15 +161,12 @@ func TestMessageControlLabelsFit(t *testing.T) {
 	}
 }
 
-// セーブ枠の日時は右の画像に、場所の名前は枠の中に収まる。
+// セーブ枠の日付は、同じ行の右にあるプレイ時間に付かない。
 func TestSaveSlotTextFits(t *testing.T) {
 	face := gameWithFont(t).FontFace(slotTextFontSize)
-	if right := slotTextOffsetX + text.Advance("2026/12/30 20:00:00", face); right > slotThumbOffsetX-8 {
-		t.Errorf("日時の右端%.0fが画像(%.0f)に近すぎる", right, slotThumbOffsetX)
-	}
 	playLeft := slotThumbOffsetX - slotTextThumbGap - text.Advance("999:59", face)
-	if right := slotTextOffsetX + text.Advance("Lv 99", face); right > playLeft-8 {
-		t.Errorf("Lvの右端%.0fがプレイ時間(%.0f)に近すぎる", right, playLeft)
+	if right := slotTextOffsetX + text.Advance("2026/12/30", face); right > playLeft-8 {
+		t.Errorf("日付の右端%.0fがプレイ時間(%.0f)に近すぎる", right, playLeft)
 	}
 }
 
@@ -180,10 +178,87 @@ func TestBattleItemRowsFit(t *testing.T) {
 	if battleSubCountLocalX > panelW-battleItemScrollBarRightGap-scrollBarTrackWidth-4 {
 		t.Error("個数がスクロールバーに近すぎる")
 	}
+	// スクロールバーが出る数でも、「▶」と個数が描画範囲の外に切れない。
+	g.SkillPanelImg = ebiten.NewImage(panelW, 253)
+	s := &BattleScene{game: g}
+	windowX, windowY, _, _ := s.battleSubPanelOrigin()
+	nameX, _ := battleSubPanelTextPoint(windowX, windowY, 0)
+	for _, itemCount := range []int{1, 20} {
+		clip := s.battleItemListClip(itemCount)
+		if clip.x > nameX-text.Advance("▶ ", face) {
+			t.Errorf("アイテム%d種類で「▶」が切れる", itemCount)
+		}
+		if clip.x+clip.w < windowX+battleSubCountLocalX {
+			t.Errorf("アイテム%d種類で個数が切れる", itemCount)
+		}
+	}
+	// スクロールで切れる位置は、最初の行の上と最後の行の下で同じだけ空ける。
+	clip := s.battleItemListClip(20)
+	_, firstY := battleSubPanelTextPoint(windowX, windowY, 0)
+	_, lastY := battleSubPanelTextPoint(windowX, windowY, s.battleItemVisibleRows(20)-1)
+	above, below := firstY-clip.y, clip.y+clip.h-(lastY+battleSubItemFontSize)
+	if math.Abs(above-below) > 1 {
+		t.Errorf("アイテム一覧の切れる位置が偏っている(上の余白%.1f、下の余白%.1f)", above, below)
+	}
+	// 1桁でも2桁でも「x」の位置がそろう。
+	if one, two := itemCountOffsetX("x1", face), itemCountOffsetX("x88", face); one != two {
+		t.Errorf("「x」の位置がそろわない(1桁%.1f、2桁%.1f)", one, two)
+	}
 	for _, def := range ItemDatabase {
 		// 縮めすぎると読めないので、7割より細くなる名前は付けられない。
 		if scale := battleItemNameScaleX(def.Name, "x99", face); scale < 0.7 {
 			t.Errorf("「%s」は長すぎて%.2f倍に縮む", def.Name, scale)
 		}
+	}
+}
+
+// 会話の文章は2行まで画面に収まり、名前や「▼」、画面の右端に重ならない。
+func TestMessageTextFits(t *testing.T) {
+	face := gameWithFont(t).FontFace(msgFontSize)
+	m := face.Metrics()
+	lineH := m.HAscent + m.HDescent
+	if bottom := msgTextStartYRatio*float64(gameHeight) + msgMaxLines*lineH + (msgMaxLines-1)*msgLineSpacingExtra; bottom > msgArrowYRatio*float64(gameHeight) {
+		t.Errorf("最後の行の下端%.0fが「▼」に重なる", bottom)
+	}
+	if nameBottom := msgNameYRatio*float64(gameHeight) + lineH; nameBottom > msgTextStartYRatio*float64(gameHeight) {
+		t.Errorf("名前の下端%.0fが本文に重なる", nameBottom)
+	}
+
+	var walk func(v any, where string)
+	walk = func(v any, where string) {
+		switch v := v.(type) {
+		case []any:
+			for _, e := range v {
+				walk(e, where)
+			}
+		case map[string]any:
+			if str, ok := v["text"].(string); ok && v["speaker"] != systemSpeaker {
+				lines := wrapMapBubbleText(str, face, msgTextMaxWidth)
+				if len(lines) > msgMaxLines {
+					t.Errorf("%s: 折り返すと%d行になり、最後まで表示されない: %q", where, len(lines), str)
+				}
+				for _, line := range lines {
+					if right := msgTextStartXRatio*float64(gameWidth) + text.Advance(line, face); right > float64(gameWidth)-8 {
+						t.Errorf("%s: 右端%.0fが画面の端に近すぎる: %q", where, right, line)
+					}
+				}
+			}
+			for _, e := range v {
+				walk(e, where)
+			}
+		}
+	}
+	files, _ := filepath.Glob("assets/dialogues/*.json")
+	story, _ := filepath.Glob("assets/dialogues/story/*.json")
+	for _, p := range append(files, story...) {
+		data, err := os.ReadFile(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var v any
+		if err := json.Unmarshal(data, &v); err != nil {
+			t.Fatal(err)
+		}
+		walk(v, p)
 	}
 }

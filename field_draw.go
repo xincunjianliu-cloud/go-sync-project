@@ -17,7 +17,7 @@ func (s *FieldScene) Draw(screen *ebiten.Image) {
 
 	if s.encounterEffectActive {
 		if s.encounterSnapshotPending {
-			s.drawWorld(screen)
+			s.drawBackdrop(screen)
 			s.encounterSnapshot = s.game.screenScratch()
 			s.encounterSnapshot.DrawImage(screen, nil)
 			s.encounterSnapshotPending = false
@@ -26,15 +26,7 @@ func (s *FieldScene) Draw(screen *ebiten.Image) {
 		return
 	}
 
-	if s.isMsgActive && s.msgBackground != "" {
-		if bg := s.game.GetBackgroundImage(s.msgBackground); bg != nil {
-			screen.DrawImage(bg, nil)
-		} else {
-			screen.Fill(color.RGBA{0, 0, 0, 255})
-		}
-	} else {
-		s.drawWorld(screen)
-	}
+	s.drawBackdrop(screen)
 
 	if s.isMsgActive {
 		if !s.mapSpeechBubble {
@@ -42,11 +34,11 @@ func (s *FieldScene) Draw(screen *ebiten.Image) {
 		}
 	}
 
-	if s.isMsgActive && s.msgIndex >= 0 && s.msgIndex < len(s.msgTexts) {
+	if s.isMsgActive && s.msgIndex >= 0 && s.msgIndex < len(s.msgTexts) && s.msgTexts[s.msgIndex].Speaker != systemSpeaker {
 		if s.mapSpeechBubble {
 			s.drawMapSpeechBubble(screen, s.msgTexts[s.msgIndex], 28)
 		} else {
-			s.msg.Draw(screen, s.msgTexts[s.msgIndex], s.game, 20)
+			s.msg.Draw(screen, s.msgTexts[s.msgIndex], s.game, msgFontSize)
 		}
 	}
 
@@ -90,7 +82,7 @@ func (s *FieldScene) Draw(screen *ebiten.Image) {
 	}
 
 	if s.isLogActive {
-		drawMessageLog(screen, s.game, s.msgLog, s.logScrollOffset, s.logCursorIndex)
+		drawMessageLog(screen, s.game, s.msgLog, s.logScrollFromBottom(), s.logCursorIndex)
 		drawBackButton(screen, s.game)
 	}
 
@@ -103,8 +95,22 @@ func (s *FieldScene) Draw(screen *ebiten.Image) {
 		drawHamburgerMenuButton(screen, s.game)
 	}
 
-	if s.skillUpgradeTutorialActive {
+	if s.skillUpgradeTutorialActive && !s.isMsgActive {
 		s.drawSkillUpgradeTutorial(screen)
+	}
+}
+
+// drawBackdrop は会話の背景画像(指定が無ければマップ)を描く。戦闘に入る演出の
+// 間は会話を閉じているが、会話の背景のまま演出を見せる。
+func (s *FieldScene) drawBackdrop(screen *ebiten.Image) {
+	if s.msgBackground == "" || !(s.isMsgActive || s.encounterEffectActive) {
+		s.drawWorld(screen)
+		return
+	}
+	if bg := s.game.GetBackgroundImage(s.msgBackground); bg != nil {
+		screen.DrawImage(bg, nil)
+	} else {
+		screen.Fill(color.RGBA{0, 0, 0, 255})
 	}
 }
 

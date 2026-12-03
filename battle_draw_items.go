@@ -21,10 +21,16 @@ func (s *BattleScene) currentItemDescription() string {
 	return def.Description
 }
 
+// itemCountOffsetX は個数を描き始める位置(右端から左へのずれ)。2桁ぶんの幅を空けて、
+// 1桁でも2桁でも「x」の位置をそろえる。3桁以上は、右にはみ出さないよう左へ伸ばす。
+func itemCountOffsetX(count string, face text.Face) float64 {
+	return max(text.Advance("x99", face), text.Advance(count, face))
+}
+
 // battleItemNameScaleX はアイテムの名前を横に縮める割合。長い名前だけ、個数に
 // 重ならない幅まで縮める。
 func battleItemNameScaleX(name, count string, face text.Face) float64 {
-	room := battleSubCountLocalX - text.Advance(count, face) - battleSubItemCountGap - battleSubTextLocalX
+	room := battleSubCountLocalX - itemCountOffsetX(count, face) - battleSubItemCountGap - battleSubTextLocalX
 	return min(1, room/text.Advance(name, face))
 }
 
@@ -40,10 +46,10 @@ func (s *BattleScene) drawItemSubMenu(screen *ebiten.Image) {
 		return
 	}
 
-	scrollOffset := s.itemScrollOffset
+	scrollOffset := s.itemScroll.offset
 	firstVisible := int(math.Floor(scrollOffset))
-	viewport := s.battleItemListViewport(len(items))
-	listRect := image.Rect(int(viewport.x), int(viewport.y), int(viewport.x+viewport.w), int(viewport.y+viewport.h))
+	clip := s.battleItemListClip(len(items))
+	listRect := image.Rect(int(clip.x), int(clip.y), int(clip.x+clip.w), int(clip.y+clip.h))
 	dst := screen.SubImage(listRect).(*ebiten.Image)
 	_, panelTop, _, panelHeight := s.battleSubPanelOrigin()
 	panelBottom := min(panelTop+panelHeight, float64(gameHeight))
@@ -61,7 +67,7 @@ func (s *BattleScene) drawItemSubMenu(screen *ebiten.Image) {
 			labelCol = uiColorSelect
 		}
 
-		itemFace := s.game.FontFace(18)
+		itemFace := s.game.FontFace(battleSubItemFontSize)
 		baseX, rowY := battleSubPanelTextPoint(windowX, windowY, i)
 		baseY := rowY - scrollOffset*battleSubRowHeight
 		if selected {
@@ -74,7 +80,7 @@ func (s *BattleScene) drawItemSubMenu(screen *ebiten.Image) {
 		nameOp.ColorScale.ScaleWithColor(labelCol)
 		text.Draw(dst, def.Name, itemFace, nameOp)
 
-		drawTextAligned(dst, count, itemFace, windowX+battleSubCountLocalX, baseY, labelCol, text.AlignEnd, text.AlignStart)
+		drawText(dst, count, itemFace, windowX+battleSubCountLocalX-itemCountOffsetX(count, itemFace), baseY, labelCol)
 	}
 
 	barX, trackY, trackHeight, thumbY, thumbH, ok := s.battleItemScrollBarGeometryAtOffset(len(items), firstVisible, min(firstVisible+visibleRows, len(items)), scrollOffset)

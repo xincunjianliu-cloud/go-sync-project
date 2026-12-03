@@ -509,6 +509,9 @@ func (s *BattleScene) exitBattleToField() {
 		s.game.SeenSkillUpgradeTutorial = true
 		field.skillUpgradeTutorialActive = true
 	}
+	if s.talk != nil {
+		field.resumeTalk(s.talk)
+	}
 	s.game.ChangeSceneWithFade(field, 0.5)
 }
 
@@ -536,21 +539,6 @@ func (s *BattleScene) enemyTargetsForAttack(isAll bool) []int {
 	return []int{s.firstAliveEnemySlot()}
 }
 
-// moveTargetCursor は押された上下キーのぶん、optionsの中で対象を動かす。
-// 今の対象がoptionsに無ければ先頭から数える。
-func (s *BattleScene) moveTargetCursor(target *int, options []int) {
-	pos := max(slices.Index(options, *target), 0)
-	if isMenuDownPressed() {
-		pos = stepListIndex(pos, 1, len(options))
-	} else {
-		pos = stepListIndex(pos, -1, len(options))
-	}
-	if options[pos] != *target {
-		*target = options[pos]
-		s.game.Audio.PlaySEByKey("cursor")
-	}
-}
-
 func (s *BattleScene) updateTargetSelect() {
 	p := s.waitingActor
 
@@ -558,12 +546,14 @@ func (s *BattleScene) updateTargetSelect() {
 	// everyone (and only while more than one enemy is alive), a trailing
 	// "全体" row (targetIndex == maxEnemies) - the same way heal/item target
 	// selection offers its "全員" row. Forced-all skills stay on that row.
-	if alive := s.aliveEnemyIndices(); len(alive) > 0 && !s.currentTargetIsForcedAll() && (isMenuUpPressed() || isMenuDownPressed()) {
+	if alive := s.aliveEnemyIndices(); len(alive) > 0 && !s.currentTargetIsForcedAll() {
 		options := alive
 		if s.currentTargetAllowsAll() {
 			options = append(append([]int(nil), alive...), maxEnemies)
 		}
-		s.moveTargetCursor(&s.targetIndex, options)
+		if moveAmongOptions(&s.targetIndex, menuStepY(), options) {
+			s.game.Audio.PlaySEByKey("cursor")
+		}
 	}
 
 	tappedIdx, tappedOk := s.hitTestEnemyTarget()
@@ -611,7 +601,7 @@ func (s *BattleScene) updateTargetSelect() {
 		hits := make([]pendingPlayerHit, 0, len(targets))
 		for _, slot := range targets {
 			dmg := s.rollSkillDamage(p, skillIdx, lv, isAll, slot)
-			hits = append(hits, pendingPlayerHit{slot: slot, dmg: dmg, crit: s.lastRollWasCrit, nonLethal: data.NonLethal})
+			hits = append(hits, pendingPlayerHit{slot: slot, dmg: dmg, crit: s.lastRollWasCrit, nonLethal: data.NonLethal, scan: data.Scan})
 		}
 		s.pendingPlayerHits = hits
 
@@ -643,9 +633,6 @@ func (s *BattleScene) updateTargetSelect() {
 			}
 			if knockback > 0 {
 				s.reduceAtb(true, slot, knockback)
-			}
-			if data.Scan {
-				s.enemies[slot].Scanned = true
 			}
 		}
 		s.pendingDrainDivisor = data.DrainDivisor
@@ -724,14 +711,12 @@ func (s *BattleScene) allyAllTargets(data SkillLevelData) []int {
 }
 
 // allyTargetOptions lists the healTargetIndex values the cursor can move
-// between for data: the four party slots unless the skill always hits
-// everyone, plus the "全員" row (partySize) when the skill can.
-func allyTargetOptions(data SkillLevelData) []int {
+// between for data: the party members who can receive it unless the skill
+// always hits everyone, plus the "全員" row (partySize) when the skill can.
+func (s *BattleScene) allyTargetOptions(data SkillLevelData) []int {
 	var options []int
 	if data.Target != TargetAll {
-		for i := range partySize {
-			options = append(options, i)
-		}
+		options = s.allyAllTargets(data)
 	}
 	if data.Target == TargetAll || data.Target == TargetBoth {
 		options = append(options, partySize)
@@ -747,9 +732,8 @@ func (s *BattleScene) updateHealTargetSelect() {
 		return
 	}
 
-	options := allyTargetOptions(data)
-	if isMenuUpPressed() || isMenuDownPressed() {
-		s.moveTargetCursor(&s.healTargetIndex, options)
+	if moveAmongOptions(&s.healTargetIndex, menuStepY(), s.allyTargetOptions(data)) {
+		s.game.Audio.PlaySEByKey("cursor")
 	}
 
 	tappedIdx, tappedOk := s.hitTestPartyTargets(data.Target != TargetSingle)

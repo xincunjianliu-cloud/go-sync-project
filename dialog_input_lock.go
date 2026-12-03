@@ -9,6 +9,7 @@ func lockDialogInput(ticks *int) {
 func consumeDialogInputLock(ticks *int) bool {
 	if *ticks > 0 {
 		*ticks--
+		menuKeys.wait()
 		return true
 	}
 	return false

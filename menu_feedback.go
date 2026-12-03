@@ -19,42 +19,41 @@ func confirmDialogRect() tapRect {
 	}
 }
 
-func (m *MenuScene) pollConfirmDialog() confirmResult {
-	if consumeDialogInputLock(&m.inputLockTicks) {
+// pollYesNoDialog は「はい／いいえ」の確認画面の操作。どの画面の確認も
+// これを使う。上下キーで選んで決定キー、または選択肢を1回タップで決まる。
+// cancelableなら、キャンセルキーと枠の外のタップは「いいえ」になる。
+func pollYesNoDialog(game *Game, index, lockTicks *int, cancelable bool) confirmResult {
+	if consumeDialogInputLock(lockTicks) {
 		return confirmPending
 	}
-	if isEscapePressed() {
-		m.game.Audio.PlaySEByKey("cancel")
+	if cancelable && isEscapePressed() {
+		game.Audio.PlaySEByKey("cancel")
 		return confirmNo
 	}
-	if moveBinaryChoiceIndex(&m.confirmIndex, isMenuUpPressed(), isMenuDownPressed()) {
-		m.game.Audio.PlaySEByKey("cursor")
+	if moveListIndex(index, menuStepY(), 2) {
+		game.Audio.PlaySEByKey("cursor")
 	}
-	if idx, ok := hitTestConfirmDialog(confirmImageOffsetX); ok {
-		m.confirmIndex = idx
-		if idx == 0 {
-			m.game.Audio.PlaySEByKey("decide")
+	tappedIdx, tapped := hitTestConfirmDialog(confirmImageOffsetX)
+	if tapped {
+		*index = tappedIdx
+	}
+	if tapped || isConfirmKeyPressed() {
+		if *index == 0 {
+			game.Audio.PlaySEByKey("decide")
 			return confirmYes
 		}
-		m.game.Audio.PlaySEByKey("cancel")
+		game.Audio.PlaySEByKey("cancel")
 		return confirmNo
 	}
-	if pts := justPressedTouchPoints(); len(pts) > 0 {
-		if !confirmDialogRect().contains(pts[0]) {
-			m.game.Audio.PlaySEByKey("cancel")
-			return confirmNo
-		}
-		return confirmPending
-	}
-	if isConfirmKeyPressed() {
-		if m.confirmIndex == 0 {
-			m.game.Audio.PlaySEByKey("decide")
-			return confirmYes
-		}
-		m.game.Audio.PlaySEByKey("cancel")
+	if pts := justPressedTouchPoints(); cancelable && len(pts) > 0 && !confirmDialogRect().contains(pts[0]) {
+		game.Audio.PlaySEByKey("cancel")
 		return confirmNo
 	}
 	return confirmPending
+}
+
+func (m *MenuScene) pollConfirmDialog() confirmResult {
+	return pollYesNoDialog(m.game, &m.confirmIndex, &m.inputLockTicks, true)
 }
 
 func (m *MenuScene) pollMessageDialog() bool {

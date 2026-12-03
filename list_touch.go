@@ -2,6 +2,7 @@ package main
 
 import (
 	"math"
+	"slices"
 
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/inpututil"
@@ -19,12 +20,31 @@ func stepListIndex(index, delta, itemCount int) int {
 	return max(0, min(index+delta, itemCount-1))
 }
 
+// moveListIndex は一覧のカーソルをdelta行動かし、動いたらtrueを返す。
 func moveListIndex(index *int, delta, itemCount int) bool {
+	if delta == 0 {
+		return false
+	}
 	next := stepListIndex(*index, delta, itemCount)
 	if next == *index {
 		return false
 	}
 	*index = next
+	return true
+}
+
+// moveAmongOptions は、選べるものだけを並べたoptionsの中でカーソルを動かす。
+// 選べないもの(倒れた味方など)は飛び越す。
+func moveAmongOptions(current *int, delta int, options []int) bool {
+	if delta == 0 || len(options) == 0 {
+		return false
+	}
+	pos := max(slices.Index(options, *current), 0)
+	next := options[stepListIndex(pos, delta, len(options))]
+	if next == *current {
+		return false
+	}
+	*current = next
 	return true
 }
 
@@ -38,6 +58,17 @@ func wheelDeltaInViewport(viewport tapRect) float64 {
 		return 0
 	}
 	_, wheelY := ebiten.Wheel()
+	return wheelNotches(wheelY, isWebBuild)
+}
+
+// webWheelPixelsPerNotch は、ブラウザがホイール1目盛りで送ってくる量。
+// PC版は1目盛りが1で届くので、そろえてから使う。
+const webWheelPixelsPerNotch = 100.0
+
+func wheelNotches(wheelY float64, web bool) float64 {
+	if web {
+		return wheelY / webWheelPixelsPerNotch
+	}
 	return wheelY
 }
 

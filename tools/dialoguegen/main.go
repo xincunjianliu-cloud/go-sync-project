@@ -42,15 +42,21 @@
 //
 //	speaker     blank = narration, or "player1"/"boss1"/a literal NPC name.
 //	expression  0=通常 1=笑顔 2=怒り 3=驚き (blank = 0).
-//	text        the line.
-//	bgm         per row. A BGM key switches to that BGM from that line on; a
-//	            blank cell means silence. The map BGM returns when the
-//	            conversation ends.
+//	text        the line. "/" or a newline in the cell breaks the line.
+//	bgm         A BGM key switches to that BGM from that line on, "stop" goes
+//	            silent, and a blank cell keeps whatever is playing. The map
+//	            BGM returns when the conversation ends.
 //	side        optional, 0 (left) or 1 (right); pins that speaker to a
 //	            side for this group (see MessageSystem.SpeakerSides).
-//	background  optional, an assets/images/backgrounds/<key>.png key drawn
-//	            full-screen instead of the map for this group (e.g. for an
-//	            opening/visual-novel-style scene). Blank = just show the map.
+//	background  An assets/images/backgrounds/<key>.png key drawn full-screen
+//	            instead of the map from that line on, "map" goes back to the
+//	            map, and a blank cell keeps the current one (the map at first).
+//
+// Story tabs also have:
+//
+//	battle      Enemy names ("スライム1" or "スライム1,スライム2"). After this
+//	            line a battle that can't be fled starts; once it is won the
+//	            conversation goes on from the next row.
 //
 // The generated files are derived data: edit the CSV/spreadsheet and
 // rerun this tool instead of hand-editing the JSON.
@@ -66,6 +72,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 )
@@ -74,6 +81,7 @@ const (
 	configPath     = "tools/dialoguegen/config.json"
 	storyOutputDir = "assets/dialogues/story"
 	bossOutputDir  = "assets/dialogues"
+	enemyStatsPath = "stats_generated.go"
 )
 
 var validBossTabNames = map[string]bool{"boss_1": true, "boss_2": true, "boss_3": true, "boss_4": true}
@@ -188,6 +196,11 @@ func run() error {
 			return fmt.Errorf("source name %q is listed more than once", src.Name)
 		}
 		seenNames[src.Name] = true
+	}
+
+	knownEnemies, err = loadEnemyNames(enemyStatsPath)
+	if err != nil {
+		return fmt.Errorf("enemy names: %w", err)
 	}
 
 	seenIDs := map[string]string{} // id -> which source defined it first
@@ -325,23 +338,91 @@ func cell(row []string, idx int) string {
 }
 
 type dialogueGroup struct {
+	started    bool // a row has been added
 	commands   []dialogueCommandJSON
 	sides      map[string]int
 	background string
 }
 
-// appendCommand adds one row's line, preceded by its BGM change: a key in the
-// bgm cell switches to that BGM (PLAY_BGM_<key>), a blank cell means silence
-// (STOP_BGM). SYSTEM_COMMAND rows (START_BATTLE_ etc.) never change the BGM.
-func (g *dialogueGroup) appendCommand(bgm string, cmd dialogueCommandJSON) {
-	if cmd.Speaker != "SYSTEM_COMMAND" {
-		text := "STOP_BGM"
-		if bgm != "" {
-			text = "PLAY_BGM_" + bgm
-		}
-		g.commands = append(g.commands, dialogueCommandJSON{Speaker: "SYSTEM_COMMAND", Text: text})
+// lineBreakMark is the "/" (half or full width) typed in a text cell where the
+// line should break, since phone keyboards can't put a newline in a cell.
+// Spaces and real newlines around it are swallowed.
+var lineBreakMark = regexp.MustCompile(`[\s　]*[/／][\s　]*`)
+
+// appendRow adds one row's line, preceded by the BGM and background changes
+// its cells ask for (blank = no change). The first row's background is the
+// group's own background, so it is already up when the conversation opens.
+func (g *dialogueGroup) appendRow(bgm, background string, cmd dialogueCommandJSON) {
+	if cmd.Speaker != systemSpeaker {
+		cmd.Text = strings.TrimSpace(lineBreakMark.ReplaceAllString(cmd.Text, "\n"))
 	}
+	switch {
+	case bgm == "":
+	case strings.EqualFold(bgm, "stop"):
+		g.appendSystem("STOP_BGM")
+	default:
+		g.appendSystem("PLAY_BGM_" + bgm)
+	}
+	if background != "" {
+		key := background
+		if strings.EqualFold(key, "map") {
+			key = ""
+		}
+		if g.started {
+			g.appendSystem("SET_BACKGROUND_" + key)
+		} else {
+			g.background = key
+		}
+	}
+	g.started = true
 	g.commands = append(g.commands, cmd)
+}
+
+func (g *dialogueGroup) appendSystem(text string) {
+	g.commands = append(g.commands, dialogueCommandJSON{Speaker: systemSpeaker, Text: text})
+}
+
+const systemSpeaker = "SYSTEM_COMMAND"
+
+// maxBattleEnemies mirrors the game's maxEnemies.
+const maxBattleEnemies = 4
+
+// knownEnemies is the set of names a battle cell may use (see loadEnemyNames).
+var knownEnemies map[string]bool
+
+// enemyNamePattern matches normal enemies only: bosses are written as
+// Name: BossNames[N].
+var enemyNamePattern = regexp.MustCompile(`\{Name: "([^"]+)"`)
+
+// loadEnemyNames reads the enemy names out of the file tools/genstats writes.
+func loadEnemyNames(path string) (map[string]bool, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	names := map[string]bool{}
+	for _, m := range enemyNamePattern.FindAllSubmatch(data, -1) {
+		names[string(m[1])] = true
+	}
+	if len(names) == 0 {
+		return nil, fmt.Errorf("no enemy names found in %s", path)
+	}
+	return names, nil
+}
+
+// parseBattle turns a battle cell into the START_BATTLE_ command's text.
+func parseBattle(cellText string) (string, error) {
+	names := strings.FieldsFunc(cellText, func(r rune) bool { return strings.ContainsRune(",，、", r) })
+	if len(names) == 0 || len(names) > maxBattleEnemies {
+		return "", fmt.Errorf("battle: 敵は1〜%d体で書いてください: %q", maxBattleEnemies, cellText)
+	}
+	for i := range names {
+		names[i] = strings.TrimSpace(names[i])
+		if !knownEnemies[names[i]] {
+			return "", fmt.Errorf("battle: 敵 %q が見つかりません(強さのシートにある名前を書いてください)", names[i])
+		}
+	}
+	return "START_BATTLE_" + strings.Join(names, ","), nil
 }
 
 // buildFileJSON turns one CSV's rows (header included) into the id ->
@@ -364,6 +445,7 @@ func buildFileJSON(rows [][]string) (map[string]storyDialogueFileJSON, error) {
 	bgmCol := columnIndex(header, "bgm")
 	sideCol := columnIndex(header, "side")
 	bgCol := columnIndex(header, "background")
+	battleCol := columnIndex(header, "battle")
 
 	groups := map[[2]string]*dialogueGroup{}
 	var order [][2]string
@@ -372,7 +454,8 @@ func buildFileJSON(rows [][]string) (map[string]storyDialogueFileJSON, error) {
 		lineNo := i + 2 // 1-indexed, plus the header row
 		id := cell(row, idCol)
 		text := cell(row, textCol)
-		if id == "" && text == "" {
+		battle := cell(row, battleCol)
+		if id == "" && text == "" && battle == "" {
 			continue // tolerate a stray blank row from the spreadsheet
 		}
 		if id == "" {
@@ -406,11 +489,8 @@ func buildFileJSON(rows [][]string) (map[string]storyDialogueFileJSON, error) {
 			groups[key] = g
 			order = append(order, key)
 		}
-		g.appendCommand(cell(row, bgmCol), dialogueCommandJSON{Speaker: speaker, Text: text, Expression: expr})
+		g.appendRow(cell(row, bgmCol), cell(row, bgCol), dialogueCommandJSON{Speaker: speaker, Text: text, Expression: expr})
 
-		if bg := cell(row, bgCol); bg != "" && g.background == "" {
-			g.background = bg
-		}
 		if s := cell(row, sideCol); s != "" {
 			if speaker == "" {
 				return nil, fmt.Errorf("row %d: side is set but speaker is empty", lineNo)
@@ -425,6 +505,13 @@ func buildFileJSON(rows [][]string) (map[string]storyDialogueFileJSON, error) {
 			if _, exists := g.sides[speaker]; !exists {
 				g.sides[speaker] = side
 			}
+		}
+		if battle != "" {
+			command, err := parseBattle(battle)
+			if err != nil {
+				return nil, fmt.Errorf("row %d: %w", lineNo, err)
+			}
+			g.appendSystem(command)
 		}
 	}
 
@@ -463,10 +550,15 @@ func buildBossFileJSON(rows [][]string) (bossDialogueFileJSON, error) {
 	sideCol := columnIndex(header, "side")
 	bgCol := columnIndex(header, "background")
 
+	battleCol := columnIndex(header, "battle")
+
 	groups := map[string]*dialogueGroup{}
 
 	for i, row := range data {
 		lineNo := i + 2
+		if cell(row, battleCol) != "" {
+			return bossDialogueFileJSON{}, fmt.Errorf("row %d: battle列はボスタブでは使えません(会話の後に自動でボス戦になります)", lineNo)
+		}
 		text := cell(row, textCol)
 		phase := strings.ToLower(cell(row, phaseCol))
 		if phase == "" && text == "" {
@@ -492,11 +584,8 @@ func buildBossFileJSON(rows [][]string) (bossDialogueFileJSON, error) {
 			g = &dialogueGroup{}
 			groups[phase] = g
 		}
-		g.appendCommand(cell(row, bgmCol), dialogueCommandJSON{Speaker: speaker, Text: text, Expression: expr})
+		g.appendRow(cell(row, bgmCol), cell(row, bgCol), dialogueCommandJSON{Speaker: speaker, Text: text, Expression: expr})
 
-		if bg := cell(row, bgCol); bg != "" && g.background == "" {
-			g.background = bg
-		}
 		if s := cell(row, sideCol); s != "" {
 			if speaker == "" {
 				return bossDialogueFileJSON{}, fmt.Errorf("row %d: side is set but speaker is empty", lineNo)

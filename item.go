@@ -279,6 +279,23 @@ func firstValidItemTarget(g *Game, def ItemDef, last int) int {
 	})
 }
 
+// itemTargetOptions は、アイテムの対象として選べる味方と「全体」(partySize)。
+func itemTargetOptions(g *Game, def ItemDef) []int {
+	allowSingle, allowAll := itemTargetModes(def)
+	var options []int
+	if allowSingle {
+		for i := range partySize {
+			if (g.PlayerHP[i] <= 0) == def.Revive {
+				options = append(options, i)
+			}
+		}
+	}
+	if allowAll {
+		options = append(options, partySize)
+	}
+	return options
+}
+
 func applyItemEffect(g *Game, def ItemDef, target int) (hpHealed int, mpHealed int, applied bool) {
 	if target < 0 || target >= partySize {
 		return 0, 0, false

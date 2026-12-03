@@ -14,9 +14,13 @@ import (
 
 const (
 	minimapX = 500.0
-	minimapY = 40.0
+	minimapY = 70.0
 	minimapW = 400.0
-	minimapH = 460.0
+	minimapH = 430.0
+
+	// 地名はマップの形に関係なく、ミニマップの場所の左上に出す。
+	minimapNameFontSize = 32.0
+	minimapNameGap      = 10.0
 )
 
 // Minimap colors: tiles the player can walk on, tiles they can't (walls,
@@ -229,6 +233,10 @@ func (m *MenuScene) drawMinimap(screen *ebiten.Image) {
 	fillRect(screen, offsetX, offsetY+drawH-1, drawW, 1, minimapFrameColor)
 	fillRect(screen, offsetX, offsetY, 1, drawH, minimapFrameColor)
 	fillRect(screen, offsetX+drawW-1, offsetY, 1, drawH, minimapFrameColor)
+
+	if name, ok := tm.mapDisplayName(); ok {
+		drawTextAligned(screen, name, m.game.FontFace(minimapNameFontSize), minimapX, minimapY-minimapNameGap, uiColorText, text.AlignStart, text.AlignEnd)
+	}
 
 	plx := offsetX + field.px*scale
 	ply := offsetY + field.py*scale

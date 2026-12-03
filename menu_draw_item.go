@@ -26,7 +26,7 @@ func (m *MenuScene) drawItemListMenu(screen *ebiten.Image) {
 		return
 	}
 
-	scrollOffset := m.itemListScrollOffset
+	scrollOffset := m.itemListScroll.offset
 	firstVisible := int(math.Floor(scrollOffset))
 	visibleRows := menuItemVisibleRowCount(len(items))
 	lastVisible := min(firstVisible+visibleRows+1, len(items))
@@ -62,7 +62,9 @@ func (m *MenuScene) drawItemListMenu(screen *ebiten.Image) {
 		}
 		drawTextAligned(dst, def.Name, nameFace, skillNameX+text.Advance("▶ ", nameFace), rowCenterY, nameCol, text.AlignStart, text.AlignCenter)
 
-		drawTextAligned(dst, fmt.Sprintf("x%d", slot.Count), m.game.FontFace(itemCountFontSize), itemCountX, rowCenterY, nameCol, text.AlignEnd, text.AlignCenter)
+		count := fmt.Sprintf("x%d", slot.Count)
+		countFace := m.game.FontFace(itemCountFontSize)
+		drawTextAligned(dst, count, countFace, itemCountX-itemCountOffsetX(count, countFace), rowCenterY, nameCol, text.AlignStart, text.AlignCenter)
 	}
 
 	barX, trackY, trackHeight, thumbY, thumbH, ok := menuItemScrollBarGeometryAtOffset(len(items), firstVisible, min(firstVisible+visibleRows, len(items)), scrollOffset)

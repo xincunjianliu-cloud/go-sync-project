@@ -80,9 +80,12 @@ func layerFlag(layer TiledLayer, key string) bool {
 // 会話データ中の演出命令。Speakerがsystemスピーカーの行は台詞ではなく
 // Textを命令として解釈する(tools/dialoguegenが生成する文字列と対応)。
 const (
-	systemSpeaker        = "SYSTEM_COMMAND"
-	cmdStopBGM           = "STOP_BGM"
-	cmdPlayBGMPrefix     = "PLAY_BGM_"
+	systemSpeaker    = "SYSTEM_COMMAND"
+	cmdStopBGM       = "STOP_BGM"
+	cmdPlayBGMPrefix = "PLAY_BGM_"
+	// 後ろに画像のキーが付く。キーが空ならマップ表示に戻す。
+	cmdSetBackgroundPrefix = "SET_BACKGROUND_"
+	// 後ろに"boss_N"か、敵の名前(カンマ区切りで複数可)が付く。
 	cmdStartBattlePrefix = "START_BATTLE_"
 	cmdStartEnding       = "START_ENDING"
 )

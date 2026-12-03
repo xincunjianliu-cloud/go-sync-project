@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"math"
 	"math/rand"
-	"slices"
 	"strings"
 
 	"github.com/hajimehoshi/ebiten/v2"
@@ -22,7 +21,7 @@ func (s *FieldScene) updateAutoSave(dt float64) {
 	}
 	s.autoSaveElapsed += dt
 	if s.autoSaveElapsed < autoSaveIntervalSeconds ||
-		s.isMsgActive || s.isChoiceActive || s.isCutscene ||
+		s.isMsgActive || s.isChoiceActive || s.isCutscene || s.cseFadeMode != 0 ||
 		s.encounterEffectActive || s.pendingBattleStart != nil ||
 		s.pendingAutoHealMessage || s.isItemGetActive || s.wallFadeActive ||
 		s.isPushingBlock || s.blockStepActive {
@@ -49,31 +48,58 @@ func (s *FieldScene) requestAutoSave() {
 
 func (s *FieldScene) openMessageLog() {
 	s.isLogActive = true
-	s.logScrollOffset = 0
-	s.logScrollTarget = 0
+	s.logScroll = scrollView{}
+	s.logScroll.jumpTo(s.maxLogScroll())
 	s.logCursorIndex = max(len(s.msgLog)-1, 0)
 	s.game.Audio.PlaySEByKey("log_open")
 }
 
+func (s *FieldScene) maxLogScroll() float64 {
+	return max(float64(len(s.msgLog)-logVisibleCount), 0)
+}
+
+// logScrollFromBottom は、いちばん新しい行から数えたログの表示位置。
+func (s *FieldScene) logScrollFromBottom() float64 {
+	return s.maxLogScroll() - s.logScroll.offset
+}
+
 func (s *FieldScene) moveLogCursor(delta int) bool {
-	n := len(s.msgLog)
-	if n == 0 {
-		return false
+	moved := moveListIndex(&s.logCursorIndex, delta, len(s.msgLog))
+	s.logScroll.showRow(s.logCursorIndex, logVisibleCount, len(s.msgLog))
+	return moved
+}
+
+func (s *FieldScene) updateMessageLog(dt float64) {
+	if isConfirmKeyPressed() || isEscapePressed() || isLogTogglePressed() {
+		s.isLogActive = false
+		s.game.Audio.PlaySEByKey("menu_close")
+		return
 	}
-	oldIndex := s.logCursorIndex
-	s.logCursorIndex = max(0, min(s.logCursorIndex+delta, n-1))
-	if s.logCursorIndex == oldIndex {
-		return false
+	if step := menuStepY(); step != 0 && s.moveLogCursor(step) {
+		s.game.Audio.PlaySEByKey("cursor")
 	}
-	endIndex := n - int(s.logScrollOffset)
-	startIndex := max(endIndex-logVisibleCount, 0)
-	if s.logCursorIndex < startIndex {
-		s.logScrollOffset = max(float64(n-s.logCursorIndex-logVisibleCount), 0)
-	} else if s.logCursorIndex > endIndex-1 {
-		s.logScrollOffset = max(float64(n-s.logCursorIndex-1), 0)
+
+	barX, _, barW, _ := logScrollBarRect(s.game, len(s.msgLog))
+	_, trackY, trackHeight, thumbH := logScrollBarGeometry(s.game, len(s.msgLog))
+	scroll := s.logScroll.update(dt, scrollArea{
+		maxOffset: s.maxLogScroll(),
+		unitPx:    float64(s.game.LogEntryImg.Bounds().Dy()) + logEntryGap,
+		wheel:     messageLogViewport(s.game),
+		drag:      tapRect{w: barX, h: float64(gameHeight)},
+		bar:       tapRect{x: barX, y: trackY, w: barW, h: trackHeight},
+		thumbH:    thumbH,
+	})
+	if scroll.moved {
+		s.logCursorIndex = s.logScroll.visibleRow(s.logCursorIndex, logVisibleCount, len(s.msgLog))
 	}
-	s.logScrollTarget = s.logScrollOffset
-	return true
+	if scroll.tapped {
+		if idx, ok := hitTestLogEntries(s.game, len(s.msgLog), s.logScrollFromBottom(), scroll.tap.x, scroll.tap.y); ok {
+			if idx != s.logCursorIndex {
+				s.game.Audio.PlaySEByKey("cursor")
+			}
+			s.logCursorIndex = idx
+		}
+	}
 }
 
 // applyFieldDebugCheats mirrors BattleScene.applyDebugCheats (Shift+key,
@@ -129,56 +155,7 @@ func (s *FieldScene) Update(dt float64) Scene {
 	s.wallAnimTick++
 
 	if s.isLogActive {
-		if isMenuUpRepeat() {
-			if s.moveLogCursor(-1) {
-				s.game.Audio.PlaySEByKey("cursor")
-			}
-		}
-		if isMenuDownRepeat() {
-			if s.moveLogCursor(1) {
-				s.game.Audio.PlaySEByKey("cursor")
-			}
-		}
-
-		maxLogScroll := max(float64(len(s.msgLog)-logVisibleCount), 0)
-		s.logScrollTarget = max(0, min(s.logScrollTarget, maxLogScroll))
-		s.logScrollOffset = approachScrollPosition(s.logScrollOffset, s.logScrollTarget, dt, maxLogScroll)
-		barX, _, barW, _ := logScrollBarRect(s.game, len(s.msgLog))
-		_, trackY, trackHeight, thumbH := logScrollBarGeometry(s.game, len(s.msgLog))
-		barHitbox := scrollBarHitbox(barX, trackY, barW, trackHeight, scrollBarTouchPad)
-		barPosition := maxLogScroll - s.logScrollOffset
-		barPosition, changed, _ := updateScrollBarPosition(
-			&s.logScrollBarDrag, barHitbox, thumbH, barPosition, maxLogScroll,
-		)
-		if changed {
-			s.logScrollOffset = maxLogScroll - barPosition
-			s.logScrollTarget = s.logScrollOffset
-		}
-		scrollBarHeld := s.logScrollBarDrag.active
-		rowPitch := float64(s.game.LogEntryImg.Bounds().Dy()) + logEntryGap
-		if wheelY := wheelDeltaInViewport(messageLogViewport(s.game)); wheelY != 0 && !scrollBarHeld && rowPitch > 0 {
-			s.logScrollTarget = scrollPositionByWheel(s.logScrollTarget, -wheelY, maxLogScroll, rowPitch)
-		}
-		if !scrollBarHeld {
-			barX, _, _, _ := logScrollBarGeometry(s.game, len(s.msgLog))
-			moveAmt := s.logDrag.step(0, 0, barX-scrollBarTouchPad, float64(gameHeight))
-			if moveAmt != 0 && rowPitch > 0 {
-				s.logScrollOffset = scrollPositionAfterDrag(s.logScrollOffset, moveAmt/rowPitch, 0, maxLogScroll)
-				s.logScrollTarget = s.logScrollOffset
-			}
-			if s.logDrag.justTapped {
-				if idx, ok := hitTestLogEntries(s.game, len(s.msgLog), s.logScrollOffset, s.logDrag.tapX, s.logDrag.tapY); ok {
-					if idx != s.logCursorIndex {
-						s.game.Audio.PlaySEByKey("cursor")
-					}
-					s.logCursorIndex = idx
-				}
-			}
-		}
-		if isConfirmKeyPressed() || isEscapePressed() || isLogTogglePressed() {
-			s.isLogActive = false
-			s.game.Audio.PlaySEByKey("menu_close")
-		}
+		s.updateMessageLog(dt)
 		return s
 	}
 
@@ -192,7 +169,7 @@ func (s *FieldScene) Update(dt float64) Scene {
 		s.msg.UpdateCharaAnim(currentSpeaker, currentExpression)
 	}
 	if s.isChoiceActive {
-		if moveBinaryChoiceIndex(&s.choiceIndex, isMenuUpPressed(), isMenuDownPressed()) {
+		if moveListIndex(&s.choiceIndex, menuStepY(), 2) {
 			s.game.Audio.PlaySEByKey("cursor")
 		}
 		if isConfirmKeyPressed() {
@@ -234,7 +211,7 @@ func (s *FieldScene) Update(dt float64) Scene {
 		return s
 	}
 
-	if s.skillUpgradeTutorialActive {
+	if s.skillUpgradeTutorialActive && !s.isMsgActive {
 		if isConfirmKeyPressed() || len(justPressedTouchPoints()) > 0 {
 			s.game.Audio.PlaySEByKey("decide")
 			s.skillUpgradeTutorialPage++
@@ -368,6 +345,11 @@ func (s *FieldScene) Update(dt float64) Scene {
 	}
 
 	if s.isMsgActive {
+		// 会話が戦闘などの命令から始まるとき(戦闘後の続きがすぐ次の戦闘など)。
+		if s.runSceneChangeCommand(s.msgTexts[s.msgIndex]) {
+			return s
+		}
+
 		if s.msgSkipConfirm {
 			return s.updateMessageSkipConfirm()
 		}
@@ -378,6 +360,7 @@ func (s *FieldScene) Update(dt float64) Scene {
 			if isSkipKeyPressed() || isSkipIconJustPressed(s.game) {
 				s.msgSkipConfirm = true
 				s.msgSkipConfirmIdx = 0
+				lockDialogInput(&s.msgSkipLockTicks)
 				s.game.Audio.PlaySEByKey("decide")
 				return s
 			}
@@ -1180,41 +1163,18 @@ func (s *FieldScene) triggerDoorWarp() Scene {
 }
 
 // beginMessage は会話を開始する。会話データにBGM操作(STOP_BGM/PLAY_BGM_)が
-// 無ければ、歩行中に流れていたBGMをそのまま継続する(runBGMCommands参照)。
+// 無ければ、歩行中に流れていたBGMをそのまま継続する(applyStageCommands参照)。
 func (s *FieldScene) beginMessage() {
-	if len(s.msgTexts) == 0 {
+	if !hasDialogueContent(s.msgTexts) {
 		// 中身の無い会話(全行が空テキストでfilterEmptyCommandsに落とされた
-		// プレースホルダー等)。メッセージ欄を開いてもmsgTexts[0]に何も無く
-		// 進行できなくなるので、そもそも開かない。
+		// プレースホルダー等)。メッセージ欄を開いても進行できなくなるので、
+		// そもそも開かない。
 		return
 	}
 	s.msg.Reset()
 	s.isMsgActive = true
-	s.runBGMCommands()
+	s.runStageCommands()
 	s.msg.Start()
-}
-
-// runBGMCommands は現在位置にある SYSTEM_COMMAND のBGM操作を消化する。
-// STOP_BGM はフェードアウトして無音に、PLAY_BGM_<キー> はそのBGMへ切り替える
-// (会話終了時はマップBGMへ戻る)。
-func (s *FieldScene) runBGMCommands() {
-	for s.msgIndex < len(s.msgTexts) {
-		cmd := s.msgTexts[s.msgIndex]
-		if cmd.Speaker != systemSpeaker {
-			return
-		}
-		switch {
-		case cmd.Text == cmdStopBGM:
-			s.game.Audio.FadeOutBGM(msgBGMFadeOut)
-		case strings.HasPrefix(cmd.Text, cmdPlayBGMPrefix):
-			if path, ok := resolveBGMKey(strings.TrimPrefix(cmd.Text, cmdPlayBGMPrefix)); ok {
-				s.game.Audio.FadeOutThenPlay(path, msgBGMFadeOut, msgBGMFadeIn, false)
-			}
-		default:
-			return
-		}
-		s.msgIndex++
-	}
 }
 
 func (s *FieldScene) endMessage() {
@@ -1223,6 +1183,7 @@ func (s *FieldScene) endMessage() {
 	s.msgTexts = nil
 	s.msgIndex = 0
 	s.msgBackground = ""
+	s.msgBGM = ""
 	s.mapSpeechBubble = false
 	s.msgSkipConfirm = false
 	s.autoMode = false
@@ -1263,7 +1224,7 @@ func (s *FieldScene) advanceMessage() Scene {
 		s.appendMessageLog(s.msgTexts[s.msgIndex])
 	}
 	s.msgIndex++
-	s.runBGMCommands()
+	s.runStageCommands()
 	if s.msgIndex < len(s.msgTexts) {
 		if s.runSceneChangeCommand(s.msgTexts[s.msgIndex]) {
 			return s
@@ -1289,9 +1250,14 @@ func (s *FieldScene) runSceneChangeCommand(cmd EventCommand) bool {
 	if cmd.Speaker != systemSpeaker {
 		return false
 	}
-	bossType, isBattle := strings.CutPrefix(cmd.Text, cmdStartBattlePrefix)
+	enemyType, isBattle := strings.CutPrefix(cmd.Text, cmdStartBattlePrefix)
 	if !isBattle && cmd.Text != cmdStartEnding {
 		return false
+	}
+	isBossBattle := strings.HasPrefix(enemyType, "boss_")
+	var talk *talkResume
+	if isBattle && !isBossBattle {
+		talk = s.saveTalk()
 	}
 
 	// 先に会話を閉じる(エンディング用サムネイルにメッセージ欄を写さないため)。
@@ -1299,15 +1265,28 @@ func (s *FieldScene) runSceneChangeCommand(cmd EventCommand) bool {
 	s.msgTexts = nil
 	s.msgIndex = 0
 
-	if isBattle {
+	switch {
+	case isBossBattle:
 		s.startEncounterEffect(func() {
 			// 戦闘・ボスの画像がまだ読み込み中なら、暗転したまま待ってから始める。
-			s.game.ChangeSceneToBossBattle(bossType, func() Scene {
-				return NewBattleScene(s.game, s.currentMap, s.px, s.py, s.dir, bossType, nil)
+			s.game.ChangeSceneToBossBattle(enemyType, func() Scene {
+				return NewBattleScene(s.game, s.currentMap, s.px, s.py, s.dir, enemyType, nil)
 			}, fadeTimeBossIn)
 		})
 		return true
+	case isBattle:
+		s.game.Audio.PlaySEByKey("encounter")
+		s.startEncounterEffect(func() {
+			s.game.ChangeSceneWhenTierReady(assetTierBattle, func() Scene {
+				battle := NewBattleScene(s.game, s.currentMap, s.px, s.py, s.dir, "enemy", strings.Split(enemyType, ","))
+				battle.talk = talk
+				return battle
+			}, fadeTimeBattleIn)
+		})
+		return true
 	}
+	s.msgBackground = ""
+	s.msgBGM = ""
 	s.game.captureFieldThumbnail(s)
 	s.game.ChangeSceneWithFade(NewEndingScene(s.game, s), fadeTimeBossOut)
 	return true
@@ -1316,8 +1295,13 @@ func (s *FieldScene) runSceneChangeCommand(cmd EventCommand) bool {
 func (s *FieldScene) skipMessage() Scene {
 	s.autoMode = false
 	s.msgSkipConfirm = false
-	if slices.ContainsFunc(s.msgTexts, s.runSceneChangeCommand) {
-		return s
+	// 途中の曲や背景の切り替えは、戦闘後に会話の続きへ戻るときのために
+	// 反映だけしておく(曲は鳴らさない)。
+	for s.applyStageCommands(); s.msgIndex < len(s.msgTexts); s.applyStageCommands() {
+		if s.runSceneChangeCommand(s.msgTexts[s.msgIndex]) {
+			return s
+		}
+		s.msgIndex++
 	}
 	if s.onChoiceConfirm != nil {
 		s.isMsgActive = false
@@ -1330,24 +1314,12 @@ func (s *FieldScene) skipMessage() Scene {
 }
 
 func (s *FieldScene) updateMessageSkipConfirm() Scene {
-	if moveBinaryChoiceIndex(&s.msgSkipConfirmIdx, isMenuUpPressed(), isMenuDownPressed()) {
-		s.game.Audio.PlaySEByKey("cursor")
-	}
-	if isEscapePressed() {
+	switch pollYesNoDialog(s.game, &s.msgSkipConfirmIdx, &s.msgSkipLockTicks, true) {
+	case confirmPending:
+		return s
+	case confirmNo:
 		s.msgSkipConfirm = false
-		s.game.Audio.PlaySEByKey("cancel")
 		return s
 	}
-	tappedIdx, tappedOk := hitTestConfirmDialog(confirmImageOffsetX)
-	tapped := tapSelectOrConfirm(tappedIdx, tappedOk, &s.msgSkipConfirmIdx, s.game.Audio)
-	if !isConfirmKeyPressed() && !tapped {
-		return s
-	}
-	if s.msgSkipConfirmIdx == 1 {
-		s.msgSkipConfirm = false
-		s.game.Audio.PlaySEByKey("cancel")
-		return s
-	}
-	s.game.Audio.PlaySEByKey("decide")
 	return s.skipMessage()
 }

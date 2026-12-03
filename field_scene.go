@@ -293,6 +293,7 @@ func (s *FieldScene) applyDialogue(bd BossDialogue) {
 	s.msgTexts = bd.Commands
 	s.msg.SpeakerSides = bd.SpeakerSides
 	s.msgBackground = bd.Background
+	s.msgBGM = ""
 	s.mapSpeechBubble = bd.SpeechBubble
 	s.game.prefetchDialogueAssets(bd)
 }
@@ -363,21 +364,20 @@ type FieldScene struct {
 	currentMap        string
 	mapBGM            string
 	msgBackground     string
+	msgBGM            string // 会話で切り替えた曲(currentBGM参照)
 	msgTexts          []EventCommand
 	msgIndex          int
 	isMsgActive       bool
 	mapSpeechBubble   bool
 	msgSkipConfirm    bool
 	msgSkipConfirmIdx int
+	msgSkipLockTicks  int
 	autoMode          bool
 	autoWaitElapsed   float64
 	msgLog            []EventCommand
 	isLogActive       bool
-	logScrollOffset   float64
-	logScrollTarget   float64
+	logScroll         scrollView
 	logCursorIndex    int
-	logDrag           dragScrollState
-	logScrollBarDrag  dragScrollState
 	walkCooldown      float64
 	safetyDistance    float64
 	encounterWeight   float64
@@ -644,7 +644,7 @@ func newRoomScene(game *Game, mapPath string, startX, startY float64, targetSpaw
 // フェードインさせる。ドア移動のような短い暗転(0.3秒)なら曲もさっと
 // 切り替わり、タイトルからのニューゲーム(1.5秒)ならゆっくり立ち上がる。
 func (s *FieldScene) desiredBGM(transitionDuration float64) (string, float64, bool) {
-	return s.mapBGM, transitionDuration, false
+	return s.currentBGM(), transitionDuration, false
 }
 
 var globalActiveFieldInstanceForSave *FieldScene
