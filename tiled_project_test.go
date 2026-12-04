@@ -92,6 +92,10 @@ func classEnums() []struct {
 	for i := 1; i <= len(Game{}.BossDefeatedFlags); i++ {
 		bosses = append(bosses, strconv.Itoa(i))
 	}
+	var leverModes []string
+	for _, m := range leverModeLabels {
+		leverModes = append(leverModes, m.Label)
+	}
 	return []struct {
 		Name   string
 		Values []string
@@ -104,6 +108,7 @@ func classEnums() []struct {
 		{"会話", append([]string{enumNone}, stories...), false},
 		{"ボス", bosses, false},
 		{"向き", append([]string{enumKeep}, dirLabels...), false},
+		{"レバーの壁の動き", leverModes, false},
 	}
 }
 

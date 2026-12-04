@@ -51,6 +51,8 @@ type TiledMap struct {
 	// (覆っていなければ空)。leveropenレイヤーがあるマップでだけ
 	// loadTiledMapが埋める(field_lever_tiles.go参照)。
 	leverCellLevers []string
+	// leverPassCells はマスの番号ごとの、そこを通れるようにするレバー壁。
+	leverPassCells []leverPassCell
 }
 
 // stringProp はマップ全体のカスタムプロパティ(文字列)の値を返す。空なら無いのと同じ。
@@ -333,16 +335,16 @@ type MoveStep struct {
 
 type CollisionRect struct {
 	X, Y, Width, Height float64
-	// WalkOnTop は「上に絵を描いた所は通れる」通れないレイヤーの四角か。
-	// そのとき Layer はそのレイヤーの番号(上に絵があるかを調べる起点)。
-	WalkOnTop bool
-	Layer     int
+	// FromLayer は通れないレイヤーに置いた四角か(宝箱・レバーは false)。
+	// レバーで出た橋などの上では通れる(leverPassAt)。
+	FromLayer bool
+	// Layer はそのレイヤーの番号(walkableOver の起点)。
+	Layer int
 }
 
 type CollisionPolygon struct {
-	Points    []TiledPoint
-	WalkOnTop bool // CollisionRect と同じ
-	Layer     int
+	Points []TiledPoint
+	Layer  int // CollisionRect と同じ
 }
 
 type FieldScene struct {
@@ -540,14 +542,13 @@ func newRoomScene(game *Game, mapPath string, startX, startY float64, targetSpaw
 		if !isBlockingLayer(layer) || layer.Type != "objectgroup" {
 			continue
 		}
-		onTop := isWalkOnTopLayer(layer)
 		for _, obj := range layer.Objects {
 			if len(obj.Polygon) > 0 {
 				pts := make([]TiledPoint, len(obj.Polygon))
 				for i, p := range obj.Polygon {
 					pts[i] = TiledPoint{X: obj.X + p.X, Y: obj.Y + p.Y}
 				}
-				collisionPolygons = append(collisionPolygons, CollisionPolygon{Points: pts, WalkOnTop: onTop, Layer: li})
+				collisionPolygons = append(collisionPolygons, CollisionPolygon{Points: pts, Layer: li})
 				continue
 			}
 			collisionRects = append(collisionRects, CollisionRect{
@@ -555,7 +556,7 @@ func newRoomScene(game *Game, mapPath string, startX, startY float64, targetSpaw
 				Y:         obj.Y,
 				Width:     obj.Width,
 				Height:    obj.Height,
-				WalkOnTop: onTop,
+				FromLayer: true,
 				Layer:     li,
 			})
 		}

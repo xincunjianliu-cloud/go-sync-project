@@ -834,7 +834,7 @@ func (s *FieldScene) rectHitsTerrainWith(left, top, right, bottom float64, allOp
 		if !rectsOverlap(left, top, right, bottom, r.X, r.Y, r.X+r.Width, r.Y+r.Height) {
 			continue
 		}
-		if r.WalkOnTop && s.coveredAboveRect(r.Layer, max(left, r.X), max(top, r.Y), min(right, r.X+r.Width), min(bottom, r.Y+r.Height), allOpen) {
+		if r.FromLayer && s.walkableOverRect(r.Layer, max(left, r.X), max(top, r.Y), min(right, r.X+r.Width), min(bottom, r.Y+r.Height), allOpen) {
 			continue
 		}
 		return true
@@ -845,11 +845,12 @@ func (s *FieldScene) rectHitsTerrainWith(left, top, right, bottom float64, allOp
 			continue
 		}
 		switch {
-		case isWallObj(p):
-			if isLeverWallVisualOnly(p) {
+		case isLeverControlledWallObj(p):
+			if s.leverWallBlocks(obj, p, left, top, right, bottom, allOpen) {
 				return true
 			}
-			if !allOpen && !s.wallIsOpen(obj) && !(isLeverControlledWallObj(p) && s.tileMap.leverWallAppears(obj)) {
+		case isWallObj(p):
+			if !allOpen && !s.wallIsOpen(obj) {
 				return true
 			}
 		case isBlockDoorObj(p):
@@ -863,13 +864,11 @@ func (s *FieldScene) rectHitsTerrainWith(left, top, right, bottom float64, allOp
 		if !rectIntersectsPolygon(left, top, right, bottom, poly.Points) {
 			continue
 		}
-		if poly.WalkOnTop {
-			polyLeft, polyTop, polyRight, polyBottom, ok := polygonBounds(poly.Points)
-			if ok && s.coveredAboveRect(poly.Layer,
-				max(left, polyLeft), max(top, polyTop),
-				min(right, polyRight), min(bottom, polyBottom), allOpen) {
-				continue
-			}
+		polyLeft, polyTop, polyRight, polyBottom, ok := polygonBounds(poly.Points)
+		if ok && s.walkableOverRect(poly.Layer,
+			max(left, polyLeft), max(top, polyTop),
+			min(right, polyRight), min(bottom, polyBottom), allOpen) {
+			continue
 		}
 		return true
 	}
@@ -878,7 +877,7 @@ func (s *FieldScene) rectHitsTerrainWith(left, top, right, bottom float64, allOp
 }
 
 // tileBlocksAt はマスindexの、通れないレイヤーのタイルか wall タイルで通れないか。
-// 「上に絵を描いた所は通れる」レイヤーのタイルは、上に絵があれば通れる。
+// 通れないレイヤーでも通れる所は walkableOver を参照。
 func (s *FieldScene) tileBlocksAt(index int, allOpen bool) bool {
 	for li, layer := range s.tileMap.Layers {
 		if index >= len(layer.Data) || layer.Data[index] == 0 {
@@ -887,67 +886,55 @@ func (s *FieldScene) tileBlocksAt(index int, allOpen bool) bool {
 		if isLeverOpenLayer(layer) && !s.leverTileShown(index) {
 			continue
 		}
-		if isLeverBlockLayer(layer) {
-			// allOpen(いつか行ける場所)では、レバーを戻せば通れるので数えない。
-			if allOpen {
-				continue
-			}
-			return true
-		}
 		if s.tileMap.wallGIDs[layer.Data[index]&^gidFlagMask] {
 			return true
 		}
-		if isBlockingLayer(layer) && !(isWalkOnTopLayer(layer) && s.coveredAbove(li, index, allOpen)) {
+		if isBlockingLayer(layer) && !s.walkableOver(li, index, allOpen) {
 			return true
 		}
 	}
 	return false
 }
 
-// coveredAbove はマスindexに、layer番目より上・主人公より下のふつうのレイヤーの
-// 絵があるか(水の上に描いた床・橋)。非表示のレイヤーと、まだ出ていない
-// レバーで出るレイヤーの絵は数えない。allOpen ならレバーの絵は全部出たものとする。
-func (s *FieldScene) coveredAbove(layer, index int, allOpen bool) bool {
-	layers := s.tileMap.Layers
-	for i := layer + 1; i < len(layers); i++ {
-		l := layers[i]
-		if isPlayerLayer(l) {
-			break
-		}
-		if l.Type != "tilelayer" || isBlockingLayer(l) || isLeverBlockLayer(l) || index >= len(l.Data) || l.Data[index] == 0 {
-			continue
-		}
-		if isLeverOpenLayer(l) {
-			if allOpen || s.leverTileShown(index) {
-				return true
-			}
-			continue
-		}
-		if l.drawn() {
+// walkableOver は、通れないレイヤー(layer番目)がふさいでいるマスindexを、それでも
+// 通れるか。レバーの壁で通れる所か、上に「通れるレイヤー」(床・橋)を描いた所。
+func (s *FieldScene) walkableOver(layer, index int, allOpen bool) bool {
+	return s.leverPassAt(index, allOpen) || s.passableAbove(layer, index)
+}
+
+// passableAbove はマスindexに、layer番目より上の「通れるレイヤー」の絵があるか。
+// 通れないレイヤーと重なった所は上にあるほうが勝つ。表示・非表示や主人公との
+// 上下は見ない(通れないレイヤーと同じ)。
+func (s *FieldScene) passableAbove(layer, index int) bool {
+	for i := layer + 1; i < len(s.tileMap.Layers); i++ {
+		l := s.tileMap.Layers[i]
+		if isPassableLayer(l) && index < len(l.Data) && l.Data[index] != 0 {
 			return true
 		}
 	}
 	return false
 }
 
-// coveredAboveRect は四角の中が全部 coveredAbove か。四隅と、タイル1マスごとの点を調べる。
-func (s *FieldScene) coveredAboveRect(layer int, left, top, right, bottom float64, allOpen bool) bool {
-	tw, th := s.tileMap.TileWidth, s.tileMap.TileHeight
-	for y := top; ; y += float64(th) {
-		y = min(y, bottom)
-		for x := left; ; x += float64(tw) {
-			x = min(x, right)
-			tx, ty := int(x)/tw, int(y)/th
-			if x < 0 || y < 0 || tx >= s.tileMap.Width || ty >= s.tileMap.Height ||
-				!s.coveredAbove(layer, ty*s.tileMap.Width+tx, allOpen) {
+// walkableOverRect は四角にかかるマスが全部 walkableOver か。
+func (s *FieldScene) walkableOverRect(layer int, left, top, right, bottom float64, allOpen bool) bool {
+	return s.allCellsInRect(left, top, right, bottom, func(i int) bool { return s.walkableOver(layer, i, allOpen) })
+}
+
+// allCellsInRect は四角にかかるマスが全部 ok か。マップの外は ok でないとする。
+// 厚みの無い四角(線だけの多角形)は、線の両側のマスを見る。
+func (s *FieldScene) allCellsInRect(left, top, right, bottom float64, ok func(index int) bool) bool {
+	if right <= left {
+		left, right = left-0.5, left+0.5
+	}
+	if bottom <= top {
+		top, bottom = top-0.5, top+0.5
+	}
+	tw, th := float64(s.tileMap.TileWidth), float64(s.tileMap.TileHeight)
+	for ty := int(math.Floor(top / th)); float64(ty)*th < bottom; ty++ {
+		for tx := int(math.Floor(left / tw)); float64(tx)*tw < right; tx++ {
+			if tx < 0 || ty < 0 || tx >= s.tileMap.Width || ty >= s.tileMap.Height || !ok(ty*s.tileMap.Width+tx) {
 				return false
 			}
-			if x >= right {
-				break
-			}
-		}
-		if y >= bottom {
-			break
 		}
 	}
 	return true

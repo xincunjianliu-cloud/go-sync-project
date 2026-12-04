@@ -36,11 +36,10 @@ const (
 // (menu_draw_misc.go)がこれを見る。
 func isBlockingLayer(layer TiledLayer) bool { return layerFlag(layer, "blocking") }
 
-// isWalkOnTopLayer は通れないレイヤーで「上に絵を描いた所は通れる」にチェックしたものか
-// (名札 walkontop=true)。水のレイヤーに付けると、このレイヤーより上・主人公より下の
-// ふつうのレイヤーに床や橋を描いた所だけ通れる(coveredAbove)。
-func isWalkOnTopLayer(layer TiledLayer) bool {
-	return isBlockingLayer(layer) && layerFlag(layer, "walkontop")
+// isPassableLayer はクラス「通れるレイヤー」にしたタイルレイヤーか(名札 passable=true)。
+// 描いたマスは、これより下の通れないレイヤー(水など)に関係なく通れる(passableAbove)。
+func isPassableLayer(layer TiledLayer) bool {
+	return layer.Type == "tilelayer" && layerFlag(layer, "passable")
 }
 
 // isEventsLayer はクラス「しかけレイヤー」にしたオブジェクトレイヤーか
@@ -119,12 +118,6 @@ func isLeverControlledWallObj(p map[string]string) bool {
 // isLockedWallObj は鍵で開けるタイプの壁(leverプロパティ無し)。
 func isLockedWallObj(p map[string]string) bool {
 	return isWallObj(p) && p["lever"] == ""
-}
-
-// isLeverWallVisualOnly はレバーを上げても見た目が変わるだけで、
-// 通行可否には影響しない壁(passable="false"指定)。
-func isLeverWallVisualOnly(p map[string]string) bool {
-	return p["passable"] == "false"
 }
 
 func isLeverObj(p map[string]string) bool {

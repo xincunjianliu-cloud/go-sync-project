@@ -34,7 +34,6 @@ var mapCheckFuncs = []struct {
 }{
 	{"TestMapSettings", checkMapSettings},
 	{"TestMapObjects", checkMapObjects},
-	{"TestCollisionDoesNotBlockLeverPaths", checkCollisionDoesNotBlockLeverPaths},
 	{"TestLeverWallsHaveOpenTiles", checkLeverWallsHaveOpenTiles},
 	{"TestMapTilesets", checkMapTilesets},
 	{"TestTilesetFiles", checkTilesetFiles},
@@ -60,19 +59,19 @@ var (
 	knownObjectProps = map[string]bool{
 		"type": true, "text": true, "repeattext": true,
 		"objectiveid": true, "objectiveorder": true, "bossid": true,
-		"keys": true, "lever": true, "passable": true,
+		"keys": true, "lever": true, "levermode": true,
 		"id": true, "oneway": true, "spots": true,
 		"route": true, "maxcount": true,
 		"targetmap": true, "targetpoint": true, "requireboss": true, "dir": true,
 	}
 	knownMapProps      = map[string]bool{"bgm": true, "displayname": true, "autoheal": true, "battlebg": true, "startmap": true}
-	knownTileLayerProp = map[string]bool{"leveropen": true, "leverblock": true, "blocking": true, "walkontop": true, "playerlayer": true}
+	knownTileLayerProp = map[string]bool{"leveropen": true, "blocking": true, "passable": true, "playerlayer": true}
 	knownObjectTypes   = map[string]bool{"": true, evTypeEvent: true, "trigger": true, "boss": true, "enemy": true, "darkness": true}
 
 	// objFieldLabel は読み替えたあとの名札を、Tiledに出る欄の名前に戻す(エラー文用)。
 	objFieldLabel = map[string]string{
 		"bossid": "ボス番号・ボス戦", "requireboss": "倒すまで通れないボス",
-		"oneway": "一度きり", "passable": "見た目だけ",
+		"oneway": "一度きり",
 	}
 
 	// areaObjectClasses は、四角の中に入ったときに働くしかけ。大きさが0だと働かない。
@@ -230,6 +229,9 @@ func checkMapSettings(c *mapChecker) {
 			if want := oldLayerNameClass(layer); want != "" {
 				c.add(mapPath, "レイヤー%q は名前だけでは働きません。クラスを「%s」にしてください", layer.Name, want)
 			}
+			if _, ok := findTiledClass(layer.Class, "layer"); !ok && layer.Class != "" {
+				c.add(mapPath, "レイヤー%q のクラス「%s」はありません(このままでは働きません)。クラスを一覧から選び直してください", layer.Name, layer.Class)
+			}
 			if isPlayerLayer(layer) {
 				players++
 			}
@@ -266,6 +268,8 @@ func checkMapSettings(c *mapChecker) {
 				}
 			case layer.Type != "objectgroup":
 			case isEventsLayer(layer), isBlockingLayer(layer):
+			case layerFlag(layer, "passable"):
+				c.add(mapPath, "「%s」にできるのはタイルレイヤーだけです(オブジェクトレイヤー%q)。床や橋の絵を描いたタイルレイヤーに付けてください", passableLayerClass, layer.Name)
 			case isPlayerLayer(layer):
 				if len(layer.Objects) > 0 {
 					c.add(mapPath, "「%s」のレイヤーにはオブジェクトを置かないでください(%d個あります。しかけは「%s」のレイヤーへ)", playerLayerClass, len(layer.Objects), eventsLayerClass)
@@ -389,12 +393,15 @@ func checkMapObjects(c *mapChecker) {
 					errf(obj, "「目的地の順番」は数字にしてください(今: %q)", v)
 				}
 			}
-			for _, name := range []string{"oneway", "passable"} {
-				if v, ok := p[name]; ok {
-					if _, ok := propBool(v); !ok {
-						errf(obj, "「%s」はチェックで選んでください(今: %q)", objFieldLabel[name], v)
-					}
+			if v, ok := p["oneway"]; ok {
+				if _, ok := propBool(v); !ok {
+					errf(obj, "「一度きり」はチェックで選んでください(今: %q)", v)
 				}
+			}
+			switch v := p["levermode"]; v {
+			case leverModeOpens, leverModeCloses, leverModeNever, leverModeAlways:
+			default:
+				errf(obj, "「レバーを上げると」を一覧から選び直してください(今: %q)", v)
 			}
 			if id := p["objectiveid"]; id != "" {
 				if other, dup := objectiveIDs[id]; dup {
@@ -514,81 +521,6 @@ func checkMapObjects(c *mapChecker) {
 		if ms := leverMaps[id]; len(ms) > 1 {
 			for _, m := range ms {
 				c.add(m, "「レバーの名前」%q が、ほかのマップでも使われています(%s)。片方を上げるともう片方も上がってしまうので、全部のマップで別々の名前にしてください", id, strings.Join(ms, "・"))
-			}
-		}
-	}
-}
-
-// 通れないレイヤー(四角・タイル)が、通れるレバー壁(机の橋など)をふさいでいないこと。
-// 「上に絵を描いた所は通れる」レイヤーなら、その上(主人公より下)の
-// レバーで出るレイヤーに机が描いてあるマスはふさいでいない。
-func checkCollisionDoesNotBlockLeverPaths(c *mapChecker) {
-	mapPaths, maps := loadMapsForCheck(c)
-	for _, mapPath := range mapPaths {
-		tmap := maps[mapPath]
-		var walls []TiledObject
-		for obj, p := range eventObjects(tmap.Layers) {
-			if isLeverControlledWallObj(p) && !isLeverWallVisualOnly(p) && !tmap.leverWallAppears(obj) {
-				walls = append(walls, obj)
-			}
-		}
-		if tmap.Width == 0 || tmap.TileWidth == 0 || tmap.TileHeight == 0 {
-			continue
-		}
-		tw, th := float64(tmap.TileWidth), float64(tmap.TileHeight)
-		// leverAbove はマスiに、li番目より上・主人公より下のレバーで出るレイヤーの絵があるか。
-		leverAbove := func(li, i int) bool {
-			if !isWalkOnTopLayer(tmap.Layers[li]) {
-				return false
-			}
-			for _, l := range tmap.Layers[li+1:] {
-				if isPlayerLayer(l) {
-					break
-				}
-				if isLeverOpenLayer(l) && !isBlockingLayer(l) && i < len(l.Data) && l.Data[i] != 0 {
-					return true
-				}
-			}
-			return false
-		}
-		for li, layer := range tmap.Layers {
-			if !isBlockingLayer(layer) {
-				continue
-			}
-			for _, o := range layer.Objects {
-				if o.Width <= 0 || o.Height <= 0 || len(o.Polygon) > 0 {
-					continue
-				}
-				for _, w := range walls {
-					if !rectsOverlap(o.X, o.Y, o.X+o.Width, o.Y+o.Height, w.X, w.Y, w.X+w.Width, w.Y+w.Height) {
-						continue
-					}
-					x0, y0 := int(max(o.X, w.X)/tw), int(max(o.Y, w.Y)/th)
-					x1, y1 := int((min(o.X+o.Width, w.X+w.Width)+tw-1)/tw), int((min(o.Y+o.Height, w.Y+w.Height)+th-1)/th)
-					covered := true
-					for ty := max(y0, 0); ty < min(y1, tmap.Height) && covered; ty++ {
-						for tx := max(x0, 0); tx < min(x1, tmap.Width); tx++ {
-							if !leverAbove(li, ty*tmap.Width+tx) {
-								covered = false
-								break
-							}
-						}
-					}
-					if !covered {
-						c.add(mapPath, "通れないレイヤー%q の四角(id%d)が、レバーで通れるようになる「レバーの壁」(id%d)に重なっています。レバーを上げても通れません", layer.Name, o.ID, w.ID)
-					}
-				}
-			}
-			for i, gid := range layer.Data {
-				if gid == 0 || leverAbove(li, i) {
-					continue
-				}
-				x, y := float64(i%tmap.Width)*tw, float64(i/tmap.Width)*th
-				for _, w := range walls {
-					if x < w.X+w.Width && x+tw > w.X && y < w.Y+w.Height && y+th > w.Y {
-						c.add(mapPath, "通れないレイヤー%q のタイル(%d列目・%d行目)が、レバーで通れるようになる「レバーの壁」(id%d)に重なっています。レバーを上げても通れません(水なら、そのレイヤーの「%s」にチェックを入れて、机を水より上のレイヤーに描く)", layer.Name, i%tmap.Width+1, i/tmap.Width+1, w.ID, walkOnTopMember)
-					}
-				}
 			}
 		}
 	}

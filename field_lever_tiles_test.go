@@ -86,47 +86,74 @@ func TestFlattenLayerGroups(t *testing.T) {
 // eventLayerProps は、クラス「しかけレイヤー」を読み替えたあとの名札(テスト用)。
 var eventLayerProps = []TiledProperty{{Name: "eventlayer", Type: "string", Value: "true"}}
 
-// 「出ている間は通れない」レイヤーの絵は、レバーを上げている間だけ通れない。
-// チェックが無ければ、これまでどおり上げると通れる。
-func TestLeverBlockLayer(t *testing.T) {
-	flag := func(names ...string) []TiledProperty {
-		var ps []TiledProperty
-		for _, n := range names {
-			ps = append(ps, TiledProperty{Name: n, Type: "string", Value: "true"})
-		}
-		return ps
-	}
-	wall := func(id int, x float64, visualOnly bool) TiledObject {
+// 通れるかどうかは「レバーの壁」の「レバーを上げると」だけで決まること。
+// 通れる所では、下が壁や四角でも通れる。重なったら通れるほうが勝つ
+// (現れた水の上の橋)。「ずっと通れない」だけは何にも負けない。
+func TestLeverWallModes(t *testing.T) {
+	wall := func(id int, col float64, mode string) TiledObject {
 		props := []TiledProperty{{Name: "レバーの名前", Type: "string", Value: "a"}}
-		if visualOnly {
-			props = append(props, TiledProperty{Name: "見た目だけ", Type: "bool", Value: true})
+		if mode != "" {
+			props = append(props, TiledProperty{Name: "レバーを上げると", Type: "string", Value: mode})
 		}
-		return TiledObject{ID: id, Class: "レバーの壁", X: x, Width: 32, Height: 64, Properties: props}
+		return TiledObject{ID: id, Class: "レバーの壁", X: col * 32, Width: 32, Height: 32, Properties: props}
 	}
-	// 4列2行。列0: 現れる棚(上のマスは後ろを歩ける) 列1: 橋 列2: 見た目だけ 列3: 水の上に現れる棚
-	tmap := TiledMap{Width: 4, Height: 2, TileWidth: 32, TileHeight: 32, Layers: []TiledLayer{
-		{Type: "tilelayer", Data: []int{0, 0, 0, 1, 0, 0, 0, 1}, Properties: flag("blocking", "walkontop")},
-		{Type: "tilelayer", Class: "レバーで出るレイヤー", Data: []int{0, 0, 0, 1, 1, 0, 1, 1},
-			Properties: []TiledProperty{{Name: leverBlockMember, Type: "bool", Value: true}}},
-		{Type: "tilelayer", Class: "レバーで出るレイヤー", Data: []int{1, 1, 1, 0, 0, 1, 0, 0}},
-		{Type: "objectgroup", Class: eventsLayerClass, Objects: []TiledObject{
-			wall(1, 0, false), wall(2, 32, false), wall(3, 64, true), wall(4, 96, false)}},
+	cases := []struct {
+		name                   string
+		modes                  []string
+		ground                 int  // 1=下が壁のタイル 2=下が見えない壁の四角
+		before, after, allOpen bool // 通れないか
+	}{
+		{"橋(既定)", []string{""}, 0, true, false, false},
+		{"壁の上の橋", []string{"通れない → 通れる"}, 1, true, false, false},
+		{"四角の上の橋", []string{""}, 2, true, false, false},
+		{"現れる壁", []string{"通れる → 通れない"}, 0, false, true, false},
+		{"壁の上の現れる壁", []string{"通れる → 通れない"}, 1, false, true, false},
+		{"四角の上の現れる壁", []string{"通れる → 通れない"}, 2, false, true, false},
+		{"ずっと通れない", []string{"ずっと通れない"}, 0, true, true, true},
+		{"ずっと通れる", []string{"ずっと通れる"}, 0, false, false, false},
+		{"壁の上のずっと通れる", []string{"ずっと通れる"}, 1, false, false, false},
+		{"現れる水と橋", []string{"通れる → 通れない", ""}, 1, true, false, false},
+		{"ずっと通れないと橋", []string{"ずっと通れない", ""}, 0, true, true, true},
+	}
+	n := len(cases)
+	ground, art := make([]int, n), make([]int, n)
+	var walls []TiledObject
+	s := &FieldScene{game: &Game{RaisedLevers: map[string]bool{}}}
+	for i, c := range cases {
+		art[i] = 1
+		for _, m := range c.modes {
+			walls = append(walls, wall(len(walls)+1, float64(i), m))
+		}
+		switch c.ground {
+		case 1:
+			ground[i] = 1
+		case 2:
+			s.collisions = append(s.collisions, CollisionRect{X: float64(i) * 32, Width: 32, Height: 32, FromLayer: true})
+		}
+	}
+	tmap := TiledMap{Width: n, Height: 1, TileWidth: 32, TileHeight: 32, Layers: []TiledLayer{
+		{Type: "tilelayer", Class: blockingLayerClass, Data: ground},
+		{Type: "tilelayer", Class: "レバーで出るレイヤー", Data: art},
+		{Type: "objectgroup", Class: eventsLayerClass, Objects: walls},
 	}}
 	applyTiledClasses(&tmap, "assets/maps/x.tmj")
 	buildLeverTileIndex(&tmap)
-	s := &FieldScene{game: &Game{RaisedLevers: map[string]bool{}}, tileMap: tmap}
+	s.tileMap = tmap
 
-	check := func(label string, allOpen bool, want [8]bool) {
-		t.Helper()
-		for i, w := range want {
-			x, y := float64(i%4)*32, float64(i/4)*32
-			if got := s.rectHitsTerrainWith(x+6, y+6, x+26, y+26, allOpen); got != w {
-				t.Errorf("%s: マス%d 通れない=%v, want %v", label, i, got, w)
-			}
+	for i, c := range cases {
+		x := float64(i) * 32
+		hits := func(raised, allOpen bool) bool {
+			s.game.RaisedLevers["a"] = raised
+			return s.rectHitsTerrainWith(x+6, 6, x+26, 26, allOpen)
+		}
+		if got := hits(false, false); got != c.before {
+			t.Errorf("%s: 上げる前 通れない=%v, want %v", c.name, got, c.before)
+		}
+		if got := hits(true, false); got != c.after {
+			t.Errorf("%s: 上げたあと 通れない=%v, want %v", c.name, got, c.after)
+		}
+		if got := hits(false, true); got != c.allOpen {
+			t.Errorf("%s: いつか行ける場所 通れない=%v, want %v", c.name, got, c.allOpen)
 		}
 	}
-	check("上げる前", false, [8]bool{false, true, true, true, false, true, true, true})
-	s.game.RaisedLevers["a"] = true
-	check("上げたあと", false, [8]bool{false, false, true, true, true, false, true, true})
-	check("いつか行ける場所", true, [8]bool{false, false, true, true, false, false, true, true})
 }

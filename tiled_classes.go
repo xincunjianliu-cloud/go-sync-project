@@ -28,16 +28,11 @@ const (
 
 // レイヤーのクラス名。働きのあるレイヤーは名前ではなくクラスで決める。
 const (
-	blockingLayerClass = "通れないレイヤー" // 壁・水などを通れなくする
+	blockingLayerClass = "通れないレイヤー" // 壁などを通れなくする
+	passableLayerClass = "通れるレイヤー"  // 水の上の床・橋を通れるようにする
 	eventsLayerClass   = "しかけレイヤー"  // 宝箱・ドアなどを置く
 	playerLayerClass   = "主人公の高さ"   // 主人公を描く重なり順
 )
-
-// walkOnTopMember は通れないレイヤーの欄。水のレイヤーで使う。
-const walkOnTopMember = "上に絵を描いた所は通れる"
-
-// leverBlockMember はレバーで出るレイヤーの欄。レバーで現れる壁・棚などに使う。
-const leverBlockMember = "出ている間は通れない"
 
 type classMember struct {
 	Name string // Tiledに出る欄の名前
@@ -151,12 +146,10 @@ var tiledClasses = []tiledClass{
 	{Name: "レバーの壁", UseAs: "object", Color: "#ffe06666", Type: evTypeEvent, Text: evTextWall,
 		Members: []classMember{
 			{Name: "レバーの名前", Type: "string", Default: "", Key: "lever"},
-			{Name: "見た目だけ", Type: "bool", Default: false},
+			{Name: "レバーを上げると", Type: "string", Enum: "レバーの壁の動き", Default: leverModeLabels[0].Label},
 		},
 		apply: func(v map[string]string, set func(string, string)) {
-			if v["見た目だけ"] == "true" {
-				set("passable", "false")
-			}
+			set("levermode", leverModeFromLabel(v["レバーを上げると"]))
 		}},
 	{Name: "ブロック", UseAs: "object", Color: "#ffb45f06", Type: evTypeEvent, Text: evTextBlock,
 		Members: []classMember{{Name: "ブロックの名前", Type: "string", Default: "", Key: "id"}}},
@@ -219,25 +212,20 @@ var tiledClasses = []tiledClass{
 				set("startmap", "true")
 			}
 		}},
-	// 「出ている間は通れない」なら、出てきた絵に当たり判定が付く(isLeverBlockLayer)。
 	{Name: "レバーで出るレイヤー", UseAs: "layer", Color: "#fff4cccc",
-		Members: []classMember{{Name: leverBlockMember, Type: "bool", Default: false}},
 		apply: func(v map[string]string, set func(string, string)) {
 			set("leveropen", "true")
-			if v[leverBlockMember] == "true" {
-				set("leverblock", "true")
-			}
 		}},
 	// タイルレイヤーなら描いたタイル、オブジェクトレイヤーなら置いた四角が通れない。
-	// 「上に絵を描いた所は通れる」なら、このレイヤーより上・主人公より下の
-	// レイヤーに絵がある所は通れる(水の上の床・橋など。isWalkOnTopLayer)。
+	// 重なったら上にあるほうが勝つ(上の「通れるレイヤー」に描いた所は通れる)。
 	{Name: blockingLayerClass, UseAs: "layer", Color: "#ff666666",
-		Members: []classMember{{Name: walkOnTopMember, Type: "bool", Default: false}},
 		apply: func(v map[string]string, set func(string, string)) {
 			set("blocking", "true")
-			if v[walkOnTopMember] == "true" {
-				set("walkontop", "true")
-			}
+		}},
+	// 描いた所は、これより下の通れないレイヤーに関係なく通れる(水の上の床・橋)。
+	{Name: passableLayerClass, UseAs: "layer", Color: "#ff6aa84f",
+		apply: func(v map[string]string, set func(string, string)) {
+			set("passable", "true")
 		}},
 	// 宝箱・ドアなどのしかけを置くオブジェクトレイヤー。
 	{Name: eventsLayerClass, UseAs: "layer", Color: "#ff45818e",
@@ -259,6 +247,16 @@ func itemIDFromLabel(label string) string {
 	}
 	if label == enumUnset {
 		return ""
+	}
+	return label
+}
+
+// leverModeFromLabel は一覧に無い値ならそのまま返す(チェックで止まる)。
+func leverModeFromLabel(label string) string {
+	for _, m := range leverModeLabels {
+		if m.Label == label {
+			return m.Mode
+		}
 	}
 	return label
 }

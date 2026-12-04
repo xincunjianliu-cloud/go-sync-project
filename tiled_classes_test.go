@@ -24,7 +24,7 @@ func TestTiledClassesBecomeLegacyProperties(t *testing.T) {
 	        {"name": "着地点", "type": "string", "value": "梯子3"}]},
 	      {"id": 3, "type": "レバーの壁", "properties": [
 	        {"name": "レバーの名前", "type": "string", "value": "lever_a"},
-	        {"name": "見た目だけ", "type": "bool", "value": true}]},
+	        {"name": "レバーを上げると", "type": "string", "propertytype": "レバーの壁の動き", "value": "ずっと通れない"}]},
 	      {"id": 4, "type": "レバーの壁", "properties": [{"name": "レバーの名前", "type": "string", "value": "lever_b"}]},
 	      {"id": 5, "type": "敵が出る場所", "properties": [{"name": "出る敵", "type": "string", "propertytype": "敵", "value": "スライム1,オーク1"}]},
 	      {"id": 6, "type": "会話", "properties": [{"name": "セリフ", "type": "string", "value": "こんにちは"}]},
@@ -62,10 +62,10 @@ func TestTiledClassesBecomeLegacyProperties(t *testing.T) {
 	if got := p(1); got["targetmap"] != "assets/maps/water_b.tmj" || got["targetpoint"] != "梯子3" || got["requireboss"] != "" {
 		t.Errorf("ドア → %v", got)
 	}
-	if got := p(2); !isLeverControlledWallObj(got) || !isLeverWallVisualOnly(got) || got["lever"] != "lever_a" {
-		t.Errorf("見た目だけのレバーの壁 → %v", got)
+	if got := p(2); !isLeverControlledWallObj(got) || got["levermode"] != leverModeNever || got["lever"] != "lever_a" {
+		t.Errorf("ずっと通れないレバーの壁 → %v", got)
 	}
-	if got := p(3); !isLeverControlledWallObj(got) || isLeverWallVisualOnly(got) {
+	if got := p(3); !isLeverControlledWallObj(got) || got["levermode"] != leverModeOpens {
 		t.Errorf("レバーの壁 → %v", got)
 	}
 	if got := p(4); got["type"] != "enemy" || got["text"] != "スライム1,オーク1" || got["maxcount"] != "1" {

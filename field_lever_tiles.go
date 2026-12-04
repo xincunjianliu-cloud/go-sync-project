@@ -5,43 +5,81 @@ import "slices"
 // レバーで出し入れするタイル。
 //
 // タイルレイヤーにカスタムプロパティ leveropen(bool) = true を付けると、
-// そのレイヤーのタイルは「レバー壁(type=event, text=event_wall, lever=<id>)が
-// 開いている範囲」でだけ描かれ、当たり判定(wallタイルなど)も持つ。
+// そのレイヤーのタイルは「レバー壁(type=event, text=event_wall, lever=<id>)の
+// レバーが上がっている範囲」でだけ描かれる(wallタイルは当たり判定も持つ)。
 // 例: 水の上に机の橋を並べたレイヤーにleveropenを付け、同じ範囲にレバー壁を
 // 置くと、レバーを上げたときだけ机が現れて渡れるようになる。
 // レバー壁が開いたときの見た目は、このレイヤーに描いたタイルだけで決まる(既定の画像は無い)。
+// 通れるか通れないかは、絵やレイヤーではなく「レバーの壁」の欄「レバーを上げると」
+// だけで決まる(leverWallMode)。
 // Tiledでの表示/非表示(目のアイコン)はゲームには影響しない。
 
 // isLeverOpenLayer はleveropen=trueのタイルレイヤーか。
 func isLeverOpenLayer(layer TiledLayer) bool { return layerFlag(layer, "leveropen") }
 
-// isLeverBlockLayer はレバーで出るレイヤーで「出ている間は通れない」にチェックしたものか
-// (名札 leverblock=true)。出ている絵のマスは通れない。
-func isLeverBlockLayer(layer TiledLayer) bool {
-	return isLeverOpenLayer(layer) && layerFlag(layer, "leverblock")
+// 「レバーの壁」の動き(名札 levermode)。名札が無ければ leverModeOpens。
+const (
+	leverModeOpens  = ""       // 通れない → 通れる(橋)。既定
+	leverModeCloses = "closes" // 通れる → 通れない(現れる壁・水)
+	leverModeNever  = "never"  // ずっと通れない
+	leverModeAlways = "always" // ずっと通れる
+)
+
+// leverModeLabels はTiledの一覧に出る名前。最初が既定値。
+var leverModeLabels = []struct{ Label, Mode string }{
+	{"通れない → 通れる", leverModeOpens},
+	{"通れる → 通れない", leverModeCloses},
+	{"ずっと通れない", leverModeNever},
+	{"ずっと通れる", leverModeAlways},
 }
 
-// leverWallAppears は、レバーを上げると通れない絵が現れるレバー壁か(範囲のどこかに
-// isLeverBlockLayer の絵がある)。ふつうのレバー壁と逆に、上げる前は壁として働かず、
-// 上げたあとは絵のあるマスだけが通れない。
-func (tmap *TiledMap) leverWallAppears(obj TiledObject) bool {
-	if tmap.TileWidth <= 0 || tmap.TileHeight <= 0 {
+// leverPassCell は、下の水・壁(通れないレイヤー)に関係なくマスを通れるようにする
+// レバー壁。opens は「通れない → 通れる」、closes は「通れる → 通れない」の壁の
+// レバーID、always は「ずっと通れる」壁。
+type leverPassCell struct {
+	opens, closes string
+	always        bool
+}
+
+// leverPassAt は、マスiがレバー壁のおかげで、通れないレイヤーの上でも今通れるか。
+// allOpen(いつか行ける場所)では、レバーは通れるほうにしてあるものとする。
+func (s *FieldScene) leverPassAt(i int, allOpen bool) bool {
+	if s.leverBridgeAt(i, allOpen) {
+		return true
+	}
+	if i < 0 || i >= len(s.tileMap.leverPassCells) {
 		return false
 	}
-	x0, y0, x1, y1 := tmap.objCellRange(obj)
-	for _, layer := range tmap.Layers {
-		if !isLeverBlockLayer(layer) {
-			continue
-		}
-		for ty := y0; ty < y1; ty++ {
-			for tx := x0; tx < x1; tx++ {
-				if i := ty*tmap.Width + tx; i < len(layer.Data) && layer.Data[i] != 0 {
-					return true
-				}
-			}
-		}
+	lever := s.tileMap.leverPassCells[i].closes
+	return lever != "" && (allOpen || !s.game.RaisedLevers[lever])
+}
+
+// leverBridgeAt は、マスiに今渡れる橋(「通れない → 通れる」でレバーが上がっている、
+// または「ずっと通れる」)があるか。
+func (s *FieldScene) leverBridgeAt(i int, allOpen bool) bool {
+	if i < 0 || i >= len(s.tileMap.leverPassCells) {
+		return false
 	}
-	return false
+	c := s.tileMap.leverPassCells[i]
+	return c.always || (c.opens != "" && (allOpen || s.game.RaisedLevers[c.opens]))
+}
+
+// leverWallBlocks は、レバー壁objが四角の範囲を今ふさいでいるか。現れた水の上に
+// 橋が重なっている所は、橋(leverBridgeAt)が勝つ。
+func (s *FieldScene) leverWallBlocks(obj TiledObject, p map[string]string, left, top, right, bottom float64, allOpen bool) bool {
+	raised := s.game.RaisedLevers[p["lever"]]
+	switch p["levermode"] {
+	case leverModeNever:
+		return true
+	case leverModeAlways:
+		return false
+	case leverModeCloses:
+		// レバーを戻せば通れるので、allOpen では数えない。
+		return raised && !allOpen && !s.allCellsInRect(
+			max(left, obj.X), max(top, obj.Y), min(right, obj.X+obj.Width), min(bottom, obj.Y+obj.Height),
+			func(i int) bool { return s.leverBridgeAt(i, allOpen) })
+	}
+	return !raised && !allOpen
 }
 
 // objCellRange はオブジェクトの四角にかかるマスの範囲(x1,y1は含まない)。
@@ -63,6 +101,7 @@ func buildLeverTileIndex(tmap *TiledMap) {
 	}
 
 	cells := make([]string, tmap.Width*tmap.Height)
+	pass := make([]leverPassCell, len(cells))
 	for obj, p := range eventObjects(tmap.Layers) {
 		if !isLeverControlledWallObj(p) {
 			continue
@@ -74,11 +113,24 @@ func buildLeverTileIndex(tmap *TiledMap) {
 				if cells[i] == "" {
 					cells[i] = p["lever"]
 				}
+				switch p["levermode"] {
+				case leverModeAlways:
+					pass[i].always = true
+				case leverModeOpens:
+					if pass[i].opens == "" {
+						pass[i].opens = p["lever"]
+					}
+				case leverModeCloses:
+					if pass[i].closes == "" {
+						pass[i].closes = p["lever"]
+					}
+				}
 			}
 		}
 	}
 
 	tmap.leverCellLevers = cells
+	tmap.leverPassCells = pass
 }
 
 // leverTileShown はleveropenレイヤーのマスiのタイルを今出すかどうか。

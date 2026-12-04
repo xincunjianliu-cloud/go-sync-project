@@ -239,7 +239,7 @@ func TestPullLeverTogglesUpAndDown(t *testing.T) {
 	}
 }
 
-func TestPullLeverVisualOnlyWallStaysBlocked(t *testing.T) {
+func TestPullLeverNeverPassableWallStaysBlocked(t *testing.T) {
 	leverID := "lever_deco"
 	wallObj := TiledObject{
 		X: 100, Y: 100, Width: 32, Height: 32,
@@ -247,7 +247,7 @@ func TestPullLeverVisualOnlyWallStaysBlocked(t *testing.T) {
 			{Name: "type", Type: "string", Value: "event"},
 			{Name: "text", Type: "string", Value: "event_wall"},
 			{Name: "lever", Type: "string", Value: leverID},
-			{Name: "passable", Type: "string", Value: "false"},
+			{Name: "levermode", Type: "string", Value: leverModeNever},
 		},
 	}
 	leverObj := TiledObject{
@@ -282,7 +282,7 @@ func TestPullLeverVisualOnlyWallStaysBlocked(t *testing.T) {
 		t.Fatal("expected wallIsOpen to report the wall as visually open once the lever is raised")
 	}
 	if !s.isWall(cx, cy) {
-		t.Fatal("expected passable=\"false\" wall to keep blocking movement even after the lever is raised")
+		t.Fatal("expected levermode=never wall to keep blocking movement even after the lever is raised")
 	}
 }
 

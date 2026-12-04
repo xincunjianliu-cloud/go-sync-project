@@ -35,11 +35,6 @@ func TestTilesetFiles(t *testing.T)    { runMapCheck(t, checkTilesetFiles) }
 func TestMapWarps(t *testing.T)        { runMapCheck(t, checkMapWarps) }
 func TestMapLeverObjects(t *testing.T) { runMapCheck(t, checkMapLeverObjects) }
 
-// 通れないレイヤー(四角・タイル)が、通れるレバー壁(机の橋など)をふさいでいないこと。
-func TestCollisionDoesNotBlockLeverPaths(t *testing.T) {
-	runMapCheck(t, checkCollisionDoesNotBlockLeverPaths)
-}
-
 // レバーの壁が開いたときの見た目が「レバーで出るレイヤー」に描いてあること。
 func TestLeverWallsHaveOpenTiles(t *testing.T) { runMapCheck(t, checkLeverWallsHaveOpenTiles) }
 

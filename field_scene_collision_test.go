@@ -62,3 +62,25 @@ func TestRectIntersectsPolygonWhenPolygonIsInsideRect(t *testing.T) {
 		t.Fatal("separated rectangle should not intersect polygon")
 	}
 }
+
+// Tiledで線だけ引いた(行って戻る、厚みの無い)多角形も壁になること。
+// マスの境目にぴったり引いた横線・縦線で確かめる。
+func TestLinePolygonBlocks(t *testing.T) {
+	s := &FieldScene{
+		tileMap: TiledMap{Width: 8, Height: 8, TileWidth: 32, TileHeight: 32,
+			Layers: []TiledLayer{{Type: "objectgroup", Properties: []TiledProperty{{Name: "blocking", Type: "bool", Value: true}}}}},
+		collisionPolygons: []CollisionPolygon{
+			{Points: []TiledPoint{{X: 64, Y: 64}, {X: 160, Y: 64}, {X: 64, Y: 64}}},
+			{Points: []TiledPoint{{X: 192, Y: 96}, {X: 192, Y: 192}, {X: 192, Y: 96}}},
+		},
+	}
+	if !s.rectHitsTerrain(100, 55, 120, 75) {
+		t.Error("横線の壁を通り抜けられます")
+	}
+	if !s.rectHitsTerrain(182, 130, 202, 150) {
+		t.Error("縦線の壁を通り抜けられます")
+	}
+	if s.rectHitsTerrain(100, 70, 120, 90) {
+		t.Error("線に触れていないのに通れません")
+	}
+}
