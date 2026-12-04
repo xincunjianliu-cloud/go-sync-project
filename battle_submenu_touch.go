@@ -273,8 +273,8 @@ const (
 	// enemyAllTargetRowGapY below the lowest enemy of the battle's initial
 	// formation (dead enemies included), so the gap looks the same for 2-4
 	// enemies and the box never moves mid-battle.
-	allTargetRowW = 120.0
-	allTargetRowH = 39.0
+	allTargetRowW = 108.0
+	allTargetRowH = 36.0
 	// Slightly nudge the "全体" target row upward so it sits just under the
 	// party/enemy portraits instead of feeling too low.
 	allyAllTargetRowY        = 383.0
@@ -284,7 +284,7 @@ const (
 
 	// allTargetLabelFontSize sizes the "全体" label drawn inside the box by
 	// drawAllTargetBox (shared by the ally and enemy rows).
-	allTargetLabelFontSize = 18.0
+	allTargetLabelFontSize = 26.0
 )
 
 // textInkCenterY returns the vertical center of str's actually drawn pixels,

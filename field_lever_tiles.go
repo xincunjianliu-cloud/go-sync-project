@@ -15,6 +15,43 @@ import "slices"
 // isLeverOpenLayer はleveropen=trueのタイルレイヤーか。
 func isLeverOpenLayer(layer TiledLayer) bool { return layerFlag(layer, "leveropen") }
 
+// isLeverBlockLayer はレバーで出るレイヤーで「出ている間は通れない」にチェックしたものか
+// (名札 leverblock=true)。出ている絵のマスは通れない。
+func isLeverBlockLayer(layer TiledLayer) bool {
+	return isLeverOpenLayer(layer) && layerFlag(layer, "leverblock")
+}
+
+// leverWallAppears は、レバーを上げると通れない絵が現れるレバー壁か(範囲のどこかに
+// isLeverBlockLayer の絵がある)。ふつうのレバー壁と逆に、上げる前は壁として働かず、
+// 上げたあとは絵のあるマスだけが通れない。
+func (tmap *TiledMap) leverWallAppears(obj TiledObject) bool {
+	if tmap.TileWidth <= 0 || tmap.TileHeight <= 0 {
+		return false
+	}
+	x0, y0, x1, y1 := tmap.objCellRange(obj)
+	for _, layer := range tmap.Layers {
+		if !isLeverBlockLayer(layer) {
+			continue
+		}
+		for ty := y0; ty < y1; ty++ {
+			for tx := x0; tx < x1; tx++ {
+				if i := ty*tmap.Width + tx; i < len(layer.Data) && layer.Data[i] != 0 {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+// objCellRange はオブジェクトの四角にかかるマスの範囲(x1,y1は含まない)。
+func (tmap *TiledMap) objCellRange(obj TiledObject) (x0, y0, x1, y1 int) {
+	x0, y0 = int(obj.X)/tmap.TileWidth, int(obj.Y)/tmap.TileHeight
+	x1 = (int(obj.X+obj.Width) + tmap.TileWidth - 1) / tmap.TileWidth
+	y1 = (int(obj.Y+obj.Height) + tmap.TileHeight - 1) / tmap.TileHeight
+	return max(x0, 0), max(y0, 0), min(x1, tmap.Width), min(y1, tmap.Height)
+}
+
 // buildLeverTileIndex はleveropenレイヤーのマスとレバー壁の対応を作る。
 // leveropenレイヤーが無いマップでは何もしない。
 func buildLeverTileIndex(tmap *TiledMap) {
@@ -30,11 +67,9 @@ func buildLeverTileIndex(tmap *TiledMap) {
 		if !isLeverControlledWallObj(p) {
 			continue
 		}
-		x0, y0 := int(obj.X)/tmap.TileWidth, int(obj.Y)/tmap.TileHeight
-		x1 := (int(obj.X+obj.Width) + tmap.TileWidth - 1) / tmap.TileWidth
-		y1 := (int(obj.Y+obj.Height) + tmap.TileHeight - 1) / tmap.TileHeight
-		for ty := max(y0, 0); ty < min(y1, tmap.Height); ty++ {
-			for tx := max(x0, 0); tx < min(x1, tmap.Width); tx++ {
+		x0, y0, x1, y1 := tmap.objCellRange(obj)
+		for ty := y0; ty < y1; ty++ {
+			for tx := x0; tx < x1; tx++ {
 				i := ty*tmap.Width + tx
 				if cells[i] == "" {
 					cells[i] = p["lever"]

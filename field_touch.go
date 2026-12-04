@@ -28,10 +28,10 @@ const (
 	// analog-feeling control while the rest of the throw is "free".
 	stickWalkFullAtRatio = 0.5
 
-	// Touches starting anywhere in this zone (roughly the left/lower
-	// portion of the screen, clear of the action and menu buttons) spawn
+	// Touches starting anywhere in this zone (the left third of the
+	// screen, ending before the 「調べる」 prompt at the bottom center) spawn
 	// the stick right under the thumb.
-	touchStickZoneX = float64(gameWidth) * 0.62
+	touchStickZoneX = 340.0
 	touchStickZoneY = 0.0
 
 	touchActionX = float64(gameWidth) - 96.0
@@ -46,6 +46,7 @@ const (
 
 	touchActionTapMargin = 16.0
 	touchMenuTapMargin   = 14.0
+	promptTapMargin      = 10.0
 )
 
 type touchPoint struct{ x, y float64 }
@@ -122,6 +123,35 @@ func stickOriginForTouch(x, y float64) (float64, float64) {
 		y = float64(gameHeight) - margin
 	}
 	return x, y
+}
+
+// promptHit は、(x, y)が表示中の「調べる」などの文字の上かを返す。
+// marginは指で押すときに見た目より広く受け付ける幅。
+func (s *FieldScene) promptHit(x, y, margin float64) bool {
+	if s.promptLabel() == "" {
+		return false
+	}
+	r := s.promptRect()
+	if r.w == 0 {
+		return false
+	}
+	return touchPoint{x, y}.inRect(r.x-margin, r.y-margin, r.w+2*margin, r.h+2*margin)
+}
+
+// promptPressed は「調べる」などの文字がタップかクリックされたかを返す。
+func (s *FieldScene) promptPressed() bool {
+	touches, mouse := justPressedTouchAndMousePoints()
+	for _, p := range touches {
+		if s.promptHit(p.x, p.y, promptTapMargin) {
+			return true
+		}
+	}
+	for _, p := range mouse {
+		if s.promptHit(p.x, p.y, 0) {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *FieldScene) setStickFromPoint(x, y float64) {
@@ -324,12 +354,17 @@ func (s *FieldScene) drawActiveStick(screen *ebiten.Image) {
 	vector.FillCircle(screen, float32(knobX), float32(knobY), float32(stickKnobR), knobColor, true)
 }
 
-func drawActionButton(screen *ebiten.Image, pressed bool) {
+// drawActionButton は右下の丸ボタンを描く。litは「調べる」などができるとき。
+func drawActionButton(screen *ebiten.Image, pressed, lit bool) {
 	fillColor := color.NRGBA{255, 255, 255, 60}
 	ringAlpha := uint8(160)
+	if lit {
+		fillColor.A = 130
+		ringAlpha = 255
+	}
 	if pressed {
-		fillColor = color.NRGBA{255, 255, 255, 140}
-		ringAlpha = 230
+		fillColor.A += 80
+		ringAlpha = max(ringAlpha, 230)
 	}
 	vector.FillCircle(screen, float32(touchActionX), float32(touchActionY), float32(touchActionR), fillColor, true)
 	drawRingOutline(screen, touchActionX, touchActionY, touchActionR, color.NRGBA{255, 255, 255, ringAlpha})
@@ -369,6 +404,6 @@ func (s *FieldScene) drawTouchControls(screen *ebiten.Image, showPad bool, showA
 				pressed = true
 			}
 		}
-		drawActionButton(screen, pressed)
+		drawActionButton(screen, pressed, s.promptLabel() != "")
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/hajimehoshi/ebiten/v2"
+	"github.com/hajimehoshi/ebiten/v2/text/v2"
 )
 
 func TestDamagePopRecoveryColors(t *testing.T) {
@@ -30,8 +31,8 @@ func TestAllTargetRowsGrowUpward(t *testing.T) {
 	scene := &BattleScene{}
 
 	allyRect := scene.allTargetRowRect()
-	if allyRect.h != 39 || allyRect.y+allyRect.h != 422 {
-		t.Errorf("ally all-target row = y:%v h:%v bottom:%v, want h:39 bottom:422", allyRect.y, allyRect.h, allyRect.y+allyRect.h)
+	if allyRect.h != 36 || allyRect.y+allyRect.h != 419 {
+		t.Errorf("ally all-target row = y:%v h:%v bottom:%v, want h:36 bottom:419", allyRect.y, allyRect.h, allyRect.y+allyRect.h)
 	}
 
 	for range maxEnemies {
@@ -46,7 +47,20 @@ func TestAllTargetRowsGrowUpward(t *testing.T) {
 		}
 	}
 	wantEnemyBottom := lowestEnemyBottom + enemyAllTargetRowGapY + allTargetRowH
-	if enemyRect.h != 39 || enemyRect.y+enemyRect.h != wantEnemyBottom {
-		t.Errorf("enemy all-target row = y:%v h:%v bottom:%v, want h:39 bottom:%v", enemyRect.y, enemyRect.h, enemyRect.y+enemyRect.h, wantEnemyBottom)
+	if enemyRect.h != 36 || enemyRect.y+enemyRect.h != wantEnemyBottom {
+		t.Errorf("enemy all-target row = y:%v h:%v bottom:%v, want h:36 bottom:%v", enemyRect.y, enemyRect.h, enemyRect.y+enemyRect.h, wantEnemyBottom)
+	}
+}
+
+// 「全体」の枠には、選択中の「▶」と文字が余白を残して収まる。
+func TestAllTargetLabelFits(t *testing.T) {
+	face := gameWithFont(t).FontFace(allTargetLabelFontSize)
+	left := allTargetRowW/2 - text.Advance("全体", face)/2 - text.Advance("▶ ", face)
+	if left < 8 {
+		t.Errorf("「▶」の左の余白が%.1fしかない", left)
+	}
+	top, bottom, _ := glyphsInkY(text.AppendGlyphs(nil, "全体", face, nil))
+	if margin := (allTargetRowH - (bottom - top)) / 2; margin < 6 {
+		t.Errorf("「全体」の上下の余白が%.1fしかない", margin)
 	}
 }

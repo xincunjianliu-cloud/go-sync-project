@@ -54,16 +54,8 @@ func (s *FieldScene) Draw(screen *ebiten.Image) {
 
 	s.drawMapNameBanner(screen)
 
-	if s.nearExamineEvent && !s.isMsgActive && !s.isChoiceActive && !s.isCutscene && !s.isItemGetActive {
-		s.drawPromptWithIcon(screen, s.game.ExamineIconImg, "▼ 調べる")
-	}
-
-	if s.nearDoorEvent && !s.isMsgActive && !s.isChoiceActive && !s.isCutscene && !s.isItemGetActive {
-		s.drawPromptWithIcon(screen, s.game.ExamineIconImg, "▼ 進む")
-	}
-
-	if s.isPushingBlock && !s.isMsgActive && !s.isChoiceActive && !s.isCutscene && !s.isItemGetActive {
-		s.drawPromptWithIcon(screen, s.game.ExamineIconImg, "▼ はなす")
+	if label := s.promptLabel(); label != "" {
+		s.drawPrompt(screen, label)
 	}
 
 	if s.cseFadeAlpha > 0 {
@@ -622,27 +614,46 @@ func (s *FieldScene) drawMapNameBanner(screen *ebiten.Image) {
 	text.Draw(screen, s.mapNameBannerText, face, op)
 }
 
-func (s *FieldScene) drawPromptWithIcon(screen *ebiten.Image, icon *ebiten.Image, label string) {
+// promptLabel は画面下に出す「調べる」などの文字。出さないときは空。
+// 決定を押したときに起きることと同じ順で選ぶ。
+func (s *FieldScene) promptLabel() string {
+	if s.isMsgActive || s.isChoiceActive || s.isCutscene || s.isItemGetActive ||
+		s.wallFadeActive || s.skillUpgradeTutorialActive {
+		return ""
+	}
+	switch {
+	case s.isPushingBlock:
+		return "▼ はなす"
+	case s.nearDoorEvent:
+		return "▼ 進む"
+	case s.nearExamineEvent:
+		return "▼ 調べる"
+	}
+	return ""
+}
+
+// promptRect は「調べる」などの背景画像を描く四角。タップの判定にも使う。
+func (s *FieldScene) promptRect() tapRect {
+	if s.game.ExamineIconImg == nil {
+		return tapRect{}
+	}
+	b := s.game.ExamineIconImg.Bounds()
+	w, h := float64(b.Dx()), float64(b.Dy())
+	return tapRect{x: gameWidth/2 - w/2, y: gameHeight - 32 - h/2, w: w, h: h}
+}
+
+func (s *FieldScene) drawPrompt(screen *ebiten.Image, label string) {
+	r := s.promptRect()
+	if r.w == 0 {
+		return
+	}
+	op := &ebiten.DrawImageOptions{}
+	op.GeoM.Translate(r.x, r.y)
+	screen.DrawImage(s.game.ExamineIconImg, op)
+
 	face := s.game.FontFace(20)
-
 	textW, textH := text.Measure(label, face, 0)
-
-	centerX := float64(gameWidth) / 2
-	baseY := float64(gameHeight) - 32
-
-	textX := centerX - textW/2
-	textY := baseY - textH/2
-
-	imgW := icon.Bounds().Dx()
-	imgH := icon.Bounds().Dy()
-	imgOp := &ebiten.DrawImageOptions{}
-	imgOp.GeoM.Translate(
-		centerX-float64(imgW)/2,
-		baseY-float64(imgH)/2,
-	)
-	screen.DrawImage(icon, imgOp)
-
-	drawText(screen, label, face, textX, textY, uiColorText)
+	drawText(screen, label, face, r.x+(r.w-textW)/2, r.y+(r.h-textH)/2, uiColorText)
 }
 
 const (

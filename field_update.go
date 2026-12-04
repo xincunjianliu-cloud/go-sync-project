@@ -401,7 +401,7 @@ func (s *FieldScene) Update(dt float64) Scene {
 	playerFootX := s.px
 	playerFootY := s.py
 
-	if isConfirmKeyPressed() {
+	if isConfirmKeyPressed() || s.promptPressed() {
 		if s.isPushingBlock {
 			s.endPushingBlock()
 			return s
@@ -846,7 +846,10 @@ func (s *FieldScene) rectHitsTerrainWith(left, top, right, bottom float64, allOp
 		}
 		switch {
 		case isWallObj(p):
-			if isLeverWallVisualOnly(p) || (!allOpen && !s.wallIsOpen(obj)) {
+			if isLeverWallVisualOnly(p) {
+				return true
+			}
+			if !allOpen && !s.wallIsOpen(obj) && !(isLeverControlledWallObj(p) && s.tileMap.leverWallAppears(obj)) {
 				return true
 			}
 		case isBlockDoorObj(p):
@@ -884,6 +887,13 @@ func (s *FieldScene) tileBlocksAt(index int, allOpen bool) bool {
 		if isLeverOpenLayer(layer) && !s.leverTileShown(index) {
 			continue
 		}
+		if isLeverBlockLayer(layer) {
+			// allOpen(いつか行ける場所)では、レバーを戻せば通れるので数えない。
+			if allOpen {
+				continue
+			}
+			return true
+		}
 		if s.tileMap.wallGIDs[layer.Data[index]&^gidFlagMask] {
 			return true
 		}
@@ -904,7 +914,7 @@ func (s *FieldScene) coveredAbove(layer, index int, allOpen bool) bool {
 		if isPlayerLayer(l) {
 			break
 		}
-		if l.Type != "tilelayer" || isBlockingLayer(l) || index >= len(l.Data) || l.Data[index] == 0 {
+		if l.Type != "tilelayer" || isBlockingLayer(l) || isLeverBlockLayer(l) || index >= len(l.Data) || l.Data[index] == 0 {
 			continue
 		}
 		if isLeverOpenLayer(l) {

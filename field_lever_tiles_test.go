@@ -85,3 +85,48 @@ func TestFlattenLayerGroups(t *testing.T) {
 
 // eventLayerProps は、クラス「しかけレイヤー」を読み替えたあとの名札(テスト用)。
 var eventLayerProps = []TiledProperty{{Name: "eventlayer", Type: "string", Value: "true"}}
+
+// 「出ている間は通れない」レイヤーの絵は、レバーを上げている間だけ通れない。
+// チェックが無ければ、これまでどおり上げると通れる。
+func TestLeverBlockLayer(t *testing.T) {
+	flag := func(names ...string) []TiledProperty {
+		var ps []TiledProperty
+		for _, n := range names {
+			ps = append(ps, TiledProperty{Name: n, Type: "string", Value: "true"})
+		}
+		return ps
+	}
+	wall := func(id int, x float64, visualOnly bool) TiledObject {
+		props := []TiledProperty{{Name: "レバーの名前", Type: "string", Value: "a"}}
+		if visualOnly {
+			props = append(props, TiledProperty{Name: "見た目だけ", Type: "bool", Value: true})
+		}
+		return TiledObject{ID: id, Class: "レバーの壁", X: x, Width: 32, Height: 64, Properties: props}
+	}
+	// 4列2行。列0: 現れる棚(上のマスは後ろを歩ける) 列1: 橋 列2: 見た目だけ 列3: 水の上に現れる棚
+	tmap := TiledMap{Width: 4, Height: 2, TileWidth: 32, TileHeight: 32, Layers: []TiledLayer{
+		{Type: "tilelayer", Data: []int{0, 0, 0, 1, 0, 0, 0, 1}, Properties: flag("blocking", "walkontop")},
+		{Type: "tilelayer", Class: "レバーで出るレイヤー", Data: []int{0, 0, 0, 1, 1, 0, 1, 1},
+			Properties: []TiledProperty{{Name: leverBlockMember, Type: "bool", Value: true}}},
+		{Type: "tilelayer", Class: "レバーで出るレイヤー", Data: []int{1, 1, 1, 0, 0, 1, 0, 0}},
+		{Type: "objectgroup", Class: eventsLayerClass, Objects: []TiledObject{
+			wall(1, 0, false), wall(2, 32, false), wall(3, 64, true), wall(4, 96, false)}},
+	}}
+	applyTiledClasses(&tmap, "assets/maps/x.tmj")
+	buildLeverTileIndex(&tmap)
+	s := &FieldScene{game: &Game{RaisedLevers: map[string]bool{}}, tileMap: tmap}
+
+	check := func(label string, allOpen bool, want [8]bool) {
+		t.Helper()
+		for i, w := range want {
+			x, y := float64(i%4)*32, float64(i/4)*32
+			if got := s.rectHitsTerrainWith(x+6, y+6, x+26, y+26, allOpen); got != w {
+				t.Errorf("%s: マス%d 通れない=%v, want %v", label, i, got, w)
+			}
+		}
+	}
+	check("上げる前", false, [8]bool{false, true, true, true, false, true, true, true})
+	s.game.RaisedLevers["a"] = true
+	check("上げたあと", false, [8]bool{false, false, true, true, true, false, true, true})
+	check("いつか行ける場所", true, [8]bool{false, false, true, true, false, false, true, true})
+}

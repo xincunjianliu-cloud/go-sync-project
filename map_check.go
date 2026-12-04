@@ -66,7 +66,7 @@ var (
 		"targetmap": true, "targetpoint": true, "requireboss": true, "dir": true,
 	}
 	knownMapProps      = map[string]bool{"bgm": true, "displayname": true, "autoheal": true, "battlebg": true, "startmap": true}
-	knownTileLayerProp = map[string]bool{"leveropen": true, "blocking": true, "walkontop": true, "playerlayer": true}
+	knownTileLayerProp = map[string]bool{"leveropen": true, "leverblock": true, "blocking": true, "walkontop": true, "playerlayer": true}
 	knownObjectTypes   = map[string]bool{"": true, evTypeEvent: true, "trigger": true, "boss": true, "enemy": true, "darkness": true}
 
 	// objFieldLabel は読み替えたあとの名札を、Tiledに出る欄の名前に戻す(エラー文用)。
@@ -528,7 +528,7 @@ func checkCollisionDoesNotBlockLeverPaths(c *mapChecker) {
 		tmap := maps[mapPath]
 		var walls []TiledObject
 		for obj, p := range eventObjects(tmap.Layers) {
-			if isLeverControlledWallObj(p) && !isLeverWallVisualOnly(p) {
+			if isLeverControlledWallObj(p) && !isLeverWallVisualOnly(p) && !tmap.leverWallAppears(obj) {
 				walls = append(walls, obj)
 			}
 		}

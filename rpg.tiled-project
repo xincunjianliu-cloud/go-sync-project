@@ -552,7 +552,13 @@
             "color": "#fff4cccc",
             "drawFill": true,
             "id": 24,
-            "members": [],
+            "members": [
+                {
+                    "name": "出ている間は通れない",
+                    "type": "bool",
+                    "value": false
+                }
+            ],
             "name": "レバーで出るレイヤー",
             "type": "class",
             "useAs": [

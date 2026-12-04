@@ -36,6 +36,9 @@ const (
 // walkOnTopMember は通れないレイヤーの欄。水のレイヤーで使う。
 const walkOnTopMember = "上に絵を描いた所は通れる"
 
+// leverBlockMember はレバーで出るレイヤーの欄。レバーで現れる壁・棚などに使う。
+const leverBlockMember = "出ている間は通れない"
+
 type classMember struct {
 	Name string // Tiledに出る欄の名前
 	Type string // string / int / bool / file
@@ -216,9 +219,14 @@ var tiledClasses = []tiledClass{
 				set("startmap", "true")
 			}
 		}},
+	// 「出ている間は通れない」なら、出てきた絵に当たり判定が付く(isLeverBlockLayer)。
 	{Name: "レバーで出るレイヤー", UseAs: "layer", Color: "#fff4cccc",
+		Members: []classMember{{Name: leverBlockMember, Type: "bool", Default: false}},
 		apply: func(v map[string]string, set func(string, string)) {
 			set("leveropen", "true")
+			if v[leverBlockMember] == "true" {
+				set("leverblock", "true")
+			}
 		}},
 	// タイルレイヤーなら描いたタイル、オブジェクトレイヤーなら置いた四角が通れない。
 	// 「上に絵を描いた所は通れる」なら、このレイヤーより上・主人公より下の
