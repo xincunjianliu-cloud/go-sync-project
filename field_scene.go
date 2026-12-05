@@ -23,6 +23,12 @@ const (
 // エンカウント時、戦闘シーンへ切り替わる直前にフィールド画面を
 // 静止画として捉え、カメラが回転しながら敵へ迫っていくような演出を行う。
 const (
+	// 32px歩くごとに出る確率(%)がこれだけ上がる(出やすさ100%のとき)。
+	encounterWeightStep = 0.01
+	// 「敵が出る場所」の「出やすさ」を選ばなかったときの値(%)。
+	encounterRateDefault = 100
+	encounterRateMax     = 1000
+
 	encounterEffectDuration = 0.5
 	encounterEffectZoomEnd  = 2.4
 	encounterEffectSpin     = math.Pi / 5.0
@@ -77,9 +83,18 @@ func (m TiledMap) mapBGMKey() (string, bool) { return m.stringProp("bgm") }
 // パスがそのまま表示名として使われる)
 func (m TiledMap) mapDisplayName() (string, bool) { return m.stringProp("displayname") }
 
+// areaName はマップの地名。地名が無ければマップのファイル名で代える。
+// 同じ地名のマップは同じ場所(ダンジョンの階など)とみなす。
+func areaName(m TiledMap, mapPath string) string {
+	if name, ok := m.mapDisplayName(); ok && name != "" {
+		return name
+	}
+	return mapPath
+}
+
 // mapAutoHeal はマップ全体のカスタムプロパティ"autoheal"(bool)の値を返す。
-// trueにすると、このマップに入った瞬間にパーティが全回復する
-// (ダンジョンの入り口などに使う想定)。省略時はfalse。
+// trueにすると、ちがう地名の場所からこのマップに入ったときにパーティが
+// 全回復する(ダンジョンの入り口などに使う想定。newRoomScene)。省略時はfalse。
 func (m TiledMap) mapAutoHeal() bool {
 	for _, p := range m.Properties {
 		if strings.EqualFold(p.Name, "autoheal") {
@@ -350,6 +365,8 @@ type CollisionPolygon struct {
 type FieldScene struct {
 	game    *Game
 	tileMap TiledMap
+	// depthBaseCache は前後が入れ替わるレイヤーの足もとの行(field_depth_layer.go)。
+	depthBaseCache map[int][]int
 	// tileImgs はGID(反転フラグを除く)ごとのタイル画像。使われていないGIDはnil。
 	tileImgs []*ebiten.Image
 	// tileAnimMs はタイルアニメーションの時計(ミリ秒)。
@@ -376,6 +393,7 @@ type FieldScene struct {
 	msgSkipLockTicks  int
 	autoMode          bool
 	autoWaitElapsed   float64
+	titleCallElapsed  float64 // 章のタイトルコールを出してからの秒数(field_title_call.go)
 	msgLog            []EventCommand
 	isLogActive       bool
 	logScroll         scrollView
@@ -400,7 +418,7 @@ type FieldScene struct {
 	justDefeatedBoss         int
 	msg                      MessageSystem
 
-	pendingAutoHealMessage       bool
+	pendingAutoHealMessage       string // 空でなければ出す入ると全回復の案内
 	skillUpgradeTutorialActive   bool
 	skillUpgradeTutorialPage     int
 	skillUpgradeTutorialSceneImg *ebiten.Image
@@ -456,7 +474,11 @@ type FieldScene struct {
 	onFadeCompleteCallback func()
 	nearExamineEvent       bool
 	nearDoorEvent          bool
-	pendingDoorMap         string
+	// nearLockedRooftopDoor はカギがそろう前の屋上のドアの前にいる(rooftop_key.go)。
+	nearLockedRooftopDoor bool
+	// pendingRooftopKey はボスの撃破後の会話が終わったら屋上のカギを見せる。
+	pendingRooftopKey bool
+	pendingDoorMap    string
 	// preparedDoorMap は近づいたドアの行き先として準備(prepareMap)を始めたマップ。
 	preparedDoorMap  string
 	pendingDoorPoint string
@@ -622,21 +644,27 @@ func newRoomScene(game *Game, mapPath string, startX, startY float64, targetSpaw
 	scene.mapBGM, _ = mapBGMPath(tmap)
 	game.prefetchAroundMap(mapPath, tmap)
 
-	if name, ok := tmap.mapDisplayName(); ok && !fromBattle {
+	// 地名の表示と入ると全回復は、ちがう地名の場所から入ったときだけ
+	// (同じダンジョンの階を行き来しても出さない・回復しない)。案内も地名ごとに1回。
+	area := areaName(tmap, mapPath)
+	newArea := !fromBattle && area != game.lastAreaName
+
+	if name, ok := tmap.mapDisplayName(); ok && newArea {
 		scene.mapNameBannerActive = true
 		scene.mapNameBannerText = name
 	}
 
-	if tmap.mapAutoHeal() && !fromBattle {
+	if tmap.mapAutoHeal() && newArea {
 		scene.healParty()
 		if game.SeenAutoHealMapIntro == nil {
 			game.SeenAutoHealMapIntro = make(map[string]bool)
 		}
-		if !game.SeenAutoHealMapIntro[mapPath] {
-			game.SeenAutoHealMapIntro[mapPath] = true
-			scene.pendingAutoHealMessage = true
+		if !game.SeenAutoHealMapIntro[area] {
+			game.SeenAutoHealMapIntro[area] = true
+			scene.pendingAutoHealMessage = autoHealIntroMessage(tmap)
 		}
 	}
+	game.lastAreaName = area
 
 	return scene, nil
 }
@@ -650,7 +678,16 @@ func (s *FieldScene) desiredBGM(transitionDuration float64) (string, float64, bo
 
 var globalActiveFieldInstanceForSave *FieldScene
 
-const autoHealIntroMessage = "ダンジョンに入ると自動的に回復します"
+// autoHealIntroMessage は入ると全回復のマップに初めて入ったときの案内。
+// 地名が無いマップは「ここ」と言う。
+func autoHealIntroMessage(tmap TiledMap) string {
+	name, ok := tmap.mapDisplayName()
+	if !ok || name == "" {
+		name = "ここ"
+	}
+	return name + "に入ると自動的に回復します"
+}
+
 const autoHealIntroMessageDuration = 2.5
 
 // マップ入場時に左上へ表示する地名バナーの表示時間(フェード開始前)と、
@@ -986,6 +1023,65 @@ func (s *FieldScene) pullLever(obj TiledObject) {
 	s.requestAutoSave()
 	s.invalidateMinimap()
 	s.game.Audio.PlaySEByKey("switch")
+}
+
+// 宝箱の絵(chest.png・key_chest.png)の1コマの大きさ。絵の全部が見えている。
+const chestFrameW, chestFrameH = 40, 32
+
+const (
+	// chestReachMargin は、主人公の足もとが宝箱の絵からこれだけ離れていても開けられる。
+	chestReachMargin = 6.0
+	// leverSideMargin は、レバーの列から左右にこれだけはみ出していても引ける。
+	leverSideMargin = 6.0
+	// leverBelowMargin は、レバーの下の床のマスから、これだけ下にいても引ける。
+	leverBelowMargin = 4.0
+)
+
+// chestBodyRect は宝箱の絵が見えている四角。ここは通れない。
+func (s *FieldScene) chestBodyRect(obj TiledObject) (left, top, right, bottom float64) {
+	x, y := s.objImageTopLeft(obj, chestFrameW, chestFrameH)
+	return x, y, x + chestFrameW, y + chestFrameH
+}
+
+// playerCanReachChest は、主人公の足もとが宝箱のすぐそばにあるか。
+func (s *FieldScene) playerCanReachChest(obj TiledObject) bool {
+	l, t, r, b := s.collisionRectAt(s.px, s.py)
+	cl, ct, cr, cb := s.chestBodyRect(obj)
+	m := chestReachMargin
+	return rectsOverlap(l, t, r, b, cl-m, ct-m, cr+m, cb+m)
+}
+
+// playerCanReachLever は、主人公がレバーの真下の床(leverReachObj)に立っているか。
+// 左右の列や、もう1マス下からは引けない。
+func (s *FieldScene) playerCanReachLever(obj TiledObject) bool {
+	reach := s.leverReachObj(obj)
+	l, t, r, b := s.collisionRectAt(s.px, s.py)
+	cx := (l + r) / 2
+	return cx >= reach.X-leverSideMargin && cx <= reach.X+reach.Width+leverSideMargin &&
+		t < reach.Y+reach.Height+leverBelowMargin && b > reach.Y
+}
+
+// leverMaxWallTiles は、壁のレバーの下に続く壁を何マスまでたどるか。
+const leverMaxWallTiles = 4
+
+// leverReachObj はレバーを調べられる範囲(これに chestTriggerMargin を足す)。
+// 壁に付いたレバーは、下に続く壁をたどって最初の床のマスまで広げる。
+// 壁の高さにかかわらず、レバーの下の床に立てば調べられる。
+func (s *FieldScene) leverReachObj(obj TiledObject) TiledObject {
+	th := float64(s.tileMap.TileHeight)
+	if th <= 0 || s.tileMap.TileWidth <= 0 {
+		return obj
+	}
+	bottom := obj.Y + obj.Height
+	for k := 0; k < leverMaxWallTiles; k++ {
+		// 1マスの内側を少し狭めて、となりのマスの壁を拾わないようにする。
+		top := bottom + float64(k)*th
+		if !s.rectHitsTerrain(obj.X+1, top+1, obj.X+obj.Width-1, top+th-1) {
+			obj.Height = top + th - obj.Y
+			return obj
+		}
+	}
+	return obj
 }
 
 func (s *FieldScene) invalidateMinimap() {

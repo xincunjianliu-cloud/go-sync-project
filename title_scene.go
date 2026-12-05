@@ -320,6 +320,7 @@ func (g *Game) applySaveData(d *SaveData) {
 	g.Keys = d.Keys
 	g.RaisedLevers = d.RaisedLevers
 	g.SeenAutoHealMapIntro = d.SeenAutoHealMapIntro
+	g.lastAreaName = ""
 	g.SeenBattleTutorial = d.SeenBattleTutorial
 	g.SeenGaugeTutorial = d.SeenGaugeTutorial
 	g.SeenSkillUpgradeTutorial = d.SeenSkillUpgradeTutorial
@@ -467,6 +468,10 @@ func LoadThumb(slot int) *ebiten.Image {
 func (g *Game) loadThumb(slot int, assign func(*ebiten.Image)) {
 	path := thumbFilePath(slot)
 	if isWebBuild {
+		// 空きスロットの画像は、セーブ画面を開いた時点ではまだ無いので読み込みに
+		// 失敗した印が残る。そのままだとセーブ後に画像ができても読み直されず、
+		// 手動セーブのスロットだけ画像が出なくなるので、読むたびに印を消す。
+		delete(g.asyncImageFailed, "runtime:"+path)
 		g.decodeRuntimeImageAsync(path, assign)
 		return
 	}

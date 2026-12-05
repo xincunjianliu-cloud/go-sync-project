@@ -1387,9 +1387,9 @@
                  "rotation":0,
                  "type":"\u5b9d\u7bb1",
                  "visible":true,
-                 "width":40,
-                 "x":124,
-                 "y":1457
+                 "width":32,
+                 "x":128,
+                 "y":1472
                 }, 
                 {
                  "height":32,
@@ -1406,9 +1406,9 @@
                  "rotation":0,
                  "type":"\u5b9d\u7bb1",
                  "visible":true,
-                 "width":40,
-                 "x":1341,
-                 "y":1648
+                 "width":32,
+                 "x":1344,
+                 "y":1664
                 }, 
                 {
                  "height":32,
@@ -1425,9 +1425,9 @@
                  "rotation":0,
                  "type":"\u5b9d\u7bb1",
                  "visible":true,
-                 "width":40,
-                 "x":1755,
-                 "y":1145
+                 "width":32,
+                 "x":1760,
+                 "y":1152
                 }, 
                 {
                  "height":32,
@@ -1444,7 +1444,7 @@
                  "rotation":0,
                  "type":"\u5b9d\u7bb1",
                  "visible":true,
-                 "width":40,
+                 "width":32,
                  "x":1696,
                  "y":800
                 }, 
@@ -1463,7 +1463,7 @@
                  "rotation":0,
                  "type":"\u5b9d\u7bb1",
                  "visible":true,
-                 "width":40,
+                 "width":32,
                  "x":1792,
                  "y":800
                 }, 
@@ -1482,7 +1482,7 @@
                  "rotation":0,
                  "type":"\u5b9d\u7bb1",
                  "visible":true,
-                 "width":40,
+                 "width":32,
                  "x":1696,
                  "y":864
                 }, 
@@ -1501,7 +1501,7 @@
                  "rotation":0,
                  "type":"\u5b9d\u7bb1",
                  "visible":true,
-                 "width":40,
+                 "width":32,
                  "x":1792,
                  "y":864
                 }, 
@@ -1520,9 +1520,9 @@
                  "rotation":0,
                  "type":"\u5b9d\u7bb1",
                  "visible":true,
-                 "width":40,
-                 "x":2047,
-                 "y":1468
+                 "width":32,
+                 "x":2048,
+                 "y":1472
                 }, 
                 {
                  "height":32,
@@ -1539,9 +1539,9 @@
                  "rotation":0,
                  "type":"\u5b9d\u7bb1",
                  "visible":true,
-                 "width":40,
-                 "x":541,
-                 "y":3586
+                 "width":32,
+                 "x":544,
+                 "y":3584
                 }, 
                 {
                  "height":32,
@@ -1558,9 +1558,9 @@
                  "rotation":0,
                  "type":"\u5b9d\u7bb1",
                  "visible":true,
-                 "width":40,
-                 "x":93,
-                 "y":3587
+                 "width":32,
+                 "x":96,
+                 "y":3584
                 }, 
                 {
                  "height":32,
@@ -1577,9 +1577,9 @@
                  "rotation":0,
                  "type":"\u5b9d\u7bb1",
                  "visible":true,
-                 "width":40,
-                 "x":833,
-                 "y":4053
+                 "width":32,
+                 "x":832,
+                 "y":4064
                 }, 
                 {
                  "height":32,
@@ -1596,9 +1596,9 @@
                  "rotation":0,
                  "type":"\u5b9d\u7bb1",
                  "visible":true,
-                 "width":40,
-                 "x":2716,
-                 "y":3823
+                 "width":32,
+                 "x":2720,
+                 "y":3808
                 }, 
                 {
                  "height":32,
@@ -1615,9 +1615,9 @@
                  "rotation":0,
                  "type":"\u5b9d\u7bb1",
                  "visible":true,
-                 "width":40,
-                 "x":2718,
-                 "y":3245
+                 "width":32,
+                 "x":2720,
+                 "y":3232
                 }, 
                 {
                  "height":32,
@@ -1634,9 +1634,9 @@
                  "rotation":0,
                  "type":"\u5b9d\u7bb1",
                  "visible":true,
-                 "width":40,
-                 "x":2921,
-                 "y":2967
+                 "width":32,
+                 "x":2912,
+                 "y":2976
                 }],
          "opacity":1,
          "type":"objectgroup",

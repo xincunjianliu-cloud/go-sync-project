@@ -30,3 +30,6 @@
 
 # お試しモード(go run . -balance)で最後に選んだ条件
 /balance_test.json
+
+# 投稿サイト用のzip(都度作り直す)
+/dist/

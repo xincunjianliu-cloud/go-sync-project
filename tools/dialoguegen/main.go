@@ -51,6 +51,10 @@
 //	background  An assets/images/backgrounds/<key>.png key drawn full-screen
 //	            instead of the map from that line on, "map" goes back to the
 //	            map, and a blank cell keeps the current one (the map at first).
+//	title       A chapter title call ("第二章/水底の都": small upper line /
+//	            big lower line, or just one line) shown on a dark screen for
+//	            a few seconds before this row's line. The row's bgm and
+//	            background change under the dark; text may be blank.
 //
 // Story tabs also have:
 //
@@ -352,7 +356,16 @@ var lineBreakMark = regexp.MustCompile(`[\s　]*[/／][\s　]*`)
 // appendRow adds one row's line, preceded by the BGM and background changes
 // its cells ask for (blank = no change). The first row's background is the
 // group's own background, so it is already up when the conversation opens.
-func (g *dialogueGroup) appendRow(bgm, background string, cmd dialogueCommandJSON) {
+func (g *dialogueGroup) appendRow(title, bgm, background string, cmd dialogueCommandJSON) error {
+	if title != "" {
+		command, err := parseTitle(title)
+		if err != nil {
+			return err
+		}
+		// 先にタイトルを出し、曲・背景はタイトルの暗転の後で切り替える。
+		g.appendSystem(command)
+		g.started = true
+	}
 	if cmd.Speaker != systemSpeaker {
 		cmd.Text = strings.TrimSpace(lineBreakMark.ReplaceAllString(cmd.Text, "\n"))
 	}
@@ -376,6 +389,29 @@ func (g *dialogueGroup) appendRow(bgm, background string, cmd dialogueCommandJSO
 	}
 	g.started = true
 	g.commands = append(g.commands, cmd)
+	return nil
+}
+
+// maxTitleWidth is how many characters fit on one title line at the game's
+// title-call font size (field_title_call.go).
+const maxTitleWidth = 18
+
+// parseTitle turns a title cell ("第二章/水底の都") into the TITLE_CALL_ command's
+// text. The part before "/" is the small upper line.
+func parseTitle(cellText string) (string, error) {
+	lines := strings.Split(strings.TrimSpace(lineBreakMark.ReplaceAllString(cellText, "\n")), "\n")
+	if len(lines) > 2 {
+		return "", fmt.Errorf("title: 「/」で区切れるのは2段までです: %q", cellText)
+	}
+	for _, line := range lines {
+		if line == "" {
+			return "", fmt.Errorf("title: 空の段があります: %q", cellText)
+		}
+		if n := len([]rune(line)); n > maxTitleWidth {
+			return "", fmt.Errorf("title: 1段%d文字までです(%d文字): %q", maxTitleWidth, n, line)
+		}
+	}
+	return "TITLE_CALL_" + strings.Join(lines, "\n"), nil
 }
 
 func (g *dialogueGroup) appendSystem(text string) {
@@ -446,6 +482,7 @@ func buildFileJSON(rows [][]string) (map[string]storyDialogueFileJSON, error) {
 	sideCol := columnIndex(header, "side")
 	bgCol := columnIndex(header, "background")
 	battleCol := columnIndex(header, "battle")
+	titleCol := columnIndex(header, "title")
 
 	groups := map[[2]string]*dialogueGroup{}
 	var order [][2]string
@@ -455,7 +492,8 @@ func buildFileJSON(rows [][]string) (map[string]storyDialogueFileJSON, error) {
 		id := cell(row, idCol)
 		text := cell(row, textCol)
 		battle := cell(row, battleCol)
-		if id == "" && text == "" && battle == "" {
+		title := cell(row, titleCol)
+		if id == "" && text == "" && battle == "" && title == "" {
 			continue // tolerate a stray blank row from the spreadsheet
 		}
 		if id == "" {
@@ -489,7 +527,9 @@ func buildFileJSON(rows [][]string) (map[string]storyDialogueFileJSON, error) {
 			groups[key] = g
 			order = append(order, key)
 		}
-		g.appendRow(cell(row, bgmCol), cell(row, bgCol), dialogueCommandJSON{Speaker: speaker, Text: text, Expression: expr})
+		if err := g.appendRow(title, cell(row, bgmCol), cell(row, bgCol), dialogueCommandJSON{Speaker: speaker, Text: text, Expression: expr}); err != nil {
+			return nil, fmt.Errorf("row %d: %w", lineNo, err)
+		}
 
 		if s := cell(row, sideCol); s != "" {
 			if speaker == "" {
@@ -551,6 +591,7 @@ func buildBossFileJSON(rows [][]string) (bossDialogueFileJSON, error) {
 	bgCol := columnIndex(header, "background")
 
 	battleCol := columnIndex(header, "battle")
+	titleCol := columnIndex(header, "title")
 
 	groups := map[string]*dialogueGroup{}
 
@@ -560,8 +601,9 @@ func buildBossFileJSON(rows [][]string) (bossDialogueFileJSON, error) {
 			return bossDialogueFileJSON{}, fmt.Errorf("row %d: battle列はボスタブでは使えません(会話の後に自動でボス戦になります)", lineNo)
 		}
 		text := cell(row, textCol)
+		title := cell(row, titleCol)
 		phase := strings.ToLower(cell(row, phaseCol))
-		if phase == "" && text == "" {
+		if phase == "" && text == "" && title == "" {
 			continue // tolerate a stray blank row from the spreadsheet
 		}
 		if phase != "battle" && phase != "clear" {
@@ -584,7 +626,9 @@ func buildBossFileJSON(rows [][]string) (bossDialogueFileJSON, error) {
 			g = &dialogueGroup{}
 			groups[phase] = g
 		}
-		g.appendRow(cell(row, bgmCol), cell(row, bgCol), dialogueCommandJSON{Speaker: speaker, Text: text, Expression: expr})
+		if err := g.appendRow(title, cell(row, bgmCol), cell(row, bgCol), dialogueCommandJSON{Speaker: speaker, Text: text, Expression: expr}); err != nil {
+			return bossDialogueFileJSON{}, fmt.Errorf("row %d: %w", lineNo, err)
+		}
 
 		if s := cell(row, sideCol); s != "" {
 			if speaker == "" {

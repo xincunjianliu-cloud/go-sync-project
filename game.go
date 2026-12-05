@@ -135,7 +135,10 @@ type Game struct {
 	TotalPlayTime        float64
 	MenuEntryThumb       *ebiten.Image
 
-	MenuBgImg *ebiten.Image
+	MenuBgImg           *ebiten.Image
+	MenuCasterMarkImg   *ebiten.Image
+	MenuCasterSelectImg *ebiten.Image
+	SkillLockImg        *ebiten.Image
 
 	TitleLogoImg *ebiten.Image
 
@@ -202,7 +205,11 @@ type Game struct {
 	BlockPositions     map[string][2]float64
 	UnlockedBlockDoors map[string]bool
 
-	SeenAutoHealMapIntro     map[string]bool
+	// SeenAutoHealMapIntro は「ダンジョンに入ると回復」の案内を見た地名(areaName)。
+	SeenAutoHealMapIntro map[string]bool
+	// lastAreaName は最後にいたマップの地名(areaName)。同じ地名のマップどうしを
+	// 行き来しても、入ると全回復は起きない。セーブには残さない。
+	lastAreaName             string
 	SeenEvents               map[string]bool
 	SeenBattleTutorial       bool
 	SeenGaugeTutorial        bool
@@ -319,6 +326,7 @@ func (g *Game) ResetForNewGame() {
 	g.Keys = make(map[string]int)
 	g.RaisedLevers = make(map[string]bool)
 	g.SeenAutoHealMapIntro = make(map[string]bool)
+	g.lastAreaName = ""
 	g.SeenEvents = make(map[string]bool)
 	g.SeenBattleTutorial = false
 	g.SeenGaugeTutorial = false

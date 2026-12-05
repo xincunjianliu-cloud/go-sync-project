@@ -315,6 +315,7 @@ func (m *MenuScene) updateSkillSub() {
 		m.skillLevelCursor = m.game.PlayerSkillLv[m.skillCharIndex][m.skillSubIndex]
 		m.game.LastSkillLevelCursor = m.skillLevelCursor
 		m.game.Audio.PlaySEByKey("skill_level_up")
+		m.triggerLevelUpShake()
 		m.upgradeHoldArmed = false
 	}
 }

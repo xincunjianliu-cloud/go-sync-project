@@ -11,19 +11,16 @@ import (
 )
 
 // skillSpriteAnim は味方pのskillIdx番目のスキルで再生するスプライトシートの行と
-// コマ数、回復の「自分が受ける」部分が始まるコマ（なければ0）を返す。
-// 表はスキル名で引く。表にないスキルは通常攻撃のアニメにする。
-func (s *BattleScene) skillSpriteAnim(p, skillIdx int) (row, frames, healSelfFrom int) {
+// コマ数を返す。表はスキル名で引く。表にないスキルは通常攻撃のアニメにする。
+func (s *BattleScene) skillSpriteAnim(p, skillIdx int) (row, frames int) {
 	row = spriteRowAttack
 	skills := s.game.CharacterSkills(p)
 	if skillIdx >= 0 && skillIdx < len(skills) {
-		name := skills[skillIdx].Name
-		if r, ok := partySkillSpriteRow[p][name]; ok {
+		if r, ok := partySkillSpriteRow[p][skills[skillIdx].Name]; ok {
 			row = r
 		}
-		healSelfFrom = partySkillHealSelfFrame[p][name]
 	}
-	return row, partySpriteRowFrames[p][row], healSelfFrom
+	return row, partySpriteRowFrames[p][row]
 }
 
 // startCast は回復・補助スキルを使ったアニメ（スプライトシートのrow行の
@@ -138,7 +135,7 @@ func (s *BattleScene) fleeForbidden() bool {
 	return s.isBossBattle() || s.talk != nil
 }
 
-const atbBaseSpeed = 15.0
+const atbBaseSpeed = 20.0
 
 const (
 	// Return-to-timeline position (0-100) after each non-skill action.

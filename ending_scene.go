@@ -327,8 +327,10 @@ func (s *EndingScene) updateSlotConfirm() {
 		s.game.saveThumbToFile(slot)
 		if err != nil {
 			s.saveResultMsg = fmt.Sprintf("セーブに失敗しました（%v）", err)
+			s.game.Audio.PlaySEByKey("error")
 		} else {
 			s.saveResultMsg = "セーブしました"
+			s.game.Audio.PlaySEByKey("save_done")
 		}
 	}
 	s.phase = endingPhaseSaveDone

@@ -134,6 +134,25 @@
     #rotate-overlay { display: flex; }
     canvas { visibility: hidden; }
   }
+  #paused-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 9998;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    flex-direction: column;
+    gap: 8px;
+    background: rgba(0, 0, 0, 0.7);
+    color: #eee;
+    font-family: sans-serif;
+    font-size: 20px;
+    cursor: pointer;
+  }
+  #paused-overlay .hint {
+    font-size: 14px;
+    color: #ccc;
+  }
 </style>
 </head>
 <body>
@@ -148,6 +167,104 @@
   <div class="icon">📱</div>
   <div>端末を横向きにしてください</div>
 </div>
+<div id="paused-overlay">
+  <div>一時停止中</div>
+  <div class="hint">クリックまたはタップで再開</div>
+</div>
+<script>
+  // 同じゲームを2つ開いたとき(投稿サイトの「大画面で遊ぶ」など、元のページを
+  // 残したまま別ウィンドウで開く場合)に、動くのを1つだけにする。両方動くと
+  // 音が二重に鳴り、オートセーブも互いに上書きしてしまう。
+  //   - 後から開いた方、または最後に触った方が動き、もう一方は音と進行を止める。
+  //   - 投稿サイトに埋め込まれているときは、ゲームの外をクリックしたときや
+  //     別ウィンドウに移ったときも止める(埋め込みではブラウザの制限で
+  //     BroadcastChannelが届かないことがあるため)。まだ一度も触っていない間は
+  //     blurが起きないので、読み込みは止まらない。
+  // Ebitengineは起動時にrequestAnimationFrameとAudioContextを取り出すので、
+  // wasmを動かす前に差し替えておく。
+  (() => {
+    const embedded = window.top !== window;
+    const channel = "BroadcastChannel" in window ? new BroadcastChannel("break-reflection-active") : null;
+    const overlay = document.getElementById("paused-overlay");
+    const contexts = [];
+    let active = true;
+    let heldFrames = [];
+
+    const nativeRAF = window.requestAnimationFrame.bind(window);
+    window.requestAnimationFrame = (callback) => nativeRAF((time) => {
+      if (active) {
+        callback(time);
+      } else {
+        heldFrames.push(callback);
+      }
+    });
+
+    const ctxName = window.AudioContext ? "AudioContext" : "webkitAudioContext";
+    const NativeContext = window[ctxName];
+    if (NativeContext) {
+      window[ctxName] = class extends NativeContext {
+        constructor(...args) {
+          super(...args);
+          contexts.push(this);
+          if (!active) {
+            this.suspend();
+          }
+        }
+        resume() {
+          return active ? super.resume() : Promise.resolve();
+        }
+      };
+    }
+
+    function pause() {
+      if (!active) {
+        return;
+      }
+      active = false;
+      overlay.style.display = "flex";
+      contexts.forEach((c) => c.suspend());
+    }
+
+    function activate() {
+      if (active) {
+        return;
+      }
+      active = true;
+      overlay.style.display = "none";
+      contexts.forEach((c) => c.resume());
+      const frames = heldFrames;
+      heldFrames = [];
+      frames.forEach((callback) => window.requestAnimationFrame(callback));
+      claim();
+    }
+
+    function claim() {
+      if (channel) {
+        channel.postMessage("active");
+      }
+    }
+
+    if (channel) {
+      channel.onmessage = pause;
+    }
+    window.addEventListener("focus", activate);
+    if (embedded) {
+      window.addEventListener("blur", pause);
+    }
+    // 再開のためのクリックは、ゲームの操作として扱わせない。
+    overlay.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      window.focus();
+      const canvas = document.querySelector("canvas");
+      if (canvas) {
+        canvas.focus();
+      }
+      activate();
+    });
+    overlay.addEventListener("mousedown", (e) => e.preventDefault());
+    claim();
+  })();
+</script>
 <script src="wasm_exec.js?v=__WASM_EXEC_HASH__"></script>
 <script>
   // フルスクリーンへの切り替え自体はゲーム側(Go)が最初のタップ/キー入力で

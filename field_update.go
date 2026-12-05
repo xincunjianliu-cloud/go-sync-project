@@ -23,7 +23,7 @@ func (s *FieldScene) updateAutoSave(dt float64) {
 	if s.autoSaveElapsed < autoSaveIntervalSeconds ||
 		s.isMsgActive || s.isChoiceActive || s.isCutscene || s.cseFadeMode != 0 ||
 		s.encounterEffectActive || s.pendingBattleStart != nil ||
-		s.pendingAutoHealMessage || s.isItemGetActive || s.wallFadeActive ||
+		s.pendingAutoHealMessage != "" || s.isItemGetActive || s.wallFadeActive ||
 		s.isPushingBlock || s.blockStepActive {
 		return
 	}
@@ -224,6 +224,7 @@ func (s *FieldScene) Update(dt float64) Scene {
 	}
 
 	if s.justDefeatedBoss > 0 {
+		s.pendingRooftopKey = isRooftopKeyBoss(s.justDefeatedBoss)
 		s.applyDialogue(bossClearDialogues[s.justDefeatedBoss])
 		s.msgIndex = 0
 		s.beginMessage()
@@ -231,9 +232,10 @@ func (s *FieldScene) Update(dt float64) Scene {
 		return s
 	}
 
-	if s.pendingAutoHealMessage {
-		s.pendingAutoHealMessage = false
-		s.openCenterMessagePopupTimed(autoHealIntroMessage, autoHealIntroMessageDuration)
+	if s.pendingAutoHealMessage != "" {
+		msg := s.pendingAutoHealMessage
+		s.pendingAutoHealMessage = ""
+		s.openCenterMessagePopupTimed(msg, autoHealIntroMessageDuration)
 		return s
 	}
 
@@ -349,6 +351,10 @@ func (s *FieldScene) Update(dt float64) Scene {
 		if s.runSceneChangeCommand(s.msgTexts[s.msgIndex]) {
 			return s
 		}
+		// タイトルコールの間はボタンを受け付けない(短いので飛ばせない)。
+		if next, ok := s.updateTitleCall(dt); ok {
+			return next
+		}
 
 		if s.msgSkipConfirm {
 			return s.updateMessageSkipConfirm()
@@ -398,6 +404,13 @@ func (s *FieldScene) Update(dt float64) Scene {
 		return s
 	}
 
+	// ボスの撃破後の会話が終わったところで、屋上のカギを見せる。
+	if s.pendingRooftopKey {
+		s.pendingRooftopKey = false
+		s.showRooftopKeyGet()
+		return s
+	}
+
 	playerFootX := s.px
 	playerFootY := s.py
 
@@ -411,6 +424,10 @@ func (s *FieldScene) Update(dt float64) Scene {
 			if next := s.triggerDoorWarp(); next != nil {
 				return next
 			}
+		}
+		if s.nearLockedRooftopDoor {
+			s.examineLockedRooftopDoor()
+			return s
 		}
 
 		if s.nearBlockID != "" {
@@ -438,7 +455,15 @@ func (s *FieldScene) Update(dt float64) Scene {
 				continue
 			}
 
-			if isChest || isLockedWall || isLever {
+			if isLever {
+				if !s.playerCanReachLever(obj) {
+					continue
+				}
+			} else if isChest {
+				if !s.playerCanReachChest(obj) {
+					continue
+				}
+			} else if isLockedWall {
 				if !objContainsMargin(obj, playerFootX, playerFootY, chestTriggerMargin) {
 					continue
 				}
@@ -579,6 +604,7 @@ func (s *FieldScene) Update(dt float64) Scene {
 
 	var targetEnemiesStr string
 	targetMaxCount := 1
+	targetRate := encounterRateDefault
 	s.nearExamineEvent = false
 	s.nearBlockID = ""
 
@@ -600,8 +626,7 @@ func (s *FieldScene) Update(dt float64) Scene {
 			routeStr := p["route"]
 
 			if isChestObj(p) {
-				if !s.game.OpenedChests[chestKey(s.currentMap, obj)] &&
-					objContainsMargin(obj, playerFootX, playerFootY, chestTriggerMargin) {
+				if !s.game.OpenedChests[chestKey(s.currentMap, obj)] && s.playerCanReachChest(obj) {
 					s.nearExamineEvent = true
 				}
 			} else if isLockedWallObj(p) {
@@ -612,7 +637,7 @@ func (s *FieldScene) Update(dt float64) Scene {
 			} else if isLeverControlledWallObj(p) {
 			} else if isLeverObj(p) {
 				exhausted := p["oneway"] == "true" && s.game.RaisedLevers[p["id"]]
-				if !exhausted && objContainsMargin(obj, playerFootX, playerFootY, chestTriggerMargin) {
+				if !exhausted && s.playerCanReachLever(obj) {
 					s.nearExamineEvent = true
 				}
 			} else if isBlockObj(p) || isBlockSpotObj(p) || isBlockDoorObj(p) {
@@ -683,6 +708,10 @@ func (s *FieldScene) Update(dt float64) Scene {
 				if n, ok := objPropInt(obj, "maxcount"); ok && n > 1 {
 					targetMaxCount = min(n, maxEnemies)
 				}
+				targetRate = encounterRateDefault
+				if n, ok := objPropInt(obj, "rate"); ok && n > 0 {
+					targetRate = n
+				}
 			}
 		}
 	}
@@ -695,7 +724,8 @@ func (s *FieldScene) Update(dt float64) Scene {
 			s.walkCooldown += encounterMovedDist
 			if s.walkCooldown >= 32.0 {
 				s.walkCooldown = 0
-				s.encounterWeight += 0.01
+				// 出やすさ(%)の分だけ、確率の上がり方が変わる。
+				s.encounterWeight += encounterWeightStep * float64(targetRate) / 100.0
 				if rand.Float64()*100.0 < s.encounterWeight {
 					s.encounterWeight = 0.0
 					allowedEnemies := strings.Split(targetEnemiesStr, ",")
@@ -841,6 +871,14 @@ func (s *FieldScene) rectHitsTerrainWith(left, top, right, bottom float64, allOp
 	}
 
 	for obj, p := range eventObjects(s.tileMap.Layers) {
+		// 宝箱は、置いた四角ではなく見えている絵の大きさで通れない。
+		if isChestObj(p) {
+			cl, ct, cr, cb := s.chestBodyRect(obj)
+			if rectsOverlap(left, top, right, bottom, cl, ct, cr, cb) {
+				return true
+			}
+			continue
+		}
 		if !rectsOverlap(left, top, right, bottom, obj.X, obj.Y, obj.X+obj.Width, obj.Y+obj.Height) {
 			continue
 		}
@@ -1101,6 +1139,7 @@ func (s *FieldScene) moveBoth(dx, dy float64) float64 {
 func (s *FieldScene) checkDoorProximity() {
 	px, py := s.px, s.py
 	s.nearDoorEvent = false
+	s.nearLockedRooftopDoor = false
 
 	for obj, p := range eventObjects(s.tileMap.Layers) {
 		if !objContains(obj, px, py) {
@@ -1115,6 +1154,10 @@ func (s *FieldScene) checkDoorProximity() {
 
 		if bossID, ok := objPropInt(obj, "requireboss"); ok && bossID > 0 && !isBossDefeated(s.game, bossID) {
 			continue
+		}
+		if isRooftopDoorObj(p) && !hasAllRooftopKeys(s.game) {
+			s.nearLockedRooftopDoor = true
+			return
 		}
 
 		s.nearDoorEvent = true
@@ -1185,6 +1228,7 @@ func (s *FieldScene) endMessage() {
 	s.msgSkipConfirm = false
 	s.autoMode = false
 	s.autoWaitElapsed = 0
+	s.titleCallElapsed = 0
 	s.nearExamineEvent = false
 	s.game.Audio.FadeOutThenPlay(s.mapBGM, msgBGMFadeOut, msgBGMFadeIn, false)
 }
@@ -1221,12 +1265,20 @@ func (s *FieldScene) advanceMessage() Scene {
 		s.appendMessageLog(s.msgTexts[s.msgIndex])
 	}
 	s.msgIndex++
+	return s.continueMessage(true)
+}
+
+// continueMessage は1つ進めた後の行から会話を続ける(曲・背景の切り替え、
+// 戦闘などのシーン切り替え、会話の終わりを処理する)。
+func (s *FieldScene) continueMessage(playSE bool) Scene {
 	s.runStageCommands()
 	if s.msgIndex < len(s.msgTexts) {
 		if s.runSceneChangeCommand(s.msgTexts[s.msgIndex]) {
 			return s
 		}
-		s.game.Audio.PlaySEByKey("decide")
+		if playSE {
+			s.game.Audio.PlaySEByKey("decide")
+		}
 		s.msg.Start()
 	}
 

@@ -31,7 +31,10 @@ func TestTiledClassesBecomeLegacyProperties(t *testing.T) {
 	      {"id": 7, "type": "会話"},
 	      {"id": 8, "type": "着地点", "name": "入口", "properties": [{"name": "向き", "type": "string", "propertytype": "向き", "value": "上"}]},
 	      {"id": 9, "type": "ボス", "properties": [{"name": "ボス番号", "type": "string", "propertytype": "ボス", "value": "2"}]},
-	      {"id": 10, "type": "", "properties": [{"name": "type", "type": "string", "value": "event"}, {"name": "text", "type": "string", "value": "従来の書き方"}]}
+	      {"id": 10, "type": "", "properties": [{"name": "type", "type": "string", "value": "event"}, {"name": "text", "type": "string", "value": "従来の書き方"}]},
+	      {"id": 11, "type": "敵が出る場所", "properties": [
+	        {"name": "出る敵", "type": "string", "propertytype": "敵", "value": "スライム1"},
+	        {"name": "出やすさ", "type": "string", "propertytype": "出やすさ", "value": "とても多い"}]}
 	    ]}
 	  ]
 	}`
@@ -68,7 +71,7 @@ func TestTiledClassesBecomeLegacyProperties(t *testing.T) {
 	if got := p(3); !isLeverControlledWallObj(got) || got["levermode"] != leverModeOpens {
 		t.Errorf("レバーの壁 → %v", got)
 	}
-	if got := p(4); got["type"] != "enemy" || got["text"] != "スライム1,オーク1" || got["maxcount"] != "1" {
+	if got := p(4); got["type"] != "enemy" || got["text"] != "スライム1,オーク1" || got["maxcount"] != "1" || got["rate"] != "100" {
 		t.Errorf("敵が出る場所 → %v", got)
 	}
 	if got := p(5); got["type"] != "event" || got["text"] != "こんにちは" {
@@ -85,5 +88,8 @@ func TestTiledClassesBecomeLegacyProperties(t *testing.T) {
 	}
 	if got := p(9); got["type"] != "event" || got["text"] != "従来の書き方" {
 		t.Errorf("従来の書き方が変わりました → %v", got)
+	}
+	if rate, ok := objPropInt(objs[10], "rate"); !ok || rate != 400 {
+		t.Errorf("出やすさ「とても多い」 → rate = %d, %v", rate, ok)
 	}
 }

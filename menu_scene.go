@@ -57,6 +57,8 @@ type MenuScene struct {
 
 	previewTicks int
 
+	shake menuShake // スキルレベル強化のときの画面の揺れ（menu_shake.go）
+
 	slotIndex     int
 	slotScroll    scrollView
 	slotData      [saveSlotCount]*SaveData
@@ -104,6 +106,7 @@ func NewMenuScene(game *Game, backScene Scene) *MenuScene {
 func (m *MenuScene) Update(dt float64) Scene {
 	m.nextScene = nil
 	m.previewTicks++
+	m.updateShake(dt)
 	if field, ok := m.backScene.(*FieldScene); ok {
 		field.finishMinimapBuild()
 	}
@@ -411,8 +414,10 @@ func (m *MenuScene) updateSaveConfirm() {
 		m.game.saveThumbToFile(slot)
 		if err != nil {
 			m.saveResultMsg = "セーブに失敗しました"
+			m.game.Audio.PlaySEByKey("error")
 		} else {
 			m.saveResultMsg = "セーブしました"
+			m.game.Audio.PlaySEByKey("save_done")
 		}
 	}
 	m.menuState = menuStateSaveDone

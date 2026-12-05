@@ -248,7 +248,7 @@ func (g *Game) onTierReady(tier assetTier) {
 		}
 	case assetTierBattle:
 		// 最初の戦闘開始・勝利で待ちが出ないように。
-		g.Audio.Prewarm(prioTierBase+int(assetTierRest), bgmBattleNormal, bgmVictoryIntro, bgmVictoryLoop)
+		g.Audio.Prewarm(prioTierBase+int(assetTierRest), bgmBattleNormal, bgmVictoryIntro, bgmVictoryLoop, bgmGameOver)
 	case assetTierRest:
 		// まだ用意していないボスの画像も、ほかが全部終わった後に読んでおく。
 		all := make([]int, len(g.BossImgs))
@@ -362,6 +362,9 @@ func deferredAssetAssignments() []deferredAssetAssign {
 	}
 
 	add(assetTierField, "assets/images/menu/メニュー画面.png", func(g *Game, img *ebiten.Image) { g.MenuBgImg = img })
+	add(assetTierField, "assets/images/menu/術者の印.png", func(g *Game, img *ebiten.Image) { g.MenuCasterMarkImg = img })
+	add(assetTierField, "assets/images/menu/術者選択中.png", func(g *Game, img *ebiten.Image) { g.MenuCasterSelectImg = img })
+	add(assetTierField, "assets/images/menu/鍵.png", func(g *Game, img *ebiten.Image) { g.SkillLockImg = img })
 	for i := range partySize {
 		add(assetTierField, fmt.Sprintf("assets/images/menu/party_icon_%d.png", i+1), func(g *Game, img *ebiten.Image) { g.PartyIconImgs[i] = img })
 	}

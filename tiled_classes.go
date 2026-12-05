@@ -102,6 +102,16 @@ var tiledClasses = []tiledClass{
 				set("requireboss", b)
 			}
 		}},
+	// ボス1〜3が持つ屋上のカギ(rooftop_key.go)が全部そろうまで開かないドア。
+	{Name: rooftopDoorClass, UseAs: "object", Color: "#ff1155cc",
+		Members: []classMember{
+			{Name: "行き先マップ", Type: "file", Default: ""},
+			{Name: "着地点", Type: "string", Default: "", Key: "targetpoint"},
+		},
+		apply: func(v map[string]string, set func(string, string)) {
+			set("targetmap", v["行き先マップ"])
+			set(rooftopDoorProp, "true")
+		}},
 	{Name: "着地点", UseAs: "object", Color: "#ff6aa84f",
 		Members: []classMember{{Name: "向き", Type: "string", Enum: "向き", Default: enumKeep}},
 		apply: func(v map[string]string, set func(string, string)) {
@@ -188,6 +198,10 @@ var tiledClasses = []tiledClass{
 		Members: []classMember{
 			{Name: "出る敵", Type: "string", Enum: "敵", Default: "", Key: "text"},
 			{Name: "一度に出る最大数", Type: "int", Default: 1, Key: "maxcount"},
+			{Name: "出やすさ", Type: "string", Enum: "出やすさ", Default: encounterRateLabels[1].Label},
+		},
+		apply: func(v map[string]string, set func(string, string)) {
+			set("rate", encounterRateFromLabel(v["出やすさ"]))
 		}},
 	{Name: "暗い場所", UseAs: "object", Color: "#80000000", Type: "darkness",
 		Members: []classMember{{Name: "明るくするレバー", Type: "string", Default: "", Key: "lever"}}},
@@ -237,6 +251,11 @@ var tiledClasses = []tiledClass{
 		apply: func(v map[string]string, set func(string, string)) {
 			set("playerlayer", "true")
 		}},
+	// ロッカーの上の段など。主人公が奥にいるときだけ主人公の上に描く(field_depth_layer.go)。
+	{Name: depthLayerClass, UseAs: "layer", Color: "#ff8e7cc3",
+		apply: func(v map[string]string, set func(string, string)) {
+			set("depthsort", "true")
+		}},
 }
 
 func itemIDFromLabel(label string) string {
@@ -256,6 +275,29 @@ func leverModeFromLabel(label string) string {
 	for _, m := range leverModeLabels {
 		if m.Label == label {
 			return m.Mode
+		}
+	}
+	return label
+}
+
+// encounterRateLabels は「敵が出る場所」の「出やすさ」の一覧と、確率の上がり方(%)。
+// 戦闘までの距離は倍率の平方根でしか縮まないので、はっきり違いが出るよう
+// 2倍ずつにしている(距離は約1.4倍ずつ変わる)。出したくない所には置かない。
+var encounterRateLabels = []struct {
+	Label string
+	Rate  int
+}{
+	{"少ない", 50},
+	{"ふつう", encounterRateDefault},
+	{"多い", 200},
+	{"とても多い", 400},
+}
+
+// encounterRateFromLabel は一覧に無い値ならそのまま返す(チェックで止まる)。
+func encounterRateFromLabel(label string) string {
+	for _, r := range encounterRateLabels {
+		if r.Label == label {
+			return strconv.Itoa(r.Rate)
 		}
 	}
 	return label

@@ -31,6 +31,7 @@ const (
 	bgmVictoryIntro   = "assets/bgm/victory_intro.mp3"
 	bgmVictoryLoop    = "assets/bgm/victory_loop.mp3"
 	bgmEnding         = "assets/bgm/ending.mp3"
+	bgmGameOver       = "assets/bgm/gameover.mp3" // 全滅したとき
 	bgmTalkPeaceful   = "assets/bgm/talk_peaceful.mp3"
 	bgmTalkTense      = "assets/bgm/talk_tense.mp3"
 	bgmTalkScary      = "assets/bgm/talk_scary.mp3"
@@ -109,6 +110,12 @@ const (
 	seSkillWind     = "assets/se/se_skill_wind.mp3"
 	seSkillFirePuff = "assets/se/se_skill_fire_puff.mp3"
 	seSkillHeal     = "assets/se/se_skill_heal.mp3"
+	seTitleCall     = "assets/se/se_title_call.mp3" // 章のタイトルコール
+	seAttackHit     = "assets/se/se_attack_hit.mp3" // カウンター・合体攻撃が敵に当たった
+	sePartyHit      = "assets/se/se_party_hit.mp3"  // 敵の攻撃が味方に当たった
+	seGuard         = "assets/se/se_guard.mp3"      // ガードで耐えた
+	sePartyDown     = "assets/se/se_party_down.mp3" // 味方が倒れた
+	seSaveDone      = "assets/se/se_save_done.mp3"  // セーブが終わった
 )
 
 // seByKey は再生対象にする効果音だけを登録する。実音の差し替えは
@@ -160,6 +167,12 @@ var seByKey = map[string]string{
 	"skill_wind":      seSkillWind,
 	"skill_fire_puff": seSkillFirePuff,
 	"skill_heal":      seSkillHeal,
+	"title_call":      seTitleCall,
+	"attack_hit":      seAttackHit,
+	"party_hit":       sePartyHit,
+	"guard":           seGuard,
+	"party_down":      sePartyDown,
+	"save_done":       seSaveDone,
 }
 
 func resolveSEKey(key string) (string, bool) {

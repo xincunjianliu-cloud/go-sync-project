@@ -96,6 +96,10 @@ func classEnums() []struct {
 	for _, m := range leverModeLabels {
 		leverModes = append(leverModes, m.Label)
 	}
+	var rates []string
+	for _, r := range encounterRateLabels {
+		rates = append(rates, r.Label)
+	}
 	return []struct {
 		Name   string
 		Values []string
@@ -109,6 +113,7 @@ func classEnums() []struct {
 		{"ボス", bosses, false},
 		{"向き", append([]string{enumKeep}, dirLabels...), false},
 		{"レバーの壁の動き", leverModes, false},
+		{"出やすさ", rates, false},
 	}
 }
 

@@ -64,6 +64,8 @@ func (s *FieldScene) Draw(screen *ebiten.Image) {
 			scaleAlpha(color.RGBA{0, 0, 0, 255}, s.cseFadeAlpha))
 	}
 
+	s.drawTitleCall(screen)
+
 	if s.isChoiceActive {
 		camX, camY := s.cameraPosition()
 		s.drawChoiceUI(screen, camX+s.screenShakeX, camY+s.screenShakeY)
@@ -129,17 +131,47 @@ func (s *FieldScene) drawWorld(screen *ebiten.Image) {
 		}
 	}
 
+	// 主人公の高さが無いマップは、主人公を最後(一番上)に描く。
+	playerAt := playerLayerIdx
+	if playerAt < 0 {
+		playerAt = len(s.tileMap.Layers)
+	}
+	isDepth := func(j int) bool {
+		l := s.tileMap.Layers[j]
+		return isDepthLayer(l) && l.drawn()
+	}
+	// 前後が入れ替わるレイヤー(field_depth_layer.go)は、主人公が手前にいる
+	// かたまりを主人公より先に、奥にいるかたまりを主人公より後に描く。
+	drawPlayer := func() {
+		for j := playerAt + 1; j < len(s.tileMap.Layers); j++ {
+			if isDepth(j) {
+				s.drawDepthLayer(screen, j, false, camX, camY)
+			}
+		}
+		s.drawEnemiesAndPlayer(screen, camX, camY)
+		for j := 0; j < playerAt && j < len(s.tileMap.Layers); j++ {
+			if isDepth(j) {
+				s.drawDepthLayer(screen, j, true, camX, camY)
+			}
+		}
+	}
+
 	eventsDrawn, playerDrawn := false, false
 	for i, layer := range s.tileMap.Layers {
 		if layer.Type == "tilelayer" && layer.drawn() {
-			s.drawTileLayer(screen, layer, camX, camY)
+			if isDepth(i) {
+				// 主人公より下の重なり順なら手前の分、上なら奥の分だけをここで描く。
+				s.drawDepthLayer(screen, i, i > playerAt, camX, camY)
+			} else {
+				s.drawTileLayer(screen, layer, camX, camY)
+			}
 		}
 		if i == eventsLayerIdx {
 			s.drawMapEvents(screen, camX, camY)
 			eventsDrawn = true
 		}
 		if i == playerLayerIdx {
-			s.drawEnemiesAndPlayer(screen, camX, camY)
+			drawPlayer()
 			playerDrawn = true
 		}
 	}
@@ -147,7 +179,7 @@ func (s *FieldScene) drawWorld(screen *ebiten.Image) {
 		s.drawMapEvents(screen, camX, camY)
 	}
 	if !playerDrawn {
-		s.drawEnemiesAndPlayer(screen, camX, camY)
+		drawPlayer()
 	}
 
 	s.drawDarkness(screen, camX, camY)
@@ -233,6 +265,12 @@ func buildMapTileImages(tmap TiledMap) ([]*ebiten.Image, error) {
 }
 
 func (s *FieldScene) drawTileLayer(screen *ebiten.Image, layer TiledLayer, camX, camY float64) {
+	s.drawTileLayerFiltered(screen, layer, camX, camY, nil)
+}
+
+// drawTileLayerFiltered は keep がtrueを返すマス(番号 row*幅+col)だけを描く。
+// keep が nil なら全部描く。
+func (s *FieldScene) drawTileLayerFiltered(screen *ebiten.Image, layer TiledLayer, camX, camY float64, keep func(i int) bool) {
 	op := &ebiten.DrawImageOptions{}
 	if a := layer.opacity(); a < 1 {
 		op.ColorScale.ScaleAlpha(a)
@@ -256,6 +294,9 @@ func (s *FieldScene) drawTileLayer(screen *ebiten.Image, layer TiledLayer, camX,
 				continue
 			}
 			if leverOnly && !s.leverTileShown(i) {
+				continue
+			}
+			if keep != nil && !keep(i) {
 				continue
 			}
 			gid := id &^ gidFlagMask
@@ -367,7 +408,6 @@ func (s *FieldScene) drawEnemiesAndPlayer(screen *ebiten.Image, camX, camY float
 }
 
 func (s *FieldScene) drawChests(screen *ebiten.Image, camX, camY float64) {
-	const chestFrameW, chestFrameH = 40, 32
 
 	for obj, p := range eventObjects(s.tileMap.Layers) {
 		if !isChestObj(p) {
@@ -387,10 +427,17 @@ func (s *FieldScene) drawChests(screen *ebiten.Image, camX, camY float64) {
 		sx := frame * chestFrameW
 		rect := image.Rect(sx, 0, sx+chestFrameW, chestFrameH)
 
+		x, y := s.objImageTopLeft(obj, chestFrameW, chestFrameH)
 		op := &ebiten.DrawImageOptions{}
-		op.GeoM.Translate(obj.X+camX, obj.Y+camY)
+		op.GeoM.Translate(x+camX, y+camY)
 		screen.DrawImage(chestImg.SubImage(rect).(*ebiten.Image), op)
 	}
+}
+
+// objImageTopLeft は宝箱・レバーの絵を描く左上。置いた四角の真ん中に絵を置く
+// (1マスの四角で置けば、マスの真ん中に来る。map_check.go が1マスか確かめる)。
+func (s *FieldScene) objImageTopLeft(obj TiledObject, imgW, imgH int) (x, y float64) {
+	return obj.X + (obj.Width-float64(imgW))/2, obj.Y + (obj.Height-float64(imgH))/2
 }
 
 // lockedWallFrameCount/lockedWallTicksPerFrame は施錠された壁(レバー式を除く)の
@@ -462,8 +509,9 @@ func (s *FieldScene) drawLevers(screen *ebiten.Image, camX, camY float64) {
 		sx := frame * frameW
 		rect := image.Rect(sx, 0, sx+frameW, frameH)
 
+		x, y := s.objImageTopLeft(obj, frameW, frameH)
 		op := &ebiten.DrawImageOptions{}
-		op.GeoM.Translate(obj.X+camX, obj.Y+camY)
+		op.GeoM.Translate(x+camX, y+camY)
 		screen.DrawImage(img.SubImage(rect).(*ebiten.Image), op)
 	}
 }
@@ -626,7 +674,7 @@ func (s *FieldScene) promptLabel() string {
 		return "▼ はなす"
 	case s.nearDoorEvent:
 		return "▼ 進む"
-	case s.nearExamineEvent:
+	case s.nearExamineEvent, s.nearLockedRooftopDoor:
 		return "▼ 調べる"
 	}
 	return ""

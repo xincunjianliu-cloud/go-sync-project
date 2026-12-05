@@ -28,6 +28,14 @@ const (
 	menuStatusIconOffsetY = 38.0
 )
 
+// 術者の印（assets/images/menu/術者の印.png と 術者選択中.png）を置く位置。
+// 顔アイコンの左上からのずれ。2枚とも同じ位置に置く。
+// 素材の大きさを変えたら、ここで位置を合わせる。
+const (
+	menuCasterMarkOffsetX = -4.0
+	menuCasterMarkOffsetY = -4.0
+)
+
 const (
 	cmdListFontSize = 23.0
 	cmdListStartX   = 20.0
@@ -192,6 +200,10 @@ func (m *MenuScene) drawReturnTitleConfirm(screen *ebiten.Image) {
 }
 
 func (m *MenuScene) Draw(screen *ebiten.Image) {
+	m.drawShaken(screen, m.drawContent)
+}
+
+func (m *MenuScene) drawContent(screen *ebiten.Image) {
 	if m.titleOptions {
 		screen.Fill(titleBackgroundColor)
 		drawBackButton(screen, m.game)
@@ -285,28 +297,19 @@ func (m *MenuScene) Draw(screen *ebiten.Image) {
 		ih := float64(img.Bounds().Dy())
 		iconX := statusX - iw + menuStatusIconOffsetX
 		iconY := itemY - ih/2 + menuStatusIconOffsetY
-		if selectedSkillChar {
-			spanLeft := iconX
-			spanRight := statusX + statusBlockW
-			backgroundAlpha := uint8(40)
-			if committedSkillChar {
-				backgroundAlpha = 70
-			}
-			fillRect(screen, spanLeft-4, itemY-6, spanRight-spanLeft+8, 88,
-				color.RGBA{41, 58, 94, backgroundAlpha})
-			if committedSkillChar {
-				fillRect(screen, spanLeft-4, itemY-6, menuLineWidth, 88, uiColorSelect)
-			}
-		}
+		// 術者の印は素材。決めた後は術者の印.png、選んでいる途中のカーソル位置は
+		// 術者選択中.png。どちらも顔アイコンの左上を基準に置き、
+		// アイコン・名前・HP/MPより奥に描く。
+		var markImg *ebiten.Image
 		if committedSkillChar {
-			fillRect(screen, iconX-menuLineWidth, iconY-menuLineWidth,
-				iw+menuLineWidth*2, menuLineWidth, uiColorSelect)
-			fillRect(screen, iconX-menuLineWidth, iconY+ih,
-				iw+menuLineWidth*2, menuLineWidth, uiColorSelect)
-			fillRect(screen, iconX-menuLineWidth, iconY-menuLineWidth,
-				menuLineWidth, ih+menuLineWidth*2, uiColorSelect)
-			fillRect(screen, iconX+iw, iconY-menuLineWidth,
-				menuLineWidth, ih+menuLineWidth*2, uiColorSelect)
+			markImg = m.game.MenuCasterMarkImg
+		} else if selectedSkillChar {
+			markImg = m.game.MenuCasterSelectImg
+		}
+		if markImg != nil {
+			markOp := &ebiten.DrawImageOptions{}
+			markOp.GeoM.Translate(iconX+menuCasterMarkOffsetX, iconY+menuCasterMarkOffsetY)
+			screen.DrawImage(markImg, markOp)
 		}
 		iconOp := &ebiten.DrawImageOptions{}
 		iconOp.GeoM.Translate(iconX, iconY)
@@ -398,10 +401,40 @@ const (
 	skillSPHeaderY = 20.0
 )
 
+// dimMenuColor は操作していない側の一覧を沈ませる色（不透明のまま暗くする）。
+func dimMenuColor(c color.RGBA) color.RGBA {
+	const k = dimMenuScale
+	return color.RGBA{uint8(float64(c.R) * k), uint8(float64(c.G) * k), uint8(float64(c.B) * k), c.A}
+}
+
+// dimMenuScale は沈ませるときの明るさ（元の色の何倍にするか）。画像（鍵など）にも使う。
+const dimMenuScale = 0.4
+
+// 鍵（assets/images/menu/鍵.png）の位置。未解放のレベルの数字の中心に画像の中心を
+// 合わせたうえでのずれ。
+const (
+	skillLockOffsetX = 0.0
+	skillLockOffsetY = 0.0
+)
+
 func (m *MenuScene) drawSkillSubMenu(screen *ebiten.Image) {
 	drawTextAligned(screen, fmt.Sprintf("所持SP: %d", m.game.PlayerSP[m.skillCharIndex]), m.game.FontFace(skillSPHeaderFontSize), skillSPHeaderX, skillSPHeaderY, uiColorText, text.AlignEnd, text.AlignStart)
 
 	skills := m.game.CharacterSkills(m.skillCharIndex)
+
+	// 回復する相手を選んでいる間は、決めたスキルとレベルだけ白で残して一覧を沈ませる。
+	// 黄色は「今操作しているところ」＝パーティ側の▶だけにする。
+	choosingTarget := m.menuState == menuStateHealTarget
+	chosenSkill, chosenLv := m.pendingSkill-1, max(m.pendingSkillLevel, 1)
+	shade := func(c color.RGBA, chosen bool) color.RGBA {
+		if !choosingTarget {
+			return c
+		}
+		if chosen {
+			return uiColorText
+		}
+		return dimMenuColor(c)
+	}
 
 	for i, sk := range skills {
 		if len(sk.Levels) == 0 {
@@ -429,11 +462,11 @@ func (m *MenuScene) drawSkillSubMenu(screen *ebiten.Image) {
 		}
 
 		nameFace := m.game.FontFace(skillNameFontSize)
-		drawTextAligned(screen, sk.Name, nameFace, skillNameX, rowCenterY, nameCol, text.AlignStart, text.AlignCenter)
+		drawTextAligned(screen, sk.Name, nameFace, skillNameX, rowCenterY, shade(nameCol, i == chosenSkill), text.AlignStart, text.AlignCenter)
 
 		for lv := 1; lv <= len(sk.Levels); lv++ {
 			numX := skillLevelStartX + float64(lv-1)*skillLevelGapX
-			col := uiColorLocked
+			col := uiColorLockedLevel
 			label := fmt.Sprintf("%d", lv)
 			if lv <= curLv {
 				col = uiColorText
@@ -443,17 +476,31 @@ func (m *MenuScene) drawSkillSubMenu(screen *ebiten.Image) {
 			}
 
 			selected := rowSelected && lv == m.skillLevelCursor
+			chosen := i == chosenSkill && lv == chosenLv
 			if selected && usable && lv <= curLv {
 				col = uiColorSelect
 			}
 
 			numCenterY := rowCenterY + skillLevelOffsetY
-			drawTextAligned(screen, label, m.game.FontFace(skillLevelFontSize), numX, numCenterY, col, text.AlignCenter, text.AlignCenter)
+			drawTextAligned(screen, label, m.game.FontFace(skillLevelFontSize), numX, numCenterY, shade(col, chosen), text.AlignCenter, text.AlignCenter)
+
+			if lv > curLv && m.game.SkillLockImg != nil {
+				// 未解放のレベルの数字の上に鍵の素材（鍵.png）を重ねる。数字の中心が基準。
+				lock := m.game.SkillLockImg
+				lockOp := &ebiten.DrawImageOptions{}
+				lockOp.GeoM.Translate(
+					numX-float64(lock.Bounds().Dx())/2+skillLockOffsetX,
+					numCenterY-float64(lock.Bounds().Dy())/2+skillLockOffsetY)
+				if choosingTarget {
+					lockOp.ColorScale.Scale(dimMenuScale, dimMenuScale, dimMenuScale, 1)
+				}
+				screen.DrawImage(lock, lockOp)
+			}
 
 			if lv > curLv {
 				gaugeX := numX - skillGaugeWidth/2
 				gaugeY := numCenterY + skillGaugeOffsetY
-				fillRect(screen, gaugeX, gaugeY, skillGaugeWidth, skillGaugeHeight, color.RGBA{45, 45, 55, 255})
+				fillRect(screen, gaugeX, gaugeY, skillGaugeWidth, skillGaugeHeight, shade(color.RGBA{45, 45, 55, 255}, false))
 				gaugeRatio := 0.0
 				if selected {
 					gaugeRatio = m.upgradeProgress
@@ -466,11 +513,11 @@ func (m *MenuScene) drawSkillSubMenu(screen *ebiten.Image) {
 				if cost := SkillUpgradeCost(sk, lv-1); cost > 0 {
 					requiredSP = fmt.Sprintf("%d", cost)
 				}
-				drawText(screen, requiredSP, m.game.FontFace(skillBottomFontSize), numX+skillRequiredSPOffsetX, numCenterY+skillRequiredSPOffsetY, uiColorLocked)
+				drawText(screen, requiredSP, m.game.FontFace(skillBottomFontSize), numX+skillRequiredSPOffsetX, numCenterY+skillRequiredSPOffsetY, shade(uiColorLocked, false))
 			}
 
 			if selected {
-				drawTextAligned(screen, "▶", m.game.FontFace(skillNameFontSize), numX-skillLevelArrowOffsetX, numCenterY, uiColorSelect, text.AlignStart, text.AlignCenter)
+				drawTextAligned(screen, "▶", m.game.FontFace(skillNameFontSize), numX-skillLevelArrowOffsetX, numCenterY, shade(uiColorSelect, chosen), text.AlignStart, text.AlignCenter)
 			}
 		}
 	}

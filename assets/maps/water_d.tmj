@@ -422,7 +422,7 @@
                  "rotation":0,
                  "type":"\u30c9\u30a2",
                  "visible":true,
-                 "width":52,
+                 "width":64,
                  "x":384,
                  "y":1184
                 }, 
@@ -445,8 +445,8 @@
                  "rotation":0,
                  "type":"\u30c9\u30a2",
                  "visible":true,
-                 "width":67,
-                 "x":880,
+                 "width":64,
+                 "x":896,
                  "y":320
                 }, 
                 {
@@ -605,43 +605,6 @@
          "type":"tilelayer",
          "visible":true,
          "width":40,
-         "x":0,
-         "y":0
-        }, 
-        {
-         "class":"\u901a\u308c\u306a\u3044\u30ec\u30a4\u30e4\u30fc",
-         "draworder":"topdown",
-         "id":17,
-         "name":"\u5f53\u305f\u308a\u5224\u5b9a",
-         "objects":[
-                {
-                 "height":0,
-                 "id":7,
-                 "name":"",
-                 "opacity":1,
-                 "polygon":[
-                        {
-                         "x":0,
-                         "y":0
-                        }, 
-                        {
-                         "x":32,
-                         "y":0
-                        }, 
-                        {
-                         "x":0,
-                         "y":0
-                        }],
-                 "rotation":0,
-                 "type":"",
-                 "visible":true,
-                 "width":0,
-                 "x":384,
-                 "y":1184
-                }],
-         "opacity":1,
-         "type":"objectgroup",
-         "visible":true,
          "x":0,
          "y":0
         }],

@@ -8,8 +8,6 @@ import (
 	"github.com/hajimehoshi/ebiten/v2/inpututil"
 )
 
-const debugModeEnabled = true
-
 func (s *BattleScene) firstUnlockedSkillIndex(charIdx int, skills []SkillDef) int {
 	for i := range skills {
 		if s.game.IsSkillUnlocked(charIdx, i) {

@@ -993,9 +993,9 @@
                  "rotation":0,
                  "type":"\u5b9d\u7bb1",
                  "visible":true,
-                 "width":41,
-                 "x":587,
-                 "y":336
+                 "width":32,
+                 "x":576,
+                 "y":352
                 }, 
                 {
                  "height":32,
@@ -1012,8 +1012,8 @@
                  "rotation":0,
                  "type":"\u5b9d\u7bb1",
                  "visible":true,
-                 "width":40,
-                 "x":2940,
+                 "width":32,
+                 "x":2944,
                  "y":768
                 }, 
                 {
@@ -1031,8 +1031,8 @@
                  "rotation":0,
                  "type":"\u5b9d\u7bb1",
                  "visible":true,
-                 "width":40,
-                 "x":2364,
+                 "width":32,
+                 "x":2368,
                  "y":768
                 }, 
                 {
@@ -1050,8 +1050,8 @@
                  "rotation":0,
                  "type":"\u5b9d\u7bb1",
                  "visible":true,
-                 "width":40,
-                 "x":2460,
+                 "width":32,
+                 "x":2464,
                  "y":768
                 }, 
                 {
@@ -1069,8 +1069,8 @@
                  "rotation":0,
                  "type":"\u5b9d\u7bb1",
                  "visible":true,
-                 "width":40,
-                 "x":2844,
+                 "width":32,
+                 "x":2848,
                  "y":768
                 }, 
                 {
@@ -1088,8 +1088,8 @@
                  "rotation":0,
                  "type":"\u5b9d\u7bb1",
                  "visible":true,
-                 "width":40,
-                 "x":1756,
+                 "width":32,
+                 "x":1760,
                  "y":4000
                 }, 
                 {
@@ -1107,9 +1107,9 @@
                  "rotation":0,
                  "type":"\u5b9d\u7bb1",
                  "visible":true,
-                 "width":40,
-                 "x":380,
-                 "y":2318
+                 "width":32,
+                 "x":384,
+                 "y":2304
                 }, 
                 {
                  "height":32,
@@ -1126,8 +1126,8 @@
                  "rotation":0,
                  "type":"\u5b9d\u7bb1",
                  "visible":true,
-                 "width":40,
-                 "x":876,
+                 "width":32,
+                 "x":896,
                  "y":1216
                 }, 
                 {
@@ -1145,8 +1145,8 @@
                  "rotation":0,
                  "type":"\u5b9d\u7bb1",
                  "visible":true,
-                 "width":40,
-                 "x":1164,
+                 "width":32,
+                 "x":1184,
                  "y":1216
                 }, 
                 {
@@ -1164,8 +1164,8 @@
                  "rotation":0,
                  "type":"\u5b9d\u7bb1",
                  "visible":true,
-                 "width":40,
-                 "x":1836,
+                 "width":32,
+                 "x":1856,
                  "y":256
                 }, 
                 {
@@ -1183,9 +1183,9 @@
                  "rotation":0,
                  "type":"\u5b9d\u7bb1",
                  "visible":true,
-                 "width":40,
-                 "x":2876,
-                 "y":1247
+                 "width":32,
+                 "x":2880,
+                 "y":1248
                 }, 
                 {
                  "height":32,

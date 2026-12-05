@@ -7,7 +7,7 @@ package main
 var PlayerStatsByLevel = [50][4]PlayerStats{
 	{
 		{HP: 100, MP: 15, PhysAtk: 9, MagicAtk: 11, PhysDef: 30, MagicDef: 30, Spd: 27, Luck: 5},
-		{HP: 70, MP: 40, PhysAtk: 12, MagicAtk: 8, PhysDef: 30, MagicDef: 30, Spd: 25, Luck: 8},
+		{HP: 200, MP: 40, PhysAtk: 12, MagicAtk: 8, PhysDef: 30, MagicDef: 30, Spd: 25, Luck: 8},
 		{HP: 110, MP: 20, PhysAtk: 14, MagicAtk: 7, PhysDef: 30, MagicDef: 30, Spd: 29, Luck: 4},
 		{HP: 90, MP: 10, PhysAtk: 8, MagicAtk: 6, PhysDef: 30, MagicDef: 30, Spd: 26, Luck: 10},
 	},

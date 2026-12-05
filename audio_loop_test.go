@@ -38,6 +38,9 @@ func TestSERegistryContainsOnlyConfiguredEvents(t *testing.T) {
 		"skill_slash_3": true, "skill_ice": true, "skill_glass": true,
 		"skill_sharp_tom": true, "skill_electric": true, "skill_wind": true,
 		"skill_fire_puff": true, "skill_heal": true,
+		"title_call": true, "attack_hit": true,
+		"party_hit": true, "guard": true, "party_down": true,
+		"save_done": true,
 	}
 
 	if len(seByKey) != len(want) {

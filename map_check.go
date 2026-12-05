@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"image"
 	"io/fs"
+	"math"
 	"sort"
 	"strings"
 )
@@ -61,11 +62,12 @@ var (
 		"objectiveid": true, "objectiveorder": true, "bossid": true,
 		"keys": true, "lever": true, "levermode": true,
 		"id": true, "oneway": true, "spots": true,
-		"route": true, "maxcount": true,
+		"route": true, "maxcount": true, "rate": true,
 		"targetmap": true, "targetpoint": true, "requireboss": true, "dir": true,
+		rooftopDoorProp: true,
 	}
 	knownMapProps      = map[string]bool{"bgm": true, "displayname": true, "autoheal": true, "battlebg": true, "startmap": true}
-	knownTileLayerProp = map[string]bool{"leveropen": true, "blocking": true, "passable": true, "playerlayer": true}
+	knownTileLayerProp = map[string]bool{"leveropen": true, "blocking": true, "passable": true, "playerlayer": true, "depthsort": true}
 	knownObjectTypes   = map[string]bool{"": true, evTypeEvent: true, "trigger": true, "boss": true, "enemy": true, "darkness": true}
 
 	// objFieldLabel は読み替えたあとの名札を、Tiledに出る欄の名前に戻す(エラー文用)。
@@ -74,9 +76,12 @@ var (
 		"oneway": "一度きり",
 	}
 
+	// oneTileObjectClasses は1マスぴったりで置くしかけ(絵が四角の真ん中に出る)。
+	oneTileObjectClasses = map[string]bool{"宝箱": true, "鍵の宝箱": true, "レバー": true}
+
 	// areaObjectClasses は、四角の中に入ったときに働くしかけ。大きさが0だと働かない。
 	areaObjectClasses = map[string]bool{
-		"ドア": true, "会話": true, "イベント": true, "敵が出る場所": true,
+		"ドア": true, rooftopDoorClass: true, "会話": true, "イベント": true, "敵が出る場所": true,
 		"暗い場所": true, "レバーの壁": true, "鍵の壁": true,
 	}
 )
@@ -246,6 +251,9 @@ func checkMapSettings(c *mapChecker) {
 					spawnNames[o.Name]++
 				case isBlockingLayer(layer) && o.Class != "":
 					c.add(mapPath, "しかけ「%s」(id%d)が通れないレイヤー%q に置いてあります。しかけはしかけレイヤーに置いてください", o.Class, o.ID, layer.Name)
+				case isEventsLayer(layer) && oneTileObjectClasses[o.Class] && !onOneTile(o, tmap):
+					c.add(mapPath, "「%s」(id%d)は1マスぴったり(%d×%dでマスの線に合わせる)で置いてください(今: x%v y%v 幅%v 高さ%v)。Tiledの「ビュー → スナップ → グリッドにスナップ」をオンにすると楽",
+						o.Class, o.ID, tmap.TileWidth, tmap.TileHeight, o.X, o.Y, o.Width, o.Height)
 				}
 				if len(o.Polygon) == 0 && (o.Width <= 0 || o.Height <= 0) {
 					switch {
@@ -270,6 +278,8 @@ func checkMapSettings(c *mapChecker) {
 			case isEventsLayer(layer), isBlockingLayer(layer):
 			case layerFlag(layer, "passable"):
 				c.add(mapPath, "「%s」にできるのはタイルレイヤーだけです(オブジェクトレイヤー%q)。床や橋の絵を描いたタイルレイヤーに付けてください", passableLayerClass, layer.Name)
+			case layerFlag(layer, "depthsort"):
+				c.add(mapPath, "「%s」にできるのはタイルレイヤーだけです(オブジェクトレイヤー%q)。ロッカーの上の段などを描いたタイルレイヤーに付けてください", depthLayerClass, layer.Name)
 			case isPlayerLayer(layer):
 				if len(layer.Objects) > 0 {
 					c.add(mapPath, "「%s」のレイヤーにはオブジェクトを置かないでください(%d個あります。しかけは「%s」のレイヤーへ)", playerLayerClass, len(layer.Objects), eventsLayerClass)
@@ -289,6 +299,16 @@ func checkMapSettings(c *mapChecker) {
 			c.add(mapPath, "クラス「%s」のレイヤーは1マップに1枚にしてください(今: %d枚)", playerLayerClass, players)
 		}
 	}
+}
+
+// onOneTile は四角がちょうど1マスで、マスの線に合っているか。
+func onOneTile(o TiledObject, tmap TiledMap) bool {
+	tw, th := float64(tmap.TileWidth), float64(tmap.TileHeight)
+	if tw <= 0 || th <= 0 {
+		return true
+	}
+	return len(o.Polygon) == 0 && o.Width == tw && o.Height == th &&
+		math.Mod(o.X, tw) == 0 && math.Mod(o.Y, th) == 0
 }
 
 // checkDuplicateObjects は、同じ場所・同じ大きさ・同じ中身のしかけが2つあるのを
@@ -482,6 +502,11 @@ func checkMapObjects(c *mapChecker) {
 				if v, ok := p["maxcount"]; ok {
 					if n, ok := propInt(v); !ok || n < 1 || n > 4 {
 						errf(obj, "「一度に出る最大数」は 1〜4 にしてください(今: %q)", v)
+					}
+				}
+				if v, ok := p["rate"]; ok {
+					if n, ok := propInt(v); !ok || n < 1 || n > encounterRateMax {
+						errf(obj, "「出やすさ」%q は使えません。一覧(少ない・ふつう・多い・とても多い)から選んでください", v)
 					}
 				}
 			}

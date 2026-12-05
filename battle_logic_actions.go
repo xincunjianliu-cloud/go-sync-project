@@ -185,12 +185,12 @@ func (s *BattleScene) tryWaitSynergy() bool {
 	}
 
 	s.pendingSynergy = false
+	anyHit, anyCrit := false, false
 	for _, slot := range s.enemyTargetsForAttack(false) {
 		def := s.effectiveEnemyDef(slot, false)
 		dmg := s.rollDamage(float64(atk), power, float64(def), 1.0, luck)
-		if s.lastRollWasCrit {
-			s.game.Audio.PlaySEByKey("critical")
-		}
+		anyHit = anyHit || dmg > 0
+		anyCrit = anyCrit || s.lastRollWasCrit
 		s.applyDamageToEnemySlot(slot, dmg)
 		x, y := s.enemyPopPosition(slot)
 		s.spawnDamagePop(DamagePop{
@@ -201,6 +201,8 @@ func (s *BattleScene) tryWaitSynergy() bool {
 			IsCrit: s.lastRollWasCrit,
 		})
 	}
+	// 何体に当たっても音は1回だけ。
+	s.playAttackHitSE(anyHit, anyCrit)
 
 	s.triggerShake(hitTierSynergy)
 	if s.allEnemiesDead() {
@@ -320,6 +322,8 @@ func (s *BattleScene) beginEnemyHitStop() {
 
 func (s *BattleScene) applyEnemyPendingHits() {
 	s.rewindSnapshot.valid = false
+	// 全体攻撃でも音はそれぞれ1回だけ鳴らす。
+	anyHit, anyGuard, anyDown := false, false, false
 	for _, hit := range s.pendingEnemyHits {
 		target := hit.target
 		targetX, targetY := s.partyPopPosition(target)
@@ -338,6 +342,7 @@ func (s *BattleScene) applyEnemyPendingHits() {
 
 		dmg := hit.dmg
 		if s.tryGuard(target, dmg) {
+			anyGuard = true
 			s.spawnDamagePop(DamagePop{
 				X:      targetX,
 				Y:      targetY,
@@ -350,7 +355,10 @@ func (s *BattleScene) applyEnemyPendingHits() {
 
 		s.rewindSnapshot.valid = true
 
+		wasAlive := s.game.PlayerHP[target] > 0
 		s.game.PlayerHP[target] -= dmg
+		anyHit = anyHit || dmg > 0
+		anyDown = anyDown || (wasAlive && s.game.PlayerHP[target] <= 0)
 
 		s.spawnDamagePop(DamagePop{
 			Value: dmg,
@@ -391,6 +399,7 @@ func (s *BattleScene) applyEnemyPendingHits() {
 	}
 
 	s.triggerShake(s.pendingEnemyHitTier)
+	s.playEnemyHitSE(anyHit, anyGuard, anyDown)
 
 	if s.pendingEnemySkillName != "" {
 		s.battleLog = s.pendingEnemySkillName
@@ -479,6 +488,10 @@ func (s *BattleScene) checkBattleEnd() bool {
 	}
 
 	if len(s.alivePartyMembers()) == 0 {
+		if s.battlePhase != phaseBattleEnd {
+			// 全滅は効果音ではなく曲を切り替えて伝える。
+			s.game.Audio.FadeOutThenPlay(bgmGameOver, gameOverBGMFadeOut, 0, true)
+		}
 		s.balance.finish(s, balanceLost)
 		s.gameOverIdx = 0
 		s.isWon = false
@@ -595,7 +608,7 @@ func (s *BattleScene) updateTargetSelect() {
 		targets := s.enemyTargetsForAttack(isAll)
 
 		s.attackAnimType = animSkill
-		s.actionRow[p], s.actionFrames[p], _ = s.skillSpriteAnim(p, skillIdx)
+		s.actionRow[p], s.actionFrames[p] = s.skillSpriteAnim(p, skillIdx)
 		s.startSkillSE(p, skillIdx)
 
 		hits := make([]pendingPlayerHit, 0, len(targets))
@@ -769,11 +782,12 @@ func (s *BattleScene) updateHealTargetSelect() {
 		return
 	}
 	s.lastHealTarget[p] = s.healTargetIndex
-	// 回復・補助のアニメは最後に自分が効果を受ける部分まで描かれているので、
-	// 自分が対象に入っていない時はその手前で終える。
-	castRow, castFrames, cut := s.skillSpriteAnim(p, skillIdx)
-	if cut > 0 && !slices.Contains(targets, p) {
-		castFrames = min(cut, castFrames)
+	// 回復・補助のアニメは自分が効果を受ける部分まで描かれているので、
+	// 自分が対象に入っていない（他の味方だけに使った）時は1コマ目で止める。
+	// 蘇生（再起の光）は自分にかからないので、いつも最後まで再生する。
+	castRow, castFrames := s.skillSpriteAnim(p, skillIdx)
+	if !slices.Contains(targets, p) && data.ReviveHPPercent == 0 {
+		castFrames = 1
 	}
 	s.startCast(p, castRow, castFrames)
 	s.startSkillSE(p, skillIdx)
@@ -840,7 +854,7 @@ func (s *BattleScene) executeSelfSkill() {
 	if !ok {
 		return
 	}
-	castRow, castFrames, _ := s.skillSpriteAnim(p, s.pendingSkill-1)
+	castRow, castFrames := s.skillSpriteAnim(p, s.pendingSkill-1)
 	s.startCast(p, castRow, castFrames)
 	s.startSkillSE(p, s.pendingSkill-1)
 	s.game.PlayerMP[p] -= s.effectiveMPCost(data.MPCost)
@@ -937,6 +951,42 @@ func (s *BattleScene) tryGuard(target, dmg int) bool {
 	return true
 }
 
+// playAttackHitSE はカウンター・合体攻撃が敵に当たった音を鳴らす。会心なら
+// 当たった音の代わりに会心の音だけを鳴らす（重ねない）。スキルはアニメーションの
+// コマごとの音（skill_sound.go）に任せるので、ここは通らない。
+func (s *BattleScene) playAttackHitSE(hit, crit bool) {
+	if s.game.Audio == nil || !hit {
+		return
+	}
+	if crit {
+		s.game.Audio.PlaySEByKey("critical")
+		return
+	}
+	s.game.Audio.PlaySEByKey("attack_hit")
+}
+
+// gameOverBGMFadeOut は全滅したとき、戦闘の曲を消していく秒数。消えきったら
+// 全滅の曲(bgmGameOver)が始まる。
+const gameOverBGMFadeOut = 1.0
+
+// playEnemyHitSE は敵の攻撃1回ぶんの音を鳴らす。当たった音・ガードの音は
+// それぞれ1回。誰かが倒れたら倒れた音も重ねるが、全滅したときは
+// 曲の切り替え(checkBattleEnd)で伝えるので、倒れた音は鳴らさない。
+func (s *BattleScene) playEnemyHitSE(hit, guard, down bool) {
+	if s.game.Audio == nil {
+		return
+	}
+	if hit {
+		s.game.Audio.PlaySEByKey("party_hit")
+	}
+	if guard {
+		s.game.Audio.PlaySEByKey("guard")
+	}
+	if down && len(s.alivePartyMembers()) > 0 {
+		s.game.Audio.PlaySEByKey("party_down")
+	}
+}
+
 // counterAttack answers an enemy hit on party member p (in カウンター stance)
 // with a normal attack on the enemy in slot.
 func (s *BattleScene) counterAttack(p, slot int) {
@@ -947,6 +997,7 @@ func (s *BattleScene) counterAttack(p, slot int) {
 	power := (100.0 + float64(s.gaugeAtkBonus())) * (1.0 + float64(s.counterBonus[p])/100.0)
 	dmg := s.rollDamage(float64(s.effectiveAtk(p)), power, float64(def), 1.0, s.game.PlayerLuck[p])
 	crit := s.lastRollWasCrit
+	s.playAttackHitSE(dmg > 0, crit)
 	s.applyDamageToEnemySlot(slot, dmg)
 	x, y := s.enemyPopPosition(slot)
 	s.spawnDamagePop(DamagePop{
