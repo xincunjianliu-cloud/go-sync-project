@@ -45,10 +45,7 @@ func loadStatSheet() (*statsheet.Data, error) {
 	if err != nil {
 		return nil, err
 	}
-	data, err := statsheet.Load(cfg, fetchStatSheet, func(id string) bool {
-		_, ok := enemySkillTable[id]
-		return ok
-	})
+	data, err := statsheet.Load(cfg, fetchStatSheet, enemySkillIDByName)
 	if err != nil {
 		return nil, err
 	}
@@ -348,4 +345,14 @@ func defaultBalanceEnemy() string {
 		return ""
 	}
 	return EnemyDatabase[0].Name
+}
+
+// enemySkillIDByName はシートの技の列に書いた技の名前から、技のIDを探す。
+func enemySkillIDByName(name string) (string, bool) {
+	for id, sk := range enemySkillTable {
+		if sk.Name == name {
+			return id, true
+		}
+	}
+	return "", false
 }

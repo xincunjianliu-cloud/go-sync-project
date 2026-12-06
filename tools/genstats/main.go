@@ -9,8 +9,8 @@
 //
 // The sheets are read and checked by internal/statsheet, which the game's
 // balance test mode (balance_mode.go) uses as well. The enemy and boss
-// sheets may have a 17th column, Skills, listing skill IDs from
-// enemySkillTable (enemy_skill.go), e.g. "tackle,bite". Any mistake stops
+// sheets have a 技 column listing skill names from
+// enemySkillTable (enemy_skill.go), e.g. "体当たり、噛みつき". Any mistake stops
 // generation and all of them are listed.
 package main
 
@@ -34,28 +34,34 @@ const (
 	configPath = "tools/genstats/config.json"
 )
 
-// skillTablePath is where enemySkillTable lives; genstats reads its keys so
-// a typo in the Skills column fails here instead of silently dropping the
-// skill in game.
+// skillTablePath is where enemySkillTable lives; genstats reads its keys and
+// names so the sheet's 技 column (written by skill name) can be turned into
+// skill IDs, and a typo fails here instead of silently dropping the skill.
 const skillTablePath = "enemy_skill.go"
 
-var skillTableKeyRe = regexp.MustCompile(`(?m)^\t"([^"]+)":\s*\{`)
+// skillEntryRe matches one enemySkillTable entry's key and the Name field on
+// the line after it.
+var skillEntryRe = regexp.MustCompile(`(?m)^\t"([^"]+)":\s*\{\s*\n\s*Name:\s*"([^"]+)"`)
 
-func loadSkillIDs(path string) (map[string]bool, error) {
+// loadSkillNames maps each enemy skill's name to its ID.
+func loadSkillNames(path string) (map[string]string, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}
-	ids := map[string]bool{}
-	for _, m := range skillTableKeyRe.FindAllSubmatch(data, -1) {
-		ids[string(m[1])] = true
+	ids := map[string]string{}
+	for _, m := range skillEntryRe.FindAllSubmatch(data, -1) {
+		name, id := string(m[2]), string(m[1])
+		if prev, dup := ids[name]; dup {
+			return nil, fmt.Errorf("%s: %s and %s share the name %q", path, prev, id, name)
+		}
+		ids[name] = id
 	}
 	if len(ids) == 0 {
-		return nil, fmt.Errorf("%s: no skill IDs found in enemySkillTable", path)
+		return nil, fmt.Errorf("%s: no skills found in enemySkillTable", path)
 	}
 	return ids, nil
 }
-
 func skillIDsLiteral(ids []string) string {
 	q := make([]string, len(ids))
 	for i, id := range ids {
@@ -80,11 +86,11 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("config: %w", err)
 	}
-	skillIDs, err := loadSkillIDs(skillTablePath)
+	skillIDs, err := loadSkillNames(skillTablePath)
 	if err != nil {
 		return fmt.Errorf("skill table: %w", err)
 	}
-	data, err := statsheet.Load(cfg, fetch, func(id string) bool { return skillIDs[id] })
+	data, err := statsheet.Load(cfg, fetch, func(name string) (string, bool) { id, ok := skillIDs[name]; return id, ok })
 	if err != nil {
 		return err
 	}
@@ -93,7 +99,7 @@ func run() error {
 		rows []statsheet.Enemy
 	}{{"enemies", data.Enemies}, {"bosses", data.Bosses}} {
 		if !anySkills(list.rows) {
-			fmt.Fprintf(os.Stderr, "genstats: warning: the %s sheet lists no Skills (17th column); all of them will use only their normal attack\n", list.name)
+			fmt.Fprintf(os.Stderr, "genstats: warning: the %s sheet lists no skills (技 column); all of them will use only their normal attack\n", list.name)
 		}
 	}
 

@@ -24,28 +24,11 @@ func TestPlayerBehindDepthSwitchesAtBase(t *testing.T) {
 	_, _, _, b := cfg.CollisionRectForDirAt(0, 0, 0)
 
 	s.py = 96 - b // 足が足もとの段の上の端にぴったり(上から来た)
-	if !s.playerBehindDepth(base, 0) {
+	if !behindDepthRow(s.playerFeetY(), base[0], 32) {
 		t.Error("上から来たときは奥(ロッカーが主人公の上)のはず")
 	}
 	s.py = 128 - b + 1 // 足もとの段より下(下から来た)
-	if s.playerBehindDepth(base, 0) {
+	if behindDepthRow(s.playerFeetY(), base[0], 32) {
 		t.Error("下から来たときは手前(主人公がロッカーの上)のはず")
-	}
-}
-
-func TestOnOneTile(t *testing.T) {
-	tmap := TiledMap{TileWidth: 32, TileHeight: 32}
-	for _, c := range []struct {
-		o    TiledObject
-		want bool
-	}{
-		{TiledObject{X: 64, Y: 96, Width: 32, Height: 32}, true},
-		{TiledObject{X: 65, Y: 96, Width: 32, Height: 32}, false},
-		{TiledObject{X: 64, Y: 96, Width: 40, Height: 32}, false},
-		{TiledObject{X: 64, Y: 96, Width: 12, Height: 48}, false},
-	} {
-		if got := onOneTile(c.o, tmap); got != c.want {
-			t.Errorf("%+v: %v(%vのはず)", c.o, got, c.want)
-		}
 	}
 }

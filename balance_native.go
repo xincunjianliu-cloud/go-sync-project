@@ -3,6 +3,7 @@
 package main
 
 import (
+	"flag"
 	"fmt"
 	"io"
 	"net/http"
@@ -10,6 +11,9 @@ import (
 	"strings"
 	"time"
 )
+
+// PC版は go run . -balance でお試しモードになる(Web版は ?test=1)。
+var devBalance = flag.Bool("balance", false, "お試しモード(スプレッドシートの数値ですぐ戦う)で始める")
 
 func detectBalanceMode() bool { return *devBalance }
 

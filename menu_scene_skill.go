@@ -332,10 +332,7 @@ func (m *MenuScene) updateHealTarget() {
 	if skillIdx < 0 || skillIdx >= len(skills) {
 		return
 	}
-	lv := max(m.pendingSkillLevel, 1)
-	if lv > len(skills[skillIdx].Levels) {
-		lv = len(skills[skillIdx].Levels)
-	}
+	lv := min(max(m.pendingSkillLevel, 1), len(skills[skillIdx].Levels))
 	data := skills[skillIdx].Levels[lv-1]
 
 	options := menuHealTargetOptions(m.game, data)

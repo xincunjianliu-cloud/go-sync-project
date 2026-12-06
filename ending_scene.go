@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"image/color"
+	"slices"
 
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/text/v2"
@@ -65,12 +66,10 @@ type EndingScene struct {
 	creditElapsed         float64
 	creditFallbackElapsed float64
 	creditPlaybackStarted bool
-	creditPlaybackWarned  bool
 
 	phase              int
 	creditPauseElapsed float64
 	logoElapsed        float64
-	logoMissingWarned  bool
 	endingBGMStopped   bool
 
 	skipConfirm    bool
@@ -219,10 +218,6 @@ func (s *EndingScene) updateCredits(dt float64) {
 	if !playbackAvailable && s.creditPlaybackStarted {
 		s.creditElapsed = min(s.creditElapsed+dt, s.creditDuration)
 	} else if !playbackAvailable {
-		if !s.creditPlaybackWarned {
-			loadTrace("エンディング曲の再生位置を取得できないため、スタッフロールを%.0f秒で再生", endingCreditRollDuration(creditFallbackMusicDuration, 0))
-			s.creditPlaybackWarned = true
-		}
 		s.creditDuration = endingCreditRollDuration(creditFallbackMusicDuration, 0)
 		s.creditFallbackElapsed += dt
 		s.creditElapsed = min(s.creditFallbackElapsed, s.creditDuration)
@@ -366,12 +361,7 @@ func endingSaveDoneButtonRect() tapRect {
 
 func endingSaveDoneButtonTapped(points []touchPoint) bool {
 	button := endingSaveDoneButtonRect()
-	for _, point := range points {
-		if button.contains(point) {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(points, button.contains)
 }
 
 func (s *EndingScene) drawSaveDone(screen *ebiten.Image) {
@@ -451,10 +441,6 @@ func (s *EndingScene) Draw(screen *ebiten.Image) {
 
 func (s *EndingScene) drawEndingLogo(screen *ebiten.Image) {
 	if s.game == nil || s.game.TitleLogoImg == nil {
-		if !s.logoMissingWarned {
-			loadTrace("エンディングロゴを表示できません: assets/images/title/title_logo.png が未読み込みです")
-			s.logoMissingWarned = true
-		}
 		return
 	}
 	drawTitleLogo(screen, s.game.TitleLogoImg, 0, endingLogoAlpha(s.logoElapsed))

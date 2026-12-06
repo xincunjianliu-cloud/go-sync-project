@@ -16,7 +16,7 @@ func TestRooftopDoorOpensWithAllBossKeys(t *testing.T) {
 	g := &Game{}
 	s := &FieldScene{game: g, tileMap: tmap, px: 16, py: 16, preparedDoorMap: "assets/maps/rooftop.tmj"}
 
-	for n := 0; n < len(rooftopKeyBosses); n++ {
+	for n := range rooftopKeyBosses {
 		if got := rooftopKeysOwned(g); got != n {
 			t.Fatalf("カギの数 %d(%dのはず)", got, n)
 		}

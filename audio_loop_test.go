@@ -1,3 +1,5 @@
+//go:build !js
+
 package main
 
 import (
@@ -40,7 +42,7 @@ func TestSERegistryContainsOnlyConfiguredEvents(t *testing.T) {
 		"skill_fire_puff": true, "skill_heal": true,
 		"title_call": true, "attack_hit": true,
 		"party_hit": true, "guard": true, "party_down": true,
-		"save_done": true,
+		"save_done": true, "evade": true, "debuff": true,
 	}
 
 	if len(seByKey) != len(want) {

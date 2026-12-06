@@ -7,15 +7,13 @@
       },
       {
         "speaker": "boss1",
-        "text": "貴様...ここまで来るとはな",
-        "expression": 2
+        "text": "貴様...ここまで来るとはな"
       },
       {
         "speaker": "player1",
         "text": "覚悟しろ、ここで倒す！"
       }
     ],
-    "bgm": "talk_tense",
     "speakerSlots": {
       "boss1": 1,
       "player1": 0
@@ -31,7 +29,6 @@
         "speaker": "player1",
         "text": "これで一つ、片付いたな"
       }
-    ],
-    "bgm": "talk_peaceful"
+    ]
   }
 }

@@ -1,6 +1,9 @@
 package main
 
-import "fmt"
+import (
+	"fmt"
+	"slices"
+)
 
 // 屋上のカギ:ボス1〜3がひとつずつ持っていて、倒すと(撃破後の会話のあとに)
 // 手に入る。3つそろうと、Tiledのクラス「屋上のドア」が通れるようになる。
@@ -18,12 +21,7 @@ const (
 var rooftopKeyBosses = []int{1, 2, 3}
 
 func isRooftopKeyBoss(bossID int) bool {
-	for _, b := range rooftopKeyBosses {
-		if b == bossID {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(rooftopKeyBosses, bossID)
 }
 
 // rooftopKeysOwned は手に入れた屋上のカギの数。

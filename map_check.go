@@ -480,8 +480,8 @@ func checkMapObjects(c *mapChecker) {
 				if _, err := parseRoute(p["route"]); err != "" {
 					errf(obj, "「歩く道順」%q: %s", p["route"], err)
 				}
-				if strings.HasPrefix(text, storyTextPrefix) {
-					if id := strings.TrimPrefix(text, storyTextPrefix); stories[id].First.Commands == nil {
+				if after, ok := strings.CutPrefix(text, storyTextPrefix); ok {
+					if id := after; stories[id].First.Commands == nil {
 						errf(obj, "「会話データ」%q という会話がありません。go run ./tools/update を打ってから一覧で選び直してください", id)
 					}
 				}

@@ -505,6 +505,10 @@ type BattleScene struct {
 	enemyActionWaitTimer float64
 	enemyIsActing        bool
 	enemyWindupTimer     float64
+	// enemyChosenSkill は構えに入った時点で決めた敵の行動。0なら通常攻撃、
+	// 1以上なら Skills[enemyChosenSkill-1]。構えの最初にため音を鳴らすため、
+	// 技かどうかは構えの前に決めておく。
+	enemyChosenSkill int
 
 	enemyHitStopTimer float64
 	playerFlashTimer  [partySize]float64

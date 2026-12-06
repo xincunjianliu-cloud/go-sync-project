@@ -1,8 +1,10 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -239,23 +241,86 @@ func TestBuildFileJSONSkipsMissingID(t *testing.T) {
 	}
 }
 
-func TestBuildFileJSONKeepsValidRowsWhenAnotherRowIsBlank(t *testing.T) {
+// The writer fills id and phase only where they change; blank cells
+// continue the row above (phase resets to first on a new id).
+func TestBuildFileJSONCarriesIDAndPhaseDown(t *testing.T) {
 	rows := [][]string{
 		{"id", "phase", "text"},
-		{"opening", "first", "テスト"},
-		{"", "first", "無効な行"},
-		{"opening", "first", "次の文章"},
+		{"a", "", "a1"},
+		{"", "", "a2"},
+		{"", "", ""}, // a separator row
+		{"", "2回目以降", "ar1"},
+		{"", "", "ar2"},
+		{"b", "", "b1"},
+		{"", "repeat", "br1"},
 	}
 	out, err := buildFileJSON(rows)
 	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
+		t.Fatal(err)
 	}
-	entry, ok := out["opening"]
-	if !ok || entry.First == nil {
-		t.Fatalf("expected opening entry, got %+v", out)
+	for _, c := range []struct {
+		got  *bossDialogueJSON
+		want string
+	}{
+		{out["a"].First, "a1|a2"},
+		{out["a"].Repeat, "ar1|ar2"},
+		{out["b"].First, "b1"},
+		{out["b"].Repeat, "br1"},
+	} {
+		if c.got == nil || commandTexts(c.got) != c.want {
+			t.Errorf("got %+v, want %q", c.got, c.want)
+		}
 	}
-	if len(entry.First.Commands) != 2 {
-		t.Fatalf("expected 2 valid lines, got %+v", entry.First.Commands)
+}
+
+func TestBuildFileJSONAcceptsDropdownWords(t *testing.T) {
+	keys, err := loadSpeakerKeys(filepath.Join("..", "..", gameNamesPath))
+	if err != nil {
+		t.Fatal(err)
+	}
+	speakerKeys = keys
+	defer func() { speakerKeys = nil }()
+
+	out, err := buildFileJSON([][]string{
+		{"id", "phase", "speaker", "expression", "side", "text", "bgm", "background"},
+		{"a", "1回目", "史郎", "笑顔", "右", "やあ", "talk_sad(悲しい)", "黒背景(真っ黒)"},
+		{"a", "", "ナレーション", "", "", "静かだ", "stop(曲を止める)", "map(マップに戻す)"},
+		{"a", "", "花子さん", "驚き", "左", "誰？", "", ""},
+		{"a", "", "村長", "2", "1", "おお", "", ""},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := out["a"].First
+	if got, want := commandTexts(d), "PLAY_BGM_talk_sad|やあ|STOP_BGM|SET_BACKGROUND_|静かだ|誰？|おお"; got != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+	if d.Background != "黒背景" {
+		t.Errorf("background: got %q", d.Background)
+	}
+	var speakers []string
+	var exprs []int
+	for _, c := range d.Commands {
+		if c.Speaker != systemSpeaker {
+			speakers = append(speakers, c.Speaker)
+			exprs = append(exprs, c.Expression)
+		}
+	}
+	if got, want := strings.Join(speakers, ","), "player1,,boss1,村長"; got != want {
+		t.Errorf("speakers: got %q, want %q", got, want)
+	}
+	if fmt.Sprint(exprs) != "[1 0 3 2]" {
+		t.Errorf("expressions: got %v", exprs)
+	}
+	if d.SpeakerSlots["player1"] != 1 || d.SpeakerSlots["boss1"] != 0 || d.SpeakerSlots["村長"] != 1 {
+		t.Errorf("sides: got %v", d.SpeakerSlots)
+	}
+
+	for _, bad := range [][]string{{"a", "", "史郎", "泣き", "", "x"}, {"a", "", "史郎", "", "上", "x"}, {"a", "", "", "", "左", "x"}} {
+		_, err := buildFileJSON([][]string{{"id", "phase", "speaker", "expression", "side", "text"}, bad})
+		if err == nil || !strings.Contains(err.Error(), "row 2") {
+			t.Errorf("%q: want an error naming row 2, got %v", bad, err)
+		}
 	}
 }
 
@@ -322,6 +387,26 @@ func TestBuildBossFileJSONRejectsBadPhase(t *testing.T) {
 	}
 }
 
+func TestBuildBossFileJSONCarriesPhaseDown(t *testing.T) {
+	out, err := buildBossFileJSON([][]string{
+		{"phase", "text"},
+		{"戦闘前", "b1"},
+		{"", "b2"},
+		{"撃破後", "c1"},
+		{"", ""},
+		{"", "c2"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if commandTexts(out.Battle) != "b1|b2" || commandTexts(out.Clear) != "c1|c2" {
+		t.Fatalf("got battle %q, clear %q", commandTexts(out.Battle), commandTexts(out.Clear))
+	}
+	if _, err := buildBossFileJSON([][]string{{"phase", "text"}, {"", "x"}}); err == nil {
+		t.Error("a blank phase on the first line must be an error")
+	}
+}
+
 func TestBuildBossFileJSONKeepsPlaceholderEmptyText(t *testing.T) {
 	rows := [][]string{
 		{"phase", "speaker", "text"},
@@ -382,5 +467,108 @@ func TestSlashBreaksLine(t *testing.T) {
 	}
 	if got := out["a"].First.Commands[0].Text; got != "X/Y" {
 		t.Errorf("SYSTEM_COMMAND text changed to %q", got)
+	}
+}
+
+// sheet_setup.gs offers these words in the sheet's dropdowns; every one of
+// them must be something buildFileJSON understands.
+func TestSheetSetupScriptMatchesGame(t *testing.T) {
+	src, err := os.ReadFile("sheet_setup.gs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	lists := map[string][]string{}
+	for _, m := range regexp.MustCompile(`(?m)^const (\w+) = \[([^\]]*)\];`).FindAllStringSubmatch(string(src), -1) {
+		for _, q := range regexp.MustCompile(`'([^']*)'`).FindAllStringSubmatch(m[2], -1) {
+			lists[m[1]] = append(lists[m[1]], q[1])
+		}
+	}
+	keys, err := loadSpeakerKeys(filepath.Join("..", "..", gameNamesPath))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for prefix, name := range map[string]string{"player": "PLAYERS", "boss": "BOSSES"} {
+		if len(lists[name]) != 4 {
+			t.Errorf("%s: want 4 names, got %q", name, lists[name])
+		}
+		for i, n := range lists[name] {
+			if want := fmt.Sprintf("%s%d", prefix, i+1); keys[n] != want {
+				t.Errorf("%s[%d] = %q is %q in game.go, want %s (keep it in the same order as game.go)", name, i, n, keys[n], want)
+			}
+		}
+	}
+	if fmt.Sprint(lists["OTHER_SPEAKERS"]) != "["+narrationWord+"]" {
+		t.Errorf("OTHER_SPEAKERS: got %q", lists["OTHER_SPEAKERS"])
+	}
+	for i, w := range lists["EXPRESSIONS"] {
+		if v, err := parseExpression(w); err != nil || v != i {
+			t.Errorf("EXPRESSIONS[%d] = %q parses as %d, %v", i, w, v, err)
+		}
+	}
+	for i, w := range lists["SIDES"] {
+		if sideWords[w] != i {
+			t.Errorf("SIDES[%d] = %q", i, w)
+		}
+	}
+	for list, words := range map[string]map[string]string{"STORY_PHASES": storyPhaseWords, "BOSS_PHASES": bossPhaseWords} {
+		if len(lists[list]) < 2 {
+			t.Errorf("%s: got %q", list, lists[list])
+		}
+		for _, w := range lists[list] {
+			if words[w] == "" && w != draftWord {
+				t.Errorf("%s: %q is not a phase word", list, w)
+			}
+		}
+	}
+	for list, check := range map[string]struct{ keep, dir, ext string }{
+		"BGMS":        {"stop", "assets/bgm", ".mp3"},
+		"BACKGROUNDS": {"map", "assets/images/backgrounds", ".png"},
+	} {
+		if len(lists[list]) == 0 {
+			t.Errorf("%s is empty", list)
+		}
+		for _, label := range lists[list] {
+			key := stripNote(label)
+			if key == check.keep {
+				continue
+			}
+			if _, err := os.Stat(filepath.Join("..", "..", check.dir, key+check.ext)); err != nil {
+				t.Errorf("%s: %q: %v", list, label, err)
+			}
+		}
+	}
+}
+
+func TestDraftRowsAreLeftOut(t *testing.T) {
+	out, err := buildFileJSON([][]string{
+		{"id", "text", "battle"},
+		{"a", "a1", ""},
+		{"下書き", "d1", ""},
+		{"", "d2", "存在しない敵"}, // draft rows aren't checked either
+		{"", "", ""},
+		{"", "d3", ""},
+		{"b", "b1", ""},
+		{"", "b2", ""},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(out) != 2 || commandTexts(out["a"].First) != "a1" || commandTexts(out["b"].First) != "b1|b2" {
+		t.Fatalf("got %+v", out)
+	}
+
+	boss, err := buildBossFileJSON([][]string{
+		{"phase", "text"},
+		{"戦闘前", "b1"},
+		{"下書き", "d1"},
+		{"", "d2"},
+		{"撃破後", "c1"},
+		{"", "c2"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if commandTexts(boss.Battle) != "b1" || commandTexts(boss.Clear) != "c1|c2" {
+		t.Fatalf("got battle %q, clear %q", commandTexts(boss.Battle), commandTexts(boss.Clear))
 	}
 }

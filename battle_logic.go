@@ -369,6 +369,7 @@ func (s *BattleScene) Update(dt float64) Scene {
 
 			maxDmg := 0
 			totalDmg := 0
+			anyCrit := false
 			for _, hit := range s.pendingPlayerHits {
 				if hit.slot >= 0 && hit.slot < len(s.enemies) && s.enemies[hit.slot].HP > 0 {
 					if hit.nonLethal {
@@ -386,9 +387,7 @@ func (s *BattleScene) Update(dt float64) Scene {
 				if hit.dmg <= 0 {
 					continue
 				}
-				if hit.crit {
-					s.game.Audio.PlaySEByKey("critical")
-				}
+				anyCrit = anyCrit || hit.crit
 				x, y := s.enemyPopPosition(hit.slot)
 				s.spawnDamagePop(DamagePop{
 					Value:  hit.dmg,
@@ -403,6 +402,15 @@ func (s *BattleScene) Update(dt float64) Scene {
 			if s.pendingDrainDivisor > 0 && totalDmg > 0 {
 				gain := min(max(totalDmg/s.pendingDrainDivisor, 1), s.pendingDrainMax)
 				s.applySkillMPHeal(s.pendingDrainActor, gain)
+			}
+
+			// 何体に当たっても音は1回だけ。会心なら会心の音、たたかうの
+			// ふつうの当たりなら当たった音。技のふつうの当たりは
+			// アニメーションのコマごとの音(skill_sound.go)に任せる。
+			if anyCrit {
+				s.game.Audio.PlaySEByKey("critical")
+			} else if maxDmg > 0 && s.attackAnimType == animNormal {
+				s.game.Audio.PlaySEByKey("attack_hit")
 			}
 
 			if maxDmg > 0 {
@@ -553,7 +561,8 @@ func (s *BattleScene) Update(dt float64) Scene {
 		return s
 	}
 
-	var activePops []DamagePop
+	// 消えた数字を詰めながら同じ配列の上で進める(毎フレーム作り直さない)。
+	activePops := s.damagePops[:0]
 	for _, pop := range s.damagePops {
 		pop.Timer += dt
 		if pop.IsHeal {

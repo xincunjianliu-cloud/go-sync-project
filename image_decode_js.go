@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"image"
-	"sync"
 	"syscall/js"
 )
 
@@ -26,14 +25,9 @@ func decodeImageData(data []byte) (image.Image, error) {
 	if err == nil {
 		return img, nil
 	}
-	browserImageFallbackOnce.Do(func() {
-		loadTrace("画像をGo製のデコーダで読みます(以後この警告は出しません): %v", err)
-	})
 	img, _, err = image.Decode(bytes.NewReader(data))
 	return img, err
 }
-
-var browserImageFallbackOnce sync.Once
 
 func decodeImageInBrowser(data []byte) (img image.Image, err error) {
 	// 古いブラウザでオプション指定が例外になる場合などに備える。

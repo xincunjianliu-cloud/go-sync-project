@@ -1,1 +1,24 @@
-{}
+{
+  "chapter2-1": {
+    "first": {
+      "commands": [
+        {
+          "speaker": "SYSTEM_COMMAND",
+          "text": "PLAY_BGM_talk_peaceful"
+        },
+        {
+          "speaker": "player4",
+          "text": "次はどこに行く？"
+        },
+        {
+          "speaker": "player3",
+          "text": "とりあえず理科室に行ってみよう"
+        }
+      ],
+      "speakerSlots": {
+        "player3": 1,
+        "player4": 0
+      }
+    }
+  }
+}

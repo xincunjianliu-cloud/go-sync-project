@@ -30,7 +30,6 @@ func (s *FieldScene) updateAutoSave(dt float64) {
 
 	globalActiveFieldInstanceForSave = s
 	if err := SaveGame(0, s.currentMap, s.px, s.py, s.game.PlayerHP); err != nil {
-		loadTrace("オートセーブに失敗しました: %v", err)
 		s.autoSaveElapsed = autoSaveIntervalSeconds - autoSaveRetrySeconds
 		return
 	}

@@ -48,7 +48,9 @@ func callLocalStorage(method string, args ...any) (value js.Value, err error) {
 	return value, nil
 }
 
-func saveRuntimePNG(path string, pixels []byte, width, height int, done func(error)) {
+// saveRuntimePNG はpixelsをPNGにしてpathへ保存する(サムネイル用)。
+// 変換はブラウザに任せて裏で行い、失敗したら保存しない。
+func saveRuntimePNG(path string, pixels []byte, width, height int) {
 	pixels = append([]byte(nil), pixels...)
 	go func() {
 		global := js.Global()
@@ -57,7 +59,6 @@ func saveRuntimePNG(path string, pixels []byte, width, height int, done func(err
 		canvas.Set("height", height)
 		ctx := canvas.Call("getContext", "2d")
 		if !ctx.Truthy() {
-			done(fmt.Errorf("2D canvas context unavailable"))
 			return
 		}
 
@@ -80,18 +81,16 @@ func saveRuntimePNG(path string, pixels []byte, width, height int, done func(err
 		canvas.Set("width", 0)
 		canvas.Set("height", 0)
 		if !blob.Truthy() {
-			done(fmt.Errorf("canvas PNG encoding returned no blob"))
 			return
 		}
 		buffer, err := awaitPromise(blob.Call("arrayBuffer"))
 		if err != nil {
-			done(fmt.Errorf("read encoded thumbnail: %w", err))
 			return
 		}
 		u8 := global.Get("Uint8Array").New(buffer)
 		encoded := make([]byte, u8.Get("length").Int())
 		js.CopyBytesToGo(encoded, u8)
-		done(writeRuntimeFile(path, encoded))
+		writeRuntimeFile(path, encoded)
 	}()
 }
 

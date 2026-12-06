@@ -8,10 +8,10 @@ import (
 	"my-rpg/internal/statsheet"
 )
 
-// The seed CSVs (same layout as the published sheets) parse, Skills column
+// The seed CSVs (same layout as the published sheets) parse, 技 column
 // included, and the generated code carries the skill IDs.
 func TestSeedSkillsColumn(t *testing.T) {
-	ids, err := loadSkillIDs("../../" + skillTablePath)
+	ids, err := loadSkillNames("../../" + skillTablePath)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -21,7 +21,7 @@ func TestSeedSkillsColumn(t *testing.T) {
 		EnemiesURL:     "seed/enemies.csv",
 		BossesURL:      "seed/bosses.csv",
 	}
-	data, err := statsheet.Load(cfg, os.ReadFile, func(id string) bool { return ids[id] })
+	data, err := statsheet.Load(cfg, os.ReadFile, func(name string) (string, bool) { id, ok := ids[name]; return id, ok })
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -33,3 +33,9 @@
 
 # 投稿サイト用のzip(都度作り直す)
 /dist/
+
+# 音量そろえツール(tools/normalize_audio)の書き出し先
+/out_audio/
+
+# 音量マスタリング手順の手作業(ffmpeg)の書き出し先
+/out/

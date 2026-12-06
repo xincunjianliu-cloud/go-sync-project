@@ -6,7 +6,6 @@ import (
 	"image/color"
 	"log"
 	"math"
-	"time"
 
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/inpututil"
@@ -226,8 +225,6 @@ type Game struct {
 	// pendingPrep は今の切り替えで、暗転中にそろうのを待っているもの
 	// (ロード地点かどうかもここで見る)。
 	pendingPrep scenePrep
-	// loadingWaitStart は暗転したまま待ち始めた時刻(計測ログ用)。
-	loadingWaitStart time.Time
 	// loadingWaitTicks は暗転したまま待っているフレーム数(ロード地点の最短表示用)。
 	loadingWaitTicks int
 
@@ -453,7 +450,6 @@ func (g *Game) pumpBootAssets() {
 		// 曲がまだ届いていなければ、届いてデコードでき次第フェードインする。
 		g.Audio.PlayBGMFadeIn(bgmTitle, 2.0)
 		g.prewarmSE()
-		loadTrace("タイトル画面を表示 (累計取得%.1fMiB)", mib(assetStore.totalFetchedBytes()))
 
 		// フィールド・戦闘・メニューなどタイトル画面自体には不要な画像と
 		// データは、タイトル画面を即座に表示できるよう段階的にバックグラウンドで
@@ -634,9 +630,6 @@ func (g *Game) fadeOutBGMForLoadPoint(mapPath string, durationSeconds float64) {
 // 以前はシーンの組み立てやBGMのデコードを1フレーム内で同期的に行っていたため、
 // その間ゲーム全体(Loading表示を含む)が固まっていた。
 func (g *Game) updateSceneLoading() {
-	if g.loadingWaitTicks == 0 {
-		g.loadingWaitStart = time.Now()
-	}
 	g.loadingWaitTicks++
 	if g.pendingBuild != nil {
 		if !g.scenePrepReady(g.pendingPrep) {
@@ -664,10 +657,6 @@ func (g *Game) updateSceneLoading() {
 		if g.loadingWaitTicks < loadPointMinTicks || g.Audio.IsSwitching() {
 			return
 		}
-		loadTrace("ロード地点: %.2f秒 (遷移先 %T)", time.Since(g.loadingWaitStart).Seconds(), g.pendingScene)
-	} else if waited := time.Since(g.loadingWaitStart); waited >= loadingWaitTraceThreshold {
-		// ロード地点以外の待ちは、ロード地点での準備に抜けがあるということ。
-		loadTrace("警告: ロード地点以外で暗転中に%.2f秒待機 (遷移先 %T)", waited.Seconds(), g.pendingScene)
 	}
 	if gate, ok := g.pendingScene.(sceneRevealGate); ok && !gate.readyToReveal() {
 		return
@@ -677,9 +666,6 @@ func (g *Game) updateSceneLoading() {
 	g.pendingScene = nil
 	g.fadeMode = FadeIn
 }
-
-// loadingWaitTraceThreshold より短い暗転中の待ちはログに出さない。
-const loadingWaitTraceThreshold = 100 * time.Millisecond
 
 // isLoading はLoading表示を出すべき状態かを返す。タイトル画面では、
 // 「はじめから」で先へ進めるようになる(フィールド段階の完了)まで出す。
@@ -823,15 +809,10 @@ func (g *Game) saveThumbToFile(slot int) {
 	if g.MenuEntryThumb == nil {
 		return
 	}
-	path := fmt.Sprintf("save_thumb_%d.png", slot)
 	bounds := g.MenuEntryThumb.Bounds()
 	pixels := make([]byte, 4*bounds.Dx()*bounds.Dy())
 	g.MenuEntryThumb.ReadPixels(pixels)
-	saveRuntimePNG(path, pixels, bounds.Dx(), bounds.Dy(), func(err error) {
-		if err != nil {
-			loadTrace("サムネイルの保存に失敗 %s: %v", path, err)
-		}
-	})
+	saveRuntimePNG(thumbFilePath(slot), pixels, bounds.Dx(), bounds.Dy())
 }
 
 func FormatPlayTime(seconds float64) string {

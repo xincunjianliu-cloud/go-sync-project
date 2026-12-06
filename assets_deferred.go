@@ -202,8 +202,6 @@ func (g *Game) applyHeavyMsg(item decodedHeavyAsset) {
 		g.heavyTierTotal = item.totals
 	case heavyMsgTierDone:
 		g.heavyTierReady[item.tier] = true
-		loadTrace("%s段階の読み込み完了 (%d枚, 累計取得%.1fMiB)",
-			item.tier, g.heavyTierTotal[item.tier], mib(assetStore.totalFetchedBytes()))
 		g.onTierReady(item.tier)
 	default:
 		g.heavyTierDone[item.tier]++
@@ -214,7 +212,7 @@ func (g *Game) applyHeavyMsg(item decodedHeavyAsset) {
 			return
 		}
 		if item.assign != nil {
-			item.assign(g, newImageTraced(item.label, item.img))
+			item.assign(g, ebiten.NewImageFromImage(item.img))
 		}
 	}
 }
@@ -230,9 +228,6 @@ func (g *Game) finishHeavyAssets() {
 			g.heavyTierReady[t] = true
 			g.onTierReady(t)
 		}
-	}
-	if g.heavyAssetsErr != nil {
-		loadTrace("読み込みエラー: %v", g.heavyAssetsErr)
 	}
 }
 
@@ -275,9 +270,9 @@ func (g *Game) bossImageAssets(idx int) []bossImageAsset {
 	}
 	n := idx + 1
 	return []bossImageAsset{
-		{fmt.Sprintf("assets/images/battle/boss_%d.png", n), &g.BossImgs[idx]},
-		{fmt.Sprintf("assets/images/battle/boss_%d_icon.png", n), &g.BossIconImgs[idx]},
-		{fmt.Sprintf("assets/images/battle/boss_%d_icon_large.png", n), &g.BossIconLargeImgs[idx]},
+		{fmt.Sprintf("assets/images/battle/bosses/boss_%d.png", n), &g.BossImgs[idx]},
+		{fmt.Sprintf("assets/images/battle/bosses/boss_%d_icon.png", n), &g.BossIconImgs[idx]},
+		{fmt.Sprintf("assets/images/battle/bosses/boss_%d_icon_large.png", n), &g.BossIconLargeImgs[idx]},
 	}
 }
 
@@ -305,7 +300,7 @@ func (g *Game) prepareBossImages(bosses []int, prio int) bool {
 				if *slot == nil {
 					*slot = img
 				}
-			}, func() { loadTrace("ボスの画像を読み込めませんでした: %s", path) })
+			}, nil)
 		}
 	}
 	return ready
@@ -387,9 +382,9 @@ func deferredAssetAssignments() []deferredAssetAssign {
 
 	for _, enemy := range EnemyDatabase {
 		name := enemy.Name
-		add(assetTierBattle, fmt.Sprintf("assets/images/battle/enemy_%s.png", name), func(g *Game, img *ebiten.Image) { g.EnemyImgs[name] = img })
-		add(assetTierBattle, fmt.Sprintf("assets/images/battle/enemy_%s_icon.png", name), func(g *Game, img *ebiten.Image) { g.EnemyIconImgs[name] = img })
-		add(assetTierBattle, fmt.Sprintf("assets/images/battle/enemy_%s_icon_large.png", name), func(g *Game, img *ebiten.Image) { g.EnemyIconLargeImgs[name] = img })
+		add(assetTierBattle, fmt.Sprintf("assets/images/battle/enemies/%s.png", name), func(g *Game, img *ebiten.Image) { g.EnemyImgs[name] = img })
+		add(assetTierBattle, fmt.Sprintf("assets/images/battle/enemies/%s_icon.png", name), func(g *Game, img *ebiten.Image) { g.EnemyIconImgs[name] = img })
+		add(assetTierBattle, fmt.Sprintf("assets/images/battle/enemies/%s_icon_large.png", name), func(g *Game, img *ebiten.Image) { g.EnemyIconLargeImgs[name] = img })
 	}
 
 	for i := range 4 {

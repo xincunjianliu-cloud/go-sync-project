@@ -30,8 +30,10 @@ const (
 	msgLineSpacingExtra = 10.0
 	msgArrowFontSize    = 10.0
 
-	// msgFontSize は会話の名前と本文の大きさ。
+	// msgFontSize は会話の本文の大きさ。
 	msgFontSize = 23.0
+	// msgNameFontSize は会話の名前の大きさ(本文より少し大きい)。
+	msgNameFontSize = 28.0
 	// msgTextMaxWidth より長い行は自動で折り返す。
 	msgTextMaxWidth = 700.0
 	// msgMaxLines 行をこえた分は表示しない。
@@ -194,8 +196,9 @@ func (m *MessageSystem) Draw(screen *ebiten.Image, cmd EventCommand, g *Game, si
 
 	if cmd.Speaker != "" && cmd.Speaker != systemSpeaker {
 		nameX := float64(gameWidth) * msgNameXRatio
-		nameY := float64(gameHeight) * msgNameYRatio
-		drawText(screen, cmd.Speaker, g.FontFace(size), nameX, nameY, uiColorText)
+		// 大きくした分だけ上にずらし、文字の縦の中心を元の位置に保つ。
+		nameY := float64(gameHeight)*msgNameYRatio - (msgNameFontSize-size)/2
+		drawText(screen, cmd.Speaker, g.FontFace(msgNameFontSize), nameX, nameY, uiColorText)
 	}
 
 	runes := []rune(cmd.Text)

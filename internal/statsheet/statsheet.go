@@ -8,6 +8,7 @@ import (
 	"encoding/csv"
 	"encoding/json"
 	"fmt"
+
 	"strconv"
 	"strings"
 )
@@ -57,17 +58,37 @@ type Problems []string
 
 func (p Problems) Error() string { return strings.Join(p, "\n") }
 
+// column はシートの1列。見出しの「(」から後ろは説明として読み飛ばすので、
+// 「火耐性(マイナスで弱点)」のように書ける。ここに無い見出しの列(計算用・
+// メモ)は読まない。
+type column struct {
+	key string
+}
+
+func cols(keys ...string) []column {
+	out := make([]column, len(keys))
+	for i, k := range keys {
+		out[i] = column{key: k}
+	}
+	return out
+}
+
 var (
-	playerColumns = []string{"Level", "Slot", "HP", "MP", "PhysAtk", "MagicAtk", "PhysDef", "MagicDef", "Spd", "Luck"}
-	expColumns    = []string{"Level", "ExpToNext"}
-	enemyColumns  = []string{"Name", "Lv", "Exp", "HP", "MP", "PhysAtk", "MagicAtk", "PhysDef", "MagicDef", "Spd", "SP",
-		"Element", "ResistFire", "ResistLightning", "ResistIce", "ResistWind"}
-	bossColumns = append([]string{"Key"}, enemyColumns[1:]...)
+	statKeys      = []string{"HP", "MP", "物攻", "魔攻", "物防", "魔防", "素早さ"}
+	enemyKeys     = append(append([]string{"レベル", "経験値"}, statKeys...), "SP", "属性", "火耐性", "雷耐性", "氷耐性", "風耐性", "技")
+	playerColumns = cols(append(append([]string{"キャラ", "レベル"}, statKeys...), "運")...)
+	expColumns    = cols("レベル", "次のレベルまで")
+	enemyColumns  = cols(append([]string{"名前"}, enemyKeys...)...)
+	bossColumns   = cols(append([]string{"ボス"}, enemyKeys...)...)
 )
 
-// skillsColumn は敵とボスのシートの17列目(Skills)。使う技のIDを
-// "tackle,bite" のように書く。列が無い・空なら通常攻撃だけ。
-const skillsColumn = 16
+// SlotNames はキャラの列に書く名前(パーティの1人目から順に)。
+var SlotNames = [PartySize]string{"男1", "白髪女", "男2", "紫女"}
+
+// ElementNames はシートに書く属性の名前と、ゲームでの名前。空はなし。
+var ElementNames = []struct{ Sheet, Game string }{
+	{"なし", "none"}, {"火", "fire"}, {"雷", "lightning"}, {"氷", "ice"}, {"風", "wind"},
+}
 
 // LoadConfig はconfig.jsonの中身を読む。
 func LoadConfig(data []byte) (Config, error) {
@@ -76,9 +97,9 @@ func LoadConfig(data []byte) (Config, error) {
 	return cfg, err
 }
 
-// Load は4枚のシートをfetchで取ってきて読み取る。knownSkillは技のIDが
-// ゲームにあるかを返す。シートの書きまちがいはProblemsで返す。
-func Load(cfg Config, fetch func(source string) ([]byte, error), knownSkill func(id string) bool) (*Data, error) {
+// Load は4枚のシートをfetchで取ってきて読み取る。skillIDは技の名前から
+// ゲームの技のIDを返す(無ければfalse)。シートの書きまちがいはProblemsで返す。
+func Load(cfg Config, fetch func(source string) ([]byte, error), skillID func(name string) (string, bool)) (*Data, error) {
 	sources := [4]string{cfg.PlayerStatsURL, cfg.PlayerExpURL, cfg.EnemiesURL, cfg.BossesURL}
 	names := [4]string{"味方シート", "経験値シート", "敵シート", "ボスシート"}
 	var files [4][]byte
@@ -99,7 +120,7 @@ func Load(cfg Config, fetch func(source string) ([]byte, error), knownSkill func
 		}
 	}
 
-	p := &parser{knownSkill: knownSkill}
+	p := &parser{skillID: skillID}
 	d := &Data{}
 	p.players(p.open(names[0], files[0], playerColumns), d)
 	p.exp(p.open(names[1], files[1], expColumns), d)
@@ -112,14 +133,14 @@ func Load(cfg Config, fetch func(source string) ([]byte, error), knownSkill func
 }
 
 type parser struct {
-	knownSkill func(string) bool
-	problems   Problems
+	skillID  func(string) (string, bool)
+	problems Problems
 }
 
 type sheet struct {
-	name    string
-	columns []string
-	rows    []row
+	name string
+	at   map[string]int // column.key → 列の番号
+	rows []row
 }
 
 type row struct {
@@ -127,13 +148,30 @@ type row struct {
 	cells []string
 }
 
+// get はkeyの列のマスを返す。列が無い(技の列)・マスが無いときは"" 。
+func (s *sheet) get(r row, key string) string {
+	i, ok := s.at[key]
+	if !ok || i >= len(r.cells) {
+		return ""
+	}
+	return r.cells[i]
+}
+
 func (p *parser) add(format string, args ...any) {
 	p.problems = append(p.problems, fmt.Sprintf(format, args...))
 }
 
-// open はCSVを行に分け、見出しの並びを確かめる。使えない(まちがいを
+// headerName は見出しから説明(「(」から後ろ)と空白を取ったもの。
+func headerName(h string) string {
+	if i := strings.IndexAny(h, "(（"); i >= 0 {
+		h = h[:i]
+	}
+	return strings.Join(strings.Fields(h), "")
+}
+
+// open はCSVを行に分け、見出しから列の場所を探す。使えない(まちがいを
 // 記録した)ときはnilを返す。
-func (p *parser) open(name string, data []byte, columns []string) *sheet {
+func (p *parser) open(name string, data []byte, columns []column) *sheet {
 	data = bytes.TrimPrefix(data, []byte("\xef\xbb\xbf"))
 	if bytes.HasPrefix(bytes.TrimSpace(data), []byte("<")) {
 		p.add("%s: 表ではないものが届きました(シートの「ウェブに公開」が止まっているかもしれません)", name)
@@ -150,27 +188,38 @@ func (p *parser) open(name string, data []byte, columns []string) *sheet {
 		p.add("%s: 空です", name)
 		return nil
 	}
+	s := &sheet{name: name, at: map[string]int{}}
 	ok := true
-	for i, want := range columns {
-		got := ""
-		if i < len(records[0]) {
-			got = strings.TrimSpace(records[0][i])
+	for i, h := range records[0] {
+		h = headerName(h)
+		for _, c := range columns {
+			if c.key != h {
+				continue
+			}
+			if j, dup := s.at[c.key]; dup {
+				p.add("%s: 「%s」の列が2つあります(%d列目と%d列目)", name, c.key, j+1, i+1)
+				ok = false
+			}
+			s.at[c.key] = i
 		}
-		if !strings.EqualFold(got, want) {
-			p.add("%s: 1行目の%d列目が「%s」ではなく「%s」です(列を足す・消す・並べ替えるはできません)", name, i+1, want, got)
+	}
+	for _, c := range columns {
+		if _, found := s.at[c.key]; !found {
+			p.add("%s: 1行目に「%s」の列がありません(見出しの名前を確かめてください)", name, c.key)
 			ok = false
 		}
 	}
 	if !ok {
 		return nil
 	}
-	s := &sheet{name: name, columns: columns}
 	for i, rec := range records[1:] {
-		cells := make([]string, max(len(rec), len(columns)))
+		cells := make([]string, len(rec))
 		blank := true
 		for j, c := range rec {
 			cells[j] = strings.TrimSpace(c)
-			if j < len(columns) && cells[j] != "" {
+		}
+		for _, j := range s.at {
+			if j < len(cells) && cells[j] != "" {
 				blank = false
 			}
 		}
@@ -181,9 +230,9 @@ func (p *parser) open(name string, data []byte, columns []string) *sheet {
 	return s
 }
 
-// num はcol列目の整数を読む。label(敵の名前など)はまちがいの説明に付ける。
-func (p *parser) num(s *sheet, r row, col int, label string) int {
-	cell := r.cells[col]
+// num はkeyの列の整数を読む。label(敵の名前など)はまちがいの説明に付ける。
+func (p *parser) num(s *sheet, r row, key, label string) int {
+	cell := s.get(r, key)
 	v, err := strconv.Atoi(cell)
 	if err == nil {
 		return v
@@ -192,47 +241,87 @@ func (p *parser) num(s *sheet, r row, col int, label string) int {
 		label = "(" + label + ")"
 	}
 	if cell == "" {
-		p.add("%s %d行目%s: %s が空です", s.name, r.line, label, s.columns[col])
+		p.add("%s %d行目%s: %s が空です", s.name, r.line, label, key)
 	} else {
-		p.add("%s %d行目%s: %s の「%s」は整数ではありません", s.name, r.line, label, s.columns[col], cell)
+		p.add("%s %d行目%s: %s の「%s」は整数ではありません", s.name, r.line, label, key, cell)
 	}
 	return 1 // HPの確認で同じマスを二重に数えないための仮の値
 }
 
 // hp はHPの列を読む。0以下だと戦闘が成り立たない。
-func (p *parser) hp(s *sheet, r row, col int, label string) int {
-	v := p.num(s, r, col, label)
+func (p *parser) hp(s *sheet, r row, label string) int {
+	v := p.num(s, r, "HP", label)
 	if v < 1 {
 		p.add("%s %d行目(%s): HP は1以上にしてください(今は%d)", s.name, r.line, label, v)
 	}
 	return v
 }
 
+// level はレベルの列を1〜PlayerLevelsとして読む。だめなら0。
+func (p *parser) level(s *sheet, r row) int {
+	cell := s.get(r, "レベル")
+	lv, err := strconv.Atoi(cell)
+	if err != nil || lv < 1 || lv > PlayerLevels {
+		p.add("%s %d行目: レベルの「%s」は1〜%dの整数にしてください", s.name, r.line, cell, PlayerLevels)
+		return 0
+	}
+	return lv
+}
+
+// slot はキャラの列(SlotNamesの名前)を読んで1〜を返す。だめなら0。
+func (p *parser) slot(s *sheet, r row) int {
+	cell := s.get(r, "キャラ")
+	for i, n := range SlotNames {
+		if cell == n {
+			return i + 1
+		}
+	}
+	p.add("%s %d行目: キャラの「%s」がわかりません(%s)", s.name, r.line, cell, strings.Join(SlotNames[:], " / "))
+	return 0
+}
+
+// players は味方シートを読む。行はどの順番でもよい(キャラごとでも
+// レベルごとでも)が、全レベル×全員がちょうど1行ずつ要る。
 func (p *parser) players(s *sheet, d *Data) {
 	if s == nil {
 		return
 	}
-	if want := PlayerLevels * PartySize; len(s.rows) != want {
-		p.add("%s: %d行のはずが%d行あります(%dレベル×%d人。行を足す・消すはできません)", s.name, want, len(s.rows), PlayerLevels, PartySize)
-		return
+	var seen [PlayerLevels][PartySize]int
+	for _, r := range s.rows {
+		lv, slot := p.level(s, r), p.slot(s, r)
+		if lv == 0 || slot == 0 {
+			continue
+		}
+		label := fmt.Sprintf("%s Lv%d", SlotNames[slot-1], lv)
+		if prev := seen[lv-1][slot-1]; prev != 0 {
+			p.add("%s %d行目: %s は%d行目にもあります", s.name, r.line, label, prev)
+			continue
+		}
+		seen[lv-1][slot-1] = r.line
+		d.Players[lv-1][slot-1] = Player{
+			HP:       p.hp(s, r, label),
+			MP:       p.num(s, r, "MP", label),
+			PhysAtk:  p.num(s, r, "物攻", label),
+			MagicAtk: p.num(s, r, "魔攻", label),
+			PhysDef:  p.num(s, r, "物防", label),
+			MagicDef: p.num(s, r, "魔防", label),
+			Spd:      p.num(s, r, "素早さ", label),
+			Luck:     p.num(s, r, "運", label),
+		}
 	}
-	for i, r := range s.rows {
-		lv, slot := i/PartySize, i%PartySize
-		label := fmt.Sprintf("Lv%dの%d人目", lv+1, slot+1)
-		if r.cells[0] != strconv.Itoa(lv+1) || r.cells[1] != strconv.Itoa(slot+1) {
-			p.add("%s %d行目: Level %d・Slot %d のはずが、%s・%s です(行の並べ替えはできません)", s.name, r.line, lv+1, slot+1, r.cells[0], r.cells[1])
-			return
+	var missing []string
+	for slot := range PartySize {
+		for lv := range PlayerLevels {
+			if seen[lv][slot] == 0 {
+				missing = append(missing, fmt.Sprintf("%s Lv%d", SlotNames[slot], lv+1))
+			}
 		}
-		d.Players[lv][slot] = Player{
-			HP:       p.hp(s, r, 2, label),
-			MP:       p.num(s, r, 3, label),
-			PhysAtk:  p.num(s, r, 4, label),
-			MagicAtk: p.num(s, r, 5, label),
-			PhysDef:  p.num(s, r, 6, label),
-			MagicDef: p.num(s, r, 7, label),
-			Spd:      p.num(s, r, 8, label),
-			Luck:     p.num(s, r, 9, label),
+	}
+	if len(missing) > 0 {
+		if len(missing) > 5 {
+			missing = append(missing[:5], fmt.Sprintf("ほか%d行", len(missing)-5))
 		}
+		p.add("%s: 行が足りません: %s", s.name, strings.Join(missing, "、"))
 	}
 }
 
@@ -240,12 +329,23 @@ func (p *parser) exp(s *sheet, d *Data) {
 	if s == nil {
 		return
 	}
-	if len(s.rows) != PlayerLevels {
-		p.add("%s: %d行のはずが%d行あります(行を足す・消すはできません)", s.name, PlayerLevels, len(s.rows))
-		return
+	var seen [PlayerLevels]int
+	for _, r := range s.rows {
+		lv := p.level(s, r)
+		if lv == 0 {
+			continue
+		}
+		if prev := seen[lv-1]; prev != 0 {
+			p.add("%s %d行目: Lv%d は%d行目にもあります", s.name, r.line, lv, prev)
+			continue
+		}
+		seen[lv-1] = r.line
+		d.ExpToNext[lv-1] = p.num(s, r, "次のレベルまで", fmt.Sprintf("Lv%d", lv))
 	}
-	for i, r := range s.rows {
-		d.ExpToNext[i] = p.num(s, r, 1, "")
+	for lv, line := range seen {
+		if line == 0 {
+			p.add("%s: Lv%d の行がありません", s.name, lv+1)
+		}
 	}
 }
 
@@ -260,70 +360,84 @@ func (p *parser) enemies(s *sheet, boss bool) []Enemy {
 	seen := map[string]int{}
 	var out []Enemy
 	for _, r := range s.rows {
-		name := r.cells[0]
+		var name string
+		if boss {
+			name = p.bossKey(s, r)
+		} else if name = s.get(r, "名前"); name == "" {
+			p.add("%s %d行目: 名前が空です", s.name, r.line)
+		}
+		label := name
+		if boss {
+			label = "ボス" + s.get(r, "ボス")
+		}
 		e := Enemy{
 			Name:     name,
-			Lv:       p.num(s, r, 1, name),
-			Exp:      p.num(s, r, 2, name),
-			HP:       p.hp(s, r, 3, name),
-			MP:       p.num(s, r, 4, name),
-			PhysAtk:  p.num(s, r, 5, name),
-			MagicAtk: p.num(s, r, 6, name),
-			PhysDef:  p.num(s, r, 7, name),
-			MagicDef: p.num(s, r, 8, name),
-			Spd:      p.num(s, r, 9, name),
-			SP:       p.num(s, r, 10, name),
-			Element:  p.element(s, r, 11, name),
-			Skills:   p.skills(s, r, name),
+			Lv:       p.num(s, r, "レベル", label),
+			Exp:      p.num(s, r, "経験値", label),
+			HP:       p.hp(s, r, label),
+			MP:       p.num(s, r, "MP", label),
+			PhysAtk:  p.num(s, r, "物攻", label),
+			MagicAtk: p.num(s, r, "魔攻", label),
+			PhysDef:  p.num(s, r, "物防", label),
+			MagicDef: p.num(s, r, "魔防", label),
+			Spd:      p.num(s, r, "素早さ", label),
+			SP:       p.num(s, r, "SP", label),
+			Element:  p.element(s, r, label),
+			Skills:   p.skills(s, r, label),
 		}
-		for i := range e.Resist {
-			e.Resist[i] = p.num(s, r, 12+i, name)
+		for i, key := range []string{"火耐性", "雷耐性", "氷耐性", "風耐性"} {
+			e.Resist[i] = p.num(s, r, key, label)
 		}
-		switch {
-		case name == "":
-			p.add("%s %d行目: 名前が空です", s.name, r.line)
-		case seen[name] != 0:
-			p.add("%s %d行目: 「%s」は%d行目にもあります", s.name, r.line, name, seen[name])
-		case boss && !isBossKey(name):
-			p.add("%s %d行目: Key は boss_1 のように書きます(今は「%s」)", s.name, r.line, name)
+		if name != "" {
+			if prev := seen[name]; prev != 0 {
+				p.add("%s %d行目: 「%s」は%d行目にもあります", s.name, r.line, label, prev)
+			}
+			seen[name] = r.line
 		}
-		seen[name] = r.line
 		out = append(out, e)
 	}
 	return out
 }
 
-func isBossKey(key string) bool {
-	num, ok := strings.CutPrefix(key, "boss_")
-	n, err := strconv.Atoi(num)
-	return ok && err == nil && n >= 1 && "boss_"+strconv.Itoa(n) == key
+// bossKey はボスの列(1〜)を読んで "boss_N" にする。だめなら""。
+func (p *parser) bossKey(s *sheet, r row) string {
+	cell := s.get(r, "ボス")
+	n, err := strconv.Atoi(cell)
+	if err != nil || n < 1 {
+		p.add("%s %d行目: ボスの列は 1 のような番号にしてください(今は「%s」)", s.name, r.line, cell)
+		return ""
+	}
+	return "boss_" + strconv.Itoa(n)
 }
 
-func (p *parser) element(s *sheet, r row, col int, label string) string {
-	switch v := strings.ToLower(r.cells[col]); v {
-	case "", "none", "physical", "physicalnone":
+func (p *parser) element(s *sheet, r row, label string) string {
+	cell := s.get(r, "属性")
+	if cell == "" {
 		return "none"
-	case "fire", "lightning", "ice", "wind":
-		return v
 	}
-	p.add("%s %d行目(%s): Element の「%s」は使えません(none / fire / lightning / ice / wind)", s.name, r.line, label, r.cells[col])
+	var names []string
+	for _, e := range ElementNames {
+		if cell == e.Sheet {
+			return e.Game
+		}
+		names = append(names, e.Sheet)
+	}
+	p.add("%s %d行目(%s): 属性の「%s」は使えません(%s)", s.name, r.line, label, cell, strings.Join(names, " / "))
 	return "none"
 }
 
-// skills はSkillsのマスを技のIDに分ける。区切りは , ， 、 / と空白。
+// skills は技のマスを技の名前に分け、ゲームの技のIDにする。区切りは
+// , ， 、 / と空白。
 func (p *parser) skills(s *sheet, r row, label string) []string {
-	if len(r.cells) <= skillsColumn {
-		return nil
-	}
-	ids := strings.FieldsFunc(r.cells[skillsColumn], func(c rune) bool {
+	names := strings.FieldsFunc(s.get(r, "技"), func(c rune) bool {
 		return strings.ContainsRune(",，、/ 　\t\n", c)
 	})
-	if len(ids) == 0 {
-		return nil
-	}
-	for _, id := range ids {
-		if !p.knownSkill(id) {
-			p.add("%s %d行目(%s): Skills の「%s」という技はありません", s.name, r.line, label, id)
+	var ids []string
+	for _, n := range names {
+		if id, ok := p.skillID(n); ok {
+			ids = append(ids, id)
+		} else {
+			p.add("%s %d行目(%s): 技の「%s」はありません(技一覧のタブの名前で書きます)", s.name, r.line, label, n)
 		}
 	}
 	return ids

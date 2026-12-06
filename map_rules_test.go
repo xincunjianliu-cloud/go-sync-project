@@ -74,3 +74,20 @@ func ensureStoryDialoguesLoaded() {
 		loadStoryDialogues("assets/dialogues")
 	}
 }
+
+func TestOnOneTile(t *testing.T) {
+	tmap := TiledMap{TileWidth: 32, TileHeight: 32}
+	for _, c := range []struct {
+		o    TiledObject
+		want bool
+	}{
+		{TiledObject{X: 64, Y: 96, Width: 32, Height: 32}, true},
+		{TiledObject{X: 65, Y: 96, Width: 32, Height: 32}, false},
+		{TiledObject{X: 64, Y: 96, Width: 40, Height: 32}, false},
+		{TiledObject{X: 64, Y: 96, Width: 12, Height: 48}, false},
+	} {
+		if got := onOneTile(c.o, tmap); got != c.want {
+			t.Errorf("%+v: %v(%vのはず)", c.o, got, c.want)
+		}
+	}
+}

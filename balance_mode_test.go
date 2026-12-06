@@ -246,3 +246,12 @@ func TestStatSheetConfig(t *testing.T) {
 		t.Error("statsheetのレベル数・人数がゲームと違う")
 	}
 }
+
+// シートの技の列は技の名前で書くので、名前がかぶるとどちらか分からない。
+func TestEnemySkillNamesUnique(t *testing.T) {
+	for id, sk := range enemySkillTable {
+		if got, ok := enemySkillIDByName(sk.Name); !ok || got != id {
+			t.Errorf("技の名前「%s」から %s が引けない(名前がかぶっている?)", sk.Name, id)
+		}
+	}
+}

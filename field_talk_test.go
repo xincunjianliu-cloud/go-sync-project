@@ -132,7 +132,7 @@ func TestDialogueBattleEnemiesExist(t *testing.T) {
 			if cmd.Speaker != systemSpeaker || !ok || strings.HasPrefix(spec, "boss_") {
 				continue
 			}
-			for _, name := range strings.Split(spec, ",") {
+			for name := range strings.SplitSeq(spec, ",") {
 				if !known[name] {
 					t.Errorf("会話 %s: 敵 %q がいない", id, name)
 				}

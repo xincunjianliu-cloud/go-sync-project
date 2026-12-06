@@ -116,6 +116,8 @@ const (
 	seGuard         = "assets/se/se_guard.mp3"      // ガードで耐えた
 	sePartyDown     = "assets/se/se_party_down.mp3" // 味方が倒れた
 	seSaveDone      = "assets/se/se_save_done.mp3"  // セーブが終わった
+	seEvade         = "assets/se/se_evade.mp3"      // 敵の攻撃をよけた
+	seDebuff        = "assets/se/se_debuff.mp3"     // 味方に弱体がかかった
 )
 
 // seByKey は再生対象にする効果音だけを登録する。実音の差し替えは
@@ -173,6 +175,8 @@ var seByKey = map[string]string{
 	"guard":           seGuard,
 	"party_down":      sePartyDown,
 	"save_done":       seSaveDone,
+	"evade":           seEvade,
+	"debuff":          seDebuff,
 }
 
 func resolveSEKey(key string) (string, bool) {
@@ -308,7 +312,6 @@ func decodePCMData(path string) ([]byte, error) {
 // （PCMをキャッシュから外した後にまた必要になったら、取得し直す。
 // その場合もブラウザのHTTPキャッシュから返ることが多い）。
 func decodePCMDataAt(path string, prio int) ([]byte, error) {
-	fetchStart := time.Now()
 	data, err := assetStore.getAt(path, prio)
 	if err != nil {
 		return nil, err
@@ -318,14 +321,9 @@ func decodePCMDataAt(path string, prio int) ([]byte, error) {
 		// assets/se/の未差し替えプレースホルダー(0バイト)。
 		return nil, errPCMFailed
 	}
-	decodeStart := time.Now()
 	pcm, err := decodeMP3ToPCM(data)
 	if err != nil {
 		return nil, err
-	}
-	if strings.HasPrefix(path, "assets/bgm/") {
-		loadTrace("BGM準備完了 %s (取得待ち%.2f秒, デコード%.2f秒, PCM %.1fMiB)",
-			path, decodeStart.Sub(fetchStart).Seconds(), time.Since(decodeStart).Seconds(), mib(int64(len(pcm))))
 	}
 	return trimTrailingSilence(pcm), nil
 }

@@ -125,7 +125,7 @@ func (g *Game) pumpAsyncImages() {
 				continue
 			}
 			if r.assign != nil {
-				r.assign(newImageTraced(r.path, r.img))
+				r.assign(ebiten.NewImageFromImage(r.img))
 			}
 		default:
 			return

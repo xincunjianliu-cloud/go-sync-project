@@ -337,7 +337,7 @@ func LoadGame(slot int) (*SaveData, error) {
 
 func loadAutoSave() (*SaveData, error) {
 	paths := []string{saveFilePath(0)}
-	for generation := uint64(0); generation < autoSaveBackupCount; generation++ {
+	for generation := range autoSaveBackupCount {
 		paths = append(paths, autoSaveBackupPath(generation))
 	}
 
@@ -350,12 +350,10 @@ func loadAutoSave() (*SaveData, error) {
 		data, err := loadGameFile(path)
 		if err != nil {
 			lastErr = err
-			loadTrace("オートセーブ世代を読み込めません (%s): %v", path, err)
 			continue
 		}
 		if data.CurrentMap == "" {
 			lastErr = fmt.Errorf("%s: current map is missing", path)
-			loadTrace("オートセーブを読み込めません: %v", lastErr)
 			continue
 		}
 		candidates = append(candidates, data)

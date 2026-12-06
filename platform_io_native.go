@@ -4,7 +4,6 @@ package main
 
 import (
 	"bytes"
-	"fmt"
 	"image"
 	"image/png"
 	"os"
@@ -49,7 +48,9 @@ func writeRuntimeFileAtomic(path string, data []byte) error {
 	return nil
 }
 
-func saveRuntimePNG(path string, pixels []byte, width, height int, done func(error)) {
+// saveRuntimePNG はpixelsをPNGにしてpathへ保存する(サムネイル用)。
+// 失敗したら保存しない。
+func saveRuntimePNG(path string, pixels []byte, width, height int) {
 	img := &image.NRGBA{
 		Pix:    pixels,
 		Stride: 4 * width,
@@ -57,10 +58,9 @@ func saveRuntimePNG(path string, pixels []byte, width, height int, done func(err
 	}
 	var buf bytes.Buffer
 	if err := png.Encode(&buf, img); err != nil {
-		done(fmt.Errorf("PNG encode: %w", err))
 		return
 	}
-	done(writeRuntimeFile(path, buf.Bytes()))
+	writeRuntimeFile(path, buf.Bytes())
 }
 
 func runtimeFileExists(path string) bool {

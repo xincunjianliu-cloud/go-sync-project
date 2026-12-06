@@ -1,0 +1,95 @@
+# 音量そろえツール(go run ./tools/normalize_audio)の設定
+# 「#」で始まる行はメモ(ツールは読まない)
+
+# ===== 種類ごとの目標(LUFS。0に近いほど大きい音) =====
+# 形: target,種類,数値
+target,bgm,-16
+target,bgm_quiet,-18
+target,ui,-24
+target,se,-18
+target,se_loud,-14
+
+# ===== ファイルごとの種類 =====
+# 形: ファイル名,種類
+# 種類は上の5つ(bgm / bgm_quiet / ui / se / se_loud)から選ぶ
+# ここに書いていないファイルは bgm フォルダなら bgm、se フォルダなら se 扱い
+
+# --- BGM(ふつう) ---
+bgm/title.mp3,bgm
+bgm/field1.mp3,bgm
+bgm/field2.mp3,bgm
+bgm/field3.mp3,bgm
+bgm/field4.mp3,bgm
+bgm/battle_normal.mp3,bgm
+bgm/battle_boss.mp3,bgm
+bgm/battle_lastboss.mp3,bgm
+bgm/victory_intro.mp3,bgm
+bgm/victory_loop.mp3,bgm
+
+# --- BGM(静か) ---
+bgm/talk_peaceful.mp3,bgm_quiet
+bgm/talk_sad.mp3,bgm_quiet
+bgm/talk_scary.mp3,bgm_quiet
+bgm/talk_tense.mp3,bgm_quiet
+bgm/gameover.mp3,bgm_quiet
+bgm/ending.mp3,bgm_quiet
+
+# --- 効果音(UI:よく鳴る小さい音) ---
+se/se_cursor.mp3,ui
+se/se_decide.mp3,ui
+se/se_cancel.mp3,ui
+se/se_error.mp3,ui
+se/se_menu_open.mp3,ui
+se/se_menu_close.mp3,ui
+se/se_log_open.mp3,ui
+se/se_dialogue_end.mp3,ui
+se/se_switch.mp3,ui
+se/se_rewind.mp3,ui
+
+# --- 効果音(ふつう) ---
+se/se_attack_hit.mp3,se
+se/se_action_start.mp3,se
+se/se_guard.mp3,se
+se/se_evade.mp3,se
+se/se_dash.mp3,se
+se/se_debuff.mp3,se
+se/se_party_hit.mp3,se
+se/se_party_down.mp3,se
+se/se_enemy_defeated.mp3,se
+se/se_item_use.mp3,se
+se/se_menu_heal.mp3,se
+se/se_map_move.mp3,se
+se/se_wall_disappear.mp3,se
+se/se_skill_air.mp3,se
+se/se_skill_blast.mp3,se
+se/se_skill_charge.mp3,se
+se/se_skill_dash.mp3,se
+se/se_skill_electric.mp3,se
+se/se_skill_fire.mp3,se
+se/se_skill_fire_puff.mp3,se
+se/se_skill_glass_release.mp3,se
+se/se_skill_heal.mp3,se
+se/se_skill_heal_strings.mp3,se
+se/se_skill_high_notes.mp3,se
+se/se_skill_ice_crack.mp3,se
+se/se_skill_machine.mp3,se
+se/se_skill_rising.mp3,se
+se/se_skill_sharp_tom.mp3,se
+se/se_skill_slash.mp3,se
+se/se_skill_slash_impact.mp3,se
+se/se_skill_slash_sweep.mp3,se
+se/se_skill_staff.mp3,se
+se/se_skill_wind.mp3,se
+
+# --- 効果音(目立たせたい音) ---
+se/se_level_up.mp3,se_loud
+se/se_skill_level_up.mp3,se_loud
+se/se_skill_level_2.mp3,se_loud
+se/se_skill_level_3.mp3,se_loud
+se/se_item_get.mp3,se_loud
+se/se_treasure_open.mp3,se_loud
+se/se_save_done.mp3,se_loud
+se/se_encounter.mp3,se_loud
+se/se_critical.mp3,se_loud
+se/se_game_start.mp3,se_loud
+se/se_title_call.mp3,se_loud

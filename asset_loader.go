@@ -82,9 +82,6 @@ type assetLoader struct {
 	jobs    map[string]*assetJob
 	seq     int
 	fetchFn func(path string) ([]byte, error)
-
-	// fetchedBytes はこれまでに取得したバイト数の合計（計測用）。
-	fetchedBytes int64
 }
 
 func newAssetLoader(workers int, fetchFn func(string) ([]byte, error)) *assetLoader {
@@ -118,7 +115,6 @@ func (l *assetLoader) worker() {
 
 		l.mu.Lock()
 		job.data, job.err = data, err
-		l.fetchedBytes += int64(len(data))
 		close(job.done)
 		l.mu.Unlock()
 	}
@@ -194,10 +190,4 @@ func (l *assetLoader) release(path string) {
 		delete(l.jobs, path)
 	default:
 	}
-}
-
-func (l *assetLoader) totalFetchedBytes() int64 {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return l.fetchedBytes
 }

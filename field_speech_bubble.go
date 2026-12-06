@@ -136,7 +136,7 @@ func fillMapBubblePath(screen *ebiten.Image, path *vector.Path, fill color.Color
 
 func wrapMapBubbleText(value string, face text.Face, maxWidth float64) []string {
 	var lines []string
-	for _, paragraph := range strings.Split(value, "\n") {
+	for paragraph := range strings.SplitSeq(value, "\n") {
 		lines = append(lines, wrapByWidth(paragraph, face, maxWidth)...)
 	}
 	return lines

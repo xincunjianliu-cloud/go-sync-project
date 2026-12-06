@@ -91,7 +91,7 @@ func (g *Game) prepareBattleBgs(keys []string, prio int) bool {
 			if g.battleBgImgs[key] == nil {
 				g.battleBgImgs[key] = img
 			}
-		}, func() { loadTrace("戦闘背景を読み込めませんでした: %s", path) })
+		}, nil)
 	}
 	return ready
 }

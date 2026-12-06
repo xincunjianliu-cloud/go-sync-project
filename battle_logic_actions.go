@@ -239,13 +239,31 @@ func (s *BattleScene) rollEnemyAction() {
 
 	s.enemies[s.actingEnemySlot].HitFlashTimer = spriteFlashDuration
 	skills := s.enemies[s.actingEnemySlot].Skills
-	if len(skills) > 0 && rand.Intn(100) < EnemySkillChance {
-		skill := skills[rand.Intn(len(skills))]
-		s.rollEnemySkill(skill, aliveList)
+	chosen := s.enemyChosenSkill
+	s.enemyChosenSkill = 0
+	if chosen >= 1 && chosen <= len(skills) {
+		s.rollEnemySkill(skills[chosen-1], aliveList)
 		return
 	}
 
 	s.rollEnemyNormalAttack(aliveList)
+}
+
+// chooseEnemyAction は構えに入った敵が技を使うか通常攻撃かを決める。
+// 技なら構えの最初にため音を鳴らし、当たる音(構えの0.4秒あと)と離す。
+func (s *BattleScene) chooseEnemyAction() {
+	s.enemyChosenSkill = 0
+	if s.actingEnemySlot < 0 || s.actingEnemySlot >= len(s.enemies) {
+		return
+	}
+	skills := s.enemies[s.actingEnemySlot].Skills
+	if len(skills) == 0 || rand.Intn(100) >= EnemySkillChance {
+		return
+	}
+	s.enemyChosenSkill = 1 + rand.Intn(len(skills))
+	if s.game.Audio != nil {
+		s.game.Audio.PlaySEByKey("skill_charge")
+	}
 }
 
 func (s *BattleScene) rollEnemyNormalAttack(aliveList []int) {
@@ -324,11 +342,13 @@ func (s *BattleScene) applyEnemyPendingHits() {
 	s.rewindSnapshot.valid = false
 	// 全体攻撃でも音はそれぞれ1回だけ鳴らす。
 	anyHit, anyGuard, anyDown := false, false, false
+	anyEvade, anyDebuff := false, false
 	for _, hit := range s.pendingEnemyHits {
 		target := hit.target
 		targetX, targetY := s.partyPopPosition(target)
 
 		if hit.evaded {
+			anyEvade = true
 			s.evadeOffsetX[target] = evadeDodgeShiftX
 			s.spawnDamagePop(DamagePop{
 				X:      targetX,
@@ -382,8 +402,9 @@ func (s *BattleScene) applyEnemyPendingHits() {
 			}
 		}
 
-		if s.pendingEnemySkillEffects != nil {
+		if len(s.pendingEnemySkillEffects) > 0 {
 			s.applySkillEffects(s.pendingEnemySkillEffects, false, target, s.pendingEnemyIsAll)
+			anyDebuff = anyDebuff || s.game.PlayerHP[target] > 0
 		}
 
 		if dmg > 0 && s.game.PlayerHP[target] > 0 && s.counterTimer[target] > 0 {
@@ -399,7 +420,11 @@ func (s *BattleScene) applyEnemyPendingHits() {
 	}
 
 	s.triggerShake(s.pendingEnemyHitTier)
-	s.playEnemyHitSE(anyHit, anyGuard, anyDown)
+	s.playEnemyHitSE(enemyHitSounds{
+		hit: anyHit, guard: anyGuard, down: anyDown,
+		evade: anyEvade, debuff: anyDebuff,
+		skill: s.pendingEnemySkillName != "",
+	})
 
 	if s.pendingEnemySkillName != "" {
 		s.battleLog = s.pendingEnemySkillName
@@ -969,20 +994,36 @@ func (s *BattleScene) playAttackHitSE(hit, crit bool) {
 // 全滅の曲(bgmGameOver)が始まる。
 const gameOverBGMFadeOut = 1.0
 
-// playEnemyHitSE は敵の攻撃1回ぶんの音を鳴らす。当たった音・ガードの音は
-// それぞれ1回。誰かが倒れたら倒れた音も重ねるが、全滅したときは
+// enemyHitSounds は敵の攻撃1回ぶんで起きたこと(全体攻撃なら誰か1人でも)。
+type enemyHitSounds struct {
+	hit, guard, down, evade, debuff bool
+	// skill は通常攻撃ではなく技だったこと。当たった音に重い音を重ねる。
+	skill bool
+}
+
+// playEnemyHitSE は敵の攻撃1回ぶんの音を鳴らす。当たった・ガード・よけた・
+// 弱体の音はそれぞれ1回。誰かが倒れたら倒れた音も重ねるが、全滅したときは
 // 曲の切り替え(checkBattleEnd)で伝えるので、倒れた音は鳴らさない。
-func (s *BattleScene) playEnemyHitSE(hit, guard, down bool) {
+func (s *BattleScene) playEnemyHitSE(e enemyHitSounds) {
 	if s.game.Audio == nil {
 		return
 	}
-	if hit {
+	if e.hit {
 		s.game.Audio.PlaySEByKey("party_hit")
+		if e.skill {
+			s.game.Audio.PlaySEByKey("skill_blast")
+		}
 	}
-	if guard {
+	if e.guard {
 		s.game.Audio.PlaySEByKey("guard")
 	}
-	if down && len(s.alivePartyMembers()) > 0 {
+	if e.evade {
+		s.game.Audio.PlaySEByKey("evade")
+	}
+	if e.debuff {
+		s.game.Audio.PlaySEByKey("debuff")
+	}
+	if e.down && len(s.alivePartyMembers()) > 0 {
 		s.game.Audio.PlaySEByKey("party_down")
 	}
 }

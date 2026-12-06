@@ -2,7 +2,6 @@ package main
 
 import (
 	"flag"
-	"fmt"
 	"strings"
 )
 
@@ -20,7 +19,6 @@ var (
 	devStartMap    = flag.String("map", "", "このマップから始める(試し遊び用)")
 	devStartSpawn  = flag.String("spawn", "", "-map で始めるときの着地点の名前")
 	devNoEncounter = flag.Bool("noencounter", false, "歩いていて敵に出会わない(試し遊び用)")
-	devBalance     = flag.Bool("balance", false, "お試しモード(スプレッドシートの数値ですぐ戦う)で始める")
 )
 
 // parseDevFlags はコマンドラインを読み、-map をゲーム内のパス
@@ -74,9 +72,6 @@ func (g *Game) startDevMap() {
 		g.startDevMapNow()
 		return
 	}
-	for _, is := range issues {
-		fmt.Println("まちがい:", is)
-	}
 	g.currentScene = newMapCheckScene(g, *devStartMap, issues, g.startDevMapNow)
 }
 
@@ -84,11 +79,9 @@ func (g *Game) startDevMapNow() {
 	mapPath := *devStartMap
 	tmap, err := loadTiledMap(mapPath)
 	if err != nil {
-		loadTrace("試し遊び: マップを読めません %s: %v", mapPath, err)
 		return
 	}
 	spawn, x, y := devSpawn(tmap, *devStartSpawn)
-	loadTrace("試し遊び: %s の %q から始めます", mapPath, spawn)
 	g.ChangeSceneAtLoadPoint(mapPath, func() Scene {
 		g.ResetForNewGame()
 		field, err := NewRoomScene(g, mapPath, x, y, spawn, 0)

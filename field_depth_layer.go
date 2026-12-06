@@ -20,7 +20,7 @@ func isDepthLayer(layer TiledLayer) bool {
 // 何も描いていないマスは使わない。
 func depthBaseRows(layer TiledLayer, width, height int) []int {
 	base := make([]int, width*height)
-	for col := 0; col < width; col++ {
+	for col := range width {
 		below := height // 下に続くかたまりの「すぐ下の行」
 		for row := height - 1; row >= 0; row-- {
 			i := row*width + col
@@ -47,17 +47,24 @@ func (s *FieldScene) depthBases(layerIdx int) []int {
 	return b
 }
 
-// playerBehindDepth は、マスiのかたまりより主人公が奥にいるか。
-func (s *FieldScene) playerBehindDepth(base []int, i int) bool {
+// playerFeetY は主人公の足もと(当たり判定の下の端)の高さ。
+func (s *FieldScene) playerFeetY() float64 {
 	_, _, _, bottom := s.collisionRectAt(s.px, s.py)
-	return bottom <= float64(base[i]*s.tileMap.TileHeight)+0.5
+	return bottom
+}
+
+// behindDepthRow は、足もとが feetY の主人公が、足もとの行が baseRow の
+// かたまりより奥にいるか。
+func behindDepthRow(feetY float64, baseRow, tileH int) bool {
+	return feetY <= float64(baseRow*tileH)+0.5
 }
 
 // drawDepthLayer は前後が入れ替わるレイヤーのうち、behind=true なら主人公が
 // 奥にいるかたまり(主人公の上に描く分)、false なら手前にいる分を描く。
 func (s *FieldScene) drawDepthLayer(screen *ebiten.Image, layerIdx int, behind bool, camX, camY float64) {
 	base := s.depthBases(layerIdx)
+	feetY, tileH := s.playerFeetY(), s.tileMap.TileHeight
 	s.drawTileLayerFiltered(screen, s.tileMap.Layers[layerIdx], camX, camY, func(i int) bool {
-		return s.playerBehindDepth(base, i) == behind
+		return behindDepthRow(feetY, base[i], tileH) == behind
 	})
 }

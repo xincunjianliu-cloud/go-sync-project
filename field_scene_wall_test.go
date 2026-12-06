@@ -136,7 +136,7 @@ func TestComputeWallKeyGroups(t *testing.T) {
 	tmap := TiledMap{
 		Layers: []TiledLayer{
 			{
-				Name: "events",
+				Name:       "events",
 				Properties: eventLayerProps,
 				Objects: []TiledObject{
 					{

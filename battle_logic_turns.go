@@ -390,6 +390,7 @@ func (s *BattleScene) tryStartNextActor() {
 		s.waitingActor = s.enemyActorIndex(bestEnemy)
 		s.enemyIsActing = true
 		s.enemyWindupTimer = enemyWindupDuration
+		s.chooseEnemyAction()
 	}
 }
 
@@ -577,6 +578,7 @@ func (s *BattleScene) updatePlayerMenu() Scene {
 	case cmdFlee:
 		s.game.Audio.PlaySEByKeyRepeated("dash", 3)
 		if rand.Intn(100) >= s.fleeSuccessRate() {
+			s.game.Audio.PlaySEByKey("error")
 			s.resetPlayerGaugeTo(p, fleeFailReturnPosition)
 			s.waitingActor = -1
 			s.battlePhase = phaseATB

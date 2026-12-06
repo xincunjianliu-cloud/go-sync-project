@@ -2,25 +2,13 @@
   "battle": {
     "commands": [
       {
-        "speaker": "SYSTEM_COMMAND",
-        "text": "PLAY_BGM_talk_tense"
-      },
-      {
         "speaker": "player1",
         "text": "あれが噂のボスか...油断するなよ！"
-      },
-      {
-        "speaker": "SYSTEM_COMMAND",
-        "text": "STOP_BGM"
       },
       {
         "speaker": "boss1",
         "text": "貴様...ここまで来るとはな",
         "expression": 2
-      },
-      {
-        "speaker": "SYSTEM_COMMAND",
-        "text": "STOP_BGM"
       },
       {
         "speaker": "player1",
@@ -35,16 +23,8 @@
   "clear": {
     "commands": [
       {
-        "speaker": "SYSTEM_COMMAND",
-        "text": "PLAY_BGM_talk_peaceful"
-      },
-      {
         "speaker": "boss1",
         "text": "馬鹿な...この俺が..."
-      },
-      {
-        "speaker": "SYSTEM_COMMAND",
-        "text": "STOP_BGM"
       },
       {
         "speaker": "player1",

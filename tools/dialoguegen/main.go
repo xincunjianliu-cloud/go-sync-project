@@ -29,28 +29,38 @@
 //
 //   - "story" (default): becomes assets/dialogues/story/<name>.json, and
 //     can hold any number of dialogue ids. Columns:
-//     id          required. The dialogue id (event_story_<id> in Tiled).
-//     Repeat it on every row of the same conversation.
-//     phase       "first" or "repeat" (default "first").
+//     id          The dialogue id (event_story_<id> in Tiled). A blank cell
+//     continues the id of the row above. "下書き" leaves that row and
+//     the blank-id rows under it out, up to the next id.
+//     phase       "first"/"1回目" or "repeat"/"2回目以降". A blank cell
+//     continues the phase of the row above when the id is the same,
+//     otherwise it is "first".
 //   - "boss": becomes assets/dialogues/<name>.json directly, and the tab
 //     name must be boss_1..boss_4 (one tab = one boss's whole file, no id
 //     column). Columns:
-//     phase       "battle" or "clear" (required).
+//     phase       "battle"/"戦闘前" or "clear"/"撃破後". A blank cell
+//     continues the row above (the first line must have one).
+//     "下書き" leaves rows out up to the next phase, like a story id.
 //
 // Both kinds share these columns (by header name, so reordering columns
-// in the sheet is fine):
+// in the sheet is fine). The words the sheet's dropdowns offer
+// (sheet_setup.gs) are accepted alongside the older codes:
 //
-//	speaker     blank = narration, or "player1"/"boss1"/a literal NPC name.
-//	expression  0=通常 1=笑顔 2=怒り 3=驚き (blank = 0).
+//	speaker     blank or "ナレーション" = narration. A party member's or
+//	            boss's name (game.go PlayerNames/BossNames) or
+//	            "player1"/"boss1"; anything else is a literal NPC name.
+//	expression  通常/笑顔/怒り/驚き or 0..3 (blank = 通常).
 //	text        the line. "/" or a newline in the cell breaks the line.
 //	bgm         A BGM key switches to that BGM from that line on, "stop" goes
 //	            silent, and a blank cell keeps whatever is playing. The map
-//	            BGM returns when the conversation ends.
-//	side        optional, 0 (left) or 1 (right); pins that speaker to a
-//	            side for this group (see MessageSystem.SpeakerSides).
+//	            BGM returns when the conversation ends. A "(…)" note after
+//	            the key, as in "talk_sad(悲しい)", is ignored.
+//	side        optional, 左/右 or 0/1; pins that speaker to a side for this
+//	            group (see MessageSystem.SpeakerSides).
 //	background  An assets/images/backgrounds/<key>.png key drawn full-screen
 //	            instead of the map from that line on, "map" goes back to the
 //	            map, and a blank cell keeps the current one (the map at first).
+//	            A "(…)" note after the key is ignored, as for bgm.
 //	title       A chapter title call ("第二章/水底の都": small upper line /
 //	            big lower line, or just one line) shown on a dark screen for
 //	            a few seconds before this row's line. The row's bgm and
@@ -77,6 +87,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 )
@@ -86,6 +97,7 @@ const (
 	storyOutputDir = "assets/dialogues/story"
 	bossOutputDir  = "assets/dialogues"
 	enemyStatsPath = "stats_generated.go"
+	gameNamesPath  = "game.go"
 )
 
 var validBossTabNames = map[string]bool{"boss_1": true, "boss_2": true, "boss_3": true, "boss_4": true}
@@ -206,6 +218,10 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("enemy names: %w", err)
 	}
+	speakerKeys, err = loadSpeakerKeys(gameNamesPath)
+	if err != nil {
+		return fmt.Errorf("character names: %w", err)
+	}
 
 	seenIDs := map[string]string{} // id -> which source defined it first
 	var indexNames []string
@@ -233,6 +249,7 @@ func run() error {
 				return fmt.Errorf("write %s: %w", outPath, err)
 			}
 			fmt.Printf("wrote %s\n", outPath)
+			printNPCNames(src.Name)
 			continue
 		}
 
@@ -259,6 +276,7 @@ func run() error {
 		}
 		indexNames = append(indexNames, src.Name+".json")
 		fmt.Printf("wrote %s (%d ids)\n", outPath, len(fileJSON))
+		printNPCNames(src.Name)
 	}
 
 	indexData, err := json.MarshalIndent(indexNames, "", "  ")
@@ -369,6 +387,7 @@ func (g *dialogueGroup) appendRow(title, bgm, background string, cmd dialogueCom
 	if cmd.Speaker != systemSpeaker {
 		cmd.Text = strings.TrimSpace(lineBreakMark.ReplaceAllString(cmd.Text, "\n"))
 	}
+	bgm, background = stripNote(bgm), stripNote(background)
 	switch {
 	case bgm == "":
 	case strings.EqualFold(bgm, "stop"):
@@ -461,6 +480,154 @@ func parseBattle(cellText string) (string, error) {
 	return "START_BATTLE_" + strings.Join(names, ","), nil
 }
 
+// speakerKeys maps a party member's or boss's display name to the key the
+// game uses for its portrait ("史郎" -> "player1"); see loadSpeakerKeys.
+var speakerKeys map[string]string
+
+var nameArrayPattern = regexp.MustCompile(`var (PlayerNames|BossNames) = \[[^\]]*\]string\{([^}]*)\}`)
+var quotedPattern = regexp.MustCompile(`"([^"]*)"`)
+
+// loadSpeakerKeys reads PlayerNames and BossNames out of game.go, so the
+// sheet can name the speaker the way the game shows it.
+func loadSpeakerKeys(path string) (map[string]string, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	keys := map[string]string{}
+	found := map[string]bool{}
+	for _, m := range nameArrayPattern.FindAllSubmatch(data, -1) {
+		prefix := "player"
+		if string(m[1]) == "BossNames" {
+			prefix = "boss"
+		}
+		found[string(m[1])] = true
+		for i, q := range quotedPattern.FindAllSubmatch(m[2], -1) {
+			keys[string(q[1])] = fmt.Sprintf("%s%d", prefix, i+1)
+		}
+	}
+	if !found["PlayerNames"] || !found["BossNames"] {
+		return nil, fmt.Errorf("PlayerNames/BossNames not found in %s", path)
+	}
+	return keys, nil
+}
+
+// narrationWord is what the speaker dropdown offers for narration, since a
+// dropdown can't offer a blank cell.
+const narrationWord = "ナレーション"
+
+// npcNames collects the speakers that weren't a known character, so run can
+// list them: a misspelled party member's name would otherwise silently
+// become an NPC without a portrait.
+var npcNames = map[string]bool{}
+
+func parseSpeaker(s string) string {
+	if s == narrationWord {
+		return ""
+	}
+	if key, ok := speakerKeys[s]; ok {
+		return key
+	}
+	if s != "" && !speakerKeyPattern.MatchString(s) && s != systemSpeaker {
+		npcNames[s] = true
+	}
+	return s
+}
+
+var speakerKeyPattern = regexp.MustCompile(`^(player|boss)[1-4]$`)
+
+// printNPCNames lists (and forgets) the NPC names one tab used.
+func printNPCNames(tab string) {
+	if len(npcNames) == 0 {
+		return
+	}
+	names := make([]string, 0, len(npcNames))
+	for n := range npcNames {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	fmt.Printf("  %s: 仲間・ボス以外の名前(立ち絵なし): %s\n", tab, strings.Join(names, ", "))
+	npcNames = map[string]bool{}
+}
+
+var expressionWords = map[string]int{"通常": 0, "笑顔": 1, "怒り": 2, "驚き": 3}
+
+func parseExpression(s string) (int, error) {
+	if s == "" {
+		return 0, nil
+	}
+	if v, ok := expressionWords[s]; ok {
+		return v, nil
+	}
+	v, err := strconv.Atoi(s)
+	if err != nil || v < 0 || v > 3 {
+		return 0, fmt.Errorf("expression は 通常/笑顔/怒り/驚き のどれかにしてください: %q", s)
+	}
+	return v, nil
+}
+
+var sideWords = map[string]int{"左": 0, "右": 1, "0": 0, "1": 1}
+
+// noteSuffix is a "(…)" note after a key, as the bgm dropdown shows it.
+var noteSuffix = regexp.MustCompile(`\s*[(（][^()（）]*[)）]\s*$`)
+
+func stripNote(s string) string {
+	return strings.TrimSpace(noteSuffix.ReplaceAllString(s, ""))
+}
+
+// lineColumns are the per-line columns both tab kinds share.
+type lineColumns struct{ speaker, expr, side, bgm, bg, title int }
+
+func findLineColumns(header []string) lineColumns {
+	return lineColumns{
+		speaker: columnIndex(header, "speaker"),
+		expr:    columnIndex(header, "expression"),
+		side:    columnIndex(header, "side"),
+		bgm:     columnIndex(header, "bgm"),
+		bg:      columnIndex(header, "background"),
+		title:   columnIndex(header, "title"),
+	}
+}
+
+// addLine appends one row's line (plus its title/bgm/background) to g and
+// records the speaker's side.
+func (g *dialogueGroup) addLine(row []string, c lineColumns, text string) error {
+	speaker := parseSpeaker(cell(row, c.speaker))
+	expr, err := parseExpression(cell(row, c.expr))
+	if err != nil {
+		return err
+	}
+	if err := g.appendRow(cell(row, c.title), cell(row, c.bgm), cell(row, c.bg), dialogueCommandJSON{Speaker: speaker, Text: text, Expression: expr}); err != nil {
+		return err
+	}
+	s := cell(row, c.side)
+	if s == "" {
+		return nil
+	}
+	if speaker == "" {
+		return fmt.Errorf("side を書いた行は speaker も書いてください")
+	}
+	side, ok := sideWords[s]
+	if !ok {
+		return fmt.Errorf("side は 左 か 右 にしてください: %q", s)
+	}
+	if g.sides == nil {
+		g.sides = map[string]int{}
+	}
+	if _, exists := g.sides[speaker]; !exists {
+		g.sides[speaker] = side
+	}
+	return nil
+}
+
+// draftWord in a story tab's id cell (a boss tab's phase cell) leaves that
+// row and the blank-id (blank-phase) rows under it out of the game, so the
+// writer can keep drafts in the tab. The next real id (phase) ends it.
+const draftWord = "下書き"
+
+var storyPhaseWords =map[string]string{"first": "first", "1回目": "first", "repeat": "repeat", "2回目以降": "repeat"}
+var bossPhaseWords = map[string]string{"battle": "battle", "戦闘前": "battle", "clear": "clear", "撃破後": "clear"}
+
 // buildFileJSON turns one CSV's rows (header included) into the id ->
 // {first, repeat} map that a story/<name>.json file holds.
 func buildFileJSON(rows [][]string) (map[string]storyDialogueFileJSON, error) {
@@ -476,49 +643,49 @@ func buildFileJSON(rows [][]string) (map[string]storyDialogueFileJSON, error) {
 		return nil, fmt.Errorf(`missing required column "text"`)
 	}
 	phaseCol := columnIndex(header, "phase")
-	speakerCol := columnIndex(header, "speaker")
-	exprCol := columnIndex(header, "expression")
-	bgmCol := columnIndex(header, "bgm")
-	sideCol := columnIndex(header, "side")
-	bgCol := columnIndex(header, "background")
 	battleCol := columnIndex(header, "battle")
-	titleCol := columnIndex(header, "title")
+	cols := findLineColumns(header)
 
 	groups := map[[2]string]*dialogueGroup{}
 	var order [][2]string
+	prevID, prevPhase := "", ""
+	drafting := false
 
 	for i, row := range data {
 		lineNo := i + 2 // 1-indexed, plus the header row
 		id := cell(row, idCol)
 		text := cell(row, textCol)
 		battle := cell(row, battleCol)
-		title := cell(row, titleCol)
-		if id == "" && text == "" && battle == "" && title == "" {
+		if id == "" && text == "" && battle == "" && cell(row, cols.title) == "" {
 			continue // tolerate a stray blank row from the spreadsheet
+		}
+		if id == draftWord {
+			drafting, prevID = true, ""
+			continue
+		}
+		if id == "" && drafting {
+			continue
+		}
+		drafting = false
+		if id == "" {
+			id = prevID
 		}
 		if id == "" {
 			fmt.Printf("warning: row %d: id is empty; row skipped (%q)\n", lineNo, text)
 			continue
 		}
 
-		phase := strings.ToLower(cell(row, phaseCol))
-		if phase == "" {
+		phaseCell := strings.ToLower(cell(row, phaseCol))
+		phase := storyPhaseWords[phaseCell]
+		switch {
+		case phaseCell == "" && id == prevID:
+			phase = prevPhase
+		case phaseCell == "":
 			phase = "first"
+		case phase == "":
+			return nil, fmt.Errorf(`row %d: phase は 1回目 か 2回目以降 にしてください: %q`, lineNo, phaseCell)
 		}
-		if phase != "first" && phase != "repeat" {
-			return nil, fmt.Errorf(`row %d: phase must be "first" or "repeat", got %q`, lineNo, phase)
-		}
-
-		speaker := cell(row, speakerCol)
-
-		expr := 0
-		if s := cell(row, exprCol); s != "" {
-			v, err := strconv.Atoi(s)
-			if err != nil {
-				return nil, fmt.Errorf("row %d: expression %q is not a number", lineNo, s)
-			}
-			expr = v
-		}
+		prevID, prevPhase = id, phase
 
 		key := [2]string{id, phase}
 		g, ok := groups[key]
@@ -527,24 +694,8 @@ func buildFileJSON(rows [][]string) (map[string]storyDialogueFileJSON, error) {
 			groups[key] = g
 			order = append(order, key)
 		}
-		if err := g.appendRow(title, cell(row, bgmCol), cell(row, bgCol), dialogueCommandJSON{Speaker: speaker, Text: text, Expression: expr}); err != nil {
+		if err := g.addLine(row, cols, text); err != nil {
 			return nil, fmt.Errorf("row %d: %w", lineNo, err)
-		}
-
-		if s := cell(row, sideCol); s != "" {
-			if speaker == "" {
-				return nil, fmt.Errorf("row %d: side is set but speaker is empty", lineNo)
-			}
-			side, err := strconv.Atoi(s)
-			if err != nil || (side != 0 && side != 1) {
-				return nil, fmt.Errorf("row %d: side must be 0 or 1, got %q", lineNo, s)
-			}
-			if g.sides == nil {
-				g.sides = map[string]int{}
-			}
-			if _, exists := g.sides[speaker]; !exists {
-				g.sides[speaker] = side
-			}
 		}
 		if battle != "" {
 			command, err := parseBattle(battle)
@@ -584,66 +735,47 @@ func buildBossFileJSON(rows [][]string) (bossDialogueFileJSON, error) {
 		return bossDialogueFileJSON{}, fmt.Errorf(`missing required column "text"`)
 	}
 	phaseCol := columnIndex(header, "phase")
-	speakerCol := columnIndex(header, "speaker")
-	exprCol := columnIndex(header, "expression")
-	bgmCol := columnIndex(header, "bgm")
-	sideCol := columnIndex(header, "side")
-	bgCol := columnIndex(header, "background")
-
 	battleCol := columnIndex(header, "battle")
-	titleCol := columnIndex(header, "title")
+	cols := findLineColumns(header)
 
 	groups := map[string]*dialogueGroup{}
+	prevPhase := ""
+	drafting := false
 
 	for i, row := range data {
 		lineNo := i + 2
+		text := cell(row, textCol)
+		phaseCell := strings.ToLower(cell(row, phaseCol))
+		if phaseCell == draftWord {
+			drafting = true
+			continue
+		}
+		if phaseCell == "" && drafting {
+			continue
+		}
+		drafting = false
 		if cell(row, battleCol) != "" {
 			return bossDialogueFileJSON{}, fmt.Errorf("row %d: battle列はボスタブでは使えません(会話の後に自動でボス戦になります)", lineNo)
 		}
-		text := cell(row, textCol)
-		title := cell(row, titleCol)
-		phase := strings.ToLower(cell(row, phaseCol))
-		if phase == "" && text == "" && title == "" {
+		if phaseCell == "" && text == "" && cell(row, cols.title) == "" {
 			continue // tolerate a stray blank row from the spreadsheet
 		}
-		if phase != "battle" && phase != "clear" {
-			return bossDialogueFileJSON{}, fmt.Errorf(`row %d: phase must be "battle" or "clear", got %q`, lineNo, phase)
+		phase := bossPhaseWords[phaseCell]
+		if phaseCell == "" {
+			phase = prevPhase
 		}
-
-		speaker := cell(row, speakerCol)
-
-		expr := 0
-		if s := cell(row, exprCol); s != "" {
-			v, err := strconv.Atoi(s)
-			if err != nil {
-				return bossDialogueFileJSON{}, fmt.Errorf("row %d: expression %q is not a number", lineNo, s)
-			}
-			expr = v
+		if phase == "" {
+			return bossDialogueFileJSON{}, fmt.Errorf(`row %d: phase は 戦闘前 か 撃破後 にしてください(最初の行は空欄にできません): %q`, lineNo, phaseCell)
 		}
+		prevPhase = phase
 
 		g, ok := groups[phase]
 		if !ok {
 			g = &dialogueGroup{}
 			groups[phase] = g
 		}
-		if err := g.appendRow(title, cell(row, bgmCol), cell(row, bgCol), dialogueCommandJSON{Speaker: speaker, Text: text, Expression: expr}); err != nil {
+		if err := g.addLine(row, cols, text); err != nil {
 			return bossDialogueFileJSON{}, fmt.Errorf("row %d: %w", lineNo, err)
-		}
-
-		if s := cell(row, sideCol); s != "" {
-			if speaker == "" {
-				return bossDialogueFileJSON{}, fmt.Errorf("row %d: side is set but speaker is empty", lineNo)
-			}
-			side, err := strconv.Atoi(s)
-			if err != nil || (side != 0 && side != 1) {
-				return bossDialogueFileJSON{}, fmt.Errorf("row %d: side must be 0 or 1, got %q", lineNo, s)
-			}
-			if g.sides == nil {
-				g.sides = map[string]int{}
-			}
-			if _, exists := g.sides[speaker]; !exists {
-				g.sides[speaker] = side
-			}
 		}
 	}
 

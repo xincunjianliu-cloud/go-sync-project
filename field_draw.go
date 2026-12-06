@@ -371,19 +371,18 @@ func (s *FieldScene) drawMapEvents(screen *ebiten.Image, camX, camY float64) {
 func (s *FieldScene) drawEnemiesAndPlayer(screen *ebiten.Image, camX, camY float64) {
 	for _, e := range s.enemies {
 		if idx, ok := bossIndexFromEnemyType(e.Type); ok {
+			// スプライトシートを左右に二等分し、左半分と右半分を交互に出す。
+			sheet := s.game.BossSpriteSheets[idx]
 			bossFrame := int((ebiten.Tick() / 20) % 2)
-			bossW := 64
-			bossH := 96
-
-			bossSx := bossFrame * bossW
-			bossSy := 0
-
-			rect := image.Rect(bossSx, bossSy, bossSx+bossW, bossSy+bossH)
+			b := sheet.Bounds()
+			bossW := b.Dx() / 2
+			bossSx := b.Min.X + bossFrame*bossW
+			rect := image.Rect(bossSx, b.Min.Y, bossSx+bossW, b.Max.Y)
 
 			opB := &ebiten.DrawImageOptions{}
 			opB.GeoM.Translate(e.x+camX, (e.y-16)+camY)
 
-			screen.DrawImage(s.game.BossSpriteSheets[idx].SubImage(rect).(*ebiten.Image), opB)
+			screen.DrawImage(sheet.SubImage(rect).(*ebiten.Image), opB)
 		}
 	}
 
@@ -705,12 +704,12 @@ func (s *FieldScene) drawPrompt(screen *ebiten.Image, label string) {
 }
 
 const (
-	enemyBaseX = 200.0
+	enemyBaseX = 170.0
 	partyBaseY = 127.0
 
 	partyLikeSpacingY = 52.0
 
-	enemyZigzagSpacingX = 30.0
+	enemyZigzagSpacingX = 45.0
 
 	enemyCenterRefX = enemyBaseX
 	enemyCenterRefY = partyBaseY + float64(maxEnemies-1)/2.0*partyLikeSpacingY + spriteFrameH

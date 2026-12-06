@@ -3,128 +3,31 @@
     "first": {
       "commands": [
         {
+          "speaker": "SYSTEM_COMMAND",
+          "text": "PLAY_BGM_talk_peaceful"
+        },
+        {
           "speaker": "player1",
-          "text": "テスト"
+          "text": "ーーここは廃校"
         },
         {
           "speaker": "player3",
-          "text": "テスト"
+          "text": "学校内を探索して"
         },
         {
           "speaker": "player2",
-          "text": "テスト"
-        },
-        {
-          "speaker": "SYSTEM_COMMAND",
-          "text": "SET_BACKGROUND_"
+          "text": "迫りくる敵を"
         },
         {
           "speaker": "player4",
-          "text": "テスト"
-        },
-        {
-          "speaker": "",
-          "text": ""
-        },
-        {
-          "speaker": "",
-          "text": ""
-        },
-        {
-          "speaker": "",
-          "text": ""
-        },
-        {
-          "speaker": "",
-          "text": ""
-        },
-        {
-          "speaker": "",
-          "text": ""
-        },
-        {
-          "speaker": "",
-          "text": ""
-        },
-        {
-          "speaker": "",
-          "text": ""
-        },
-        {
-          "speaker": "",
-          "text": ""
-        },
-        {
-          "speaker": "",
-          "text": ""
-        },
-        {
-          "speaker": "",
-          "text": ""
-        },
-        {
-          "speaker": "",
-          "text": ""
-        },
-        {
-          "speaker": "",
-          "text": ""
-        },
-        {
-          "speaker": "",
-          "text": ""
-        },
-        {
-          "speaker": "",
-          "text": ""
-        },
-        {
-          "speaker": "",
-          "text": ""
-        },
-        {
-          "speaker": "",
-          "text": ""
-        },
-        {
-          "speaker": "",
-          "text": ""
-        },
-        {
-          "speaker": "",
-          "text": ""
-        },
-        {
-          "speaker": "",
-          "text": ""
-        },
-        {
-          "speaker": "",
-          "text": ""
-        },
-        {
-          "speaker": "",
-          "text": ""
-        },
-        {
-          "speaker": "",
-          "text": ""
-        },
-        {
-          "speaker": "",
-          "text": ""
-        },
-        {
-          "speaker": "",
-          "text": ""
-        },
-        {
-          "speaker": "",
-          "text": ""
+          "text": "迎え撃て！！"
         }
       ],
       "speakerSlots": {
-        "player1": 0
+        "player1": 0,
+        "player2": 0,
+        "player3": 1,
+        "player4": 1
       },
       "background": "黒背景"
     }

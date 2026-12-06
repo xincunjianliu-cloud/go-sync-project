@@ -1,6 +1,6 @@
 {
-  "playerStatsURL": "https://docs.google.com/spreadsheets/d/e/2PACX-1vRjQcEb10R-xIyXY07Z0Wg0pn8hU1lBtHAckZPtU0U8Fmk_45ZCEdJLLmx2dIcG-_C4h1st94FhYKcs/pub?gid=0&single=true&output=csv",
-  "playerExpURL": "https://docs.google.com/spreadsheets/d/e/2PACX-1vRjQcEb10R-xIyXY07Z0Wg0pn8hU1lBtHAckZPtU0U8Fmk_45ZCEdJLLmx2dIcG-_C4h1st94FhYKcs/pub?gid=1281016181&single=true&output=csv",
-  "enemiesURL": "https://docs.google.com/spreadsheets/d/e/2PACX-1vRjQcEb10R-xIyXY07Z0Wg0pn8hU1lBtHAckZPtU0U8Fmk_45ZCEdJLLmx2dIcG-_C4h1st94FhYKcs/pub?gid=1910187799&single=true&output=csv",
-  "bossesURL": "https://docs.google.com/spreadsheets/d/e/2PACX-1vRjQcEb10R-xIyXY07Z0Wg0pn8hU1lBtHAckZPtU0U8Fmk_45ZCEdJLLmx2dIcG-_C4h1st94FhYKcs/pub?gid=1436238342&single=true&output=csv"
+  "playerStatsURL": "https://docs.google.com/spreadsheets/d/e/2PACX-1vR2mz9TD0ChCgsN4frMmTDsMrGL1OjMwDzySmt0qkS4Nv-hGxJU2QjSyn6yzXnmhw/pub?gid=1111072202&single=true&output=csv",
+  "playerExpURL": "https://docs.google.com/spreadsheets/d/e/2PACX-1vR2mz9TD0ChCgsN4frMmTDsMrGL1OjMwDzySmt0qkS4Nv-hGxJU2QjSyn6yzXnmhw/pub?gid=565744184&single=true&output=csv",
+  "enemiesURL": "https://docs.google.com/spreadsheets/d/e/2PACX-1vR2mz9TD0ChCgsN4frMmTDsMrGL1OjMwDzySmt0qkS4Nv-hGxJU2QjSyn6yzXnmhw/pub?gid=434068228&single=true&output=csv",
+  "bossesURL": "https://docs.google.com/spreadsheets/d/e/2PACX-1vR2mz9TD0ChCgsN4frMmTDsMrGL1OjMwDzySmt0qkS4Nv-hGxJU2QjSyn6yzXnmhw/pub?gid=950541451&single=true&output=csv"
 }

@@ -1073,7 +1073,7 @@ func (s *FieldScene) leverReachObj(obj TiledObject) TiledObject {
 		return obj
 	}
 	bottom := obj.Y + obj.Height
-	for k := 0; k < leverMaxWallTiles; k++ {
+	for k := range leverMaxWallTiles {
 		// 1マスの内側を少し狭めて、となりのマスの壁を拾わないようにする。
 		top := bottom + float64(k)*th
 		if !s.rectHitsTerrain(obj.X+1, top+1, obj.X+obj.Width-1, top+th-1) {
