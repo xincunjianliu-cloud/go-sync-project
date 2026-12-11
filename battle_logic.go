@@ -589,6 +589,9 @@ func (s *BattleScene) Update(dt float64) Scene {
 		if s.enemyActionWaitTimer <= 0 {
 			s.enemyActionWaitTimer = 0
 			if s.enemyIsActing {
+				if s.startEnemyRepeat() {
+					return s
+				}
 				s.enemyIsActing = false
 				s.resetEnemyGaugeTo(s.actingEnemySlot, s.enemyActionReturnPosition)
 			}

@@ -2,5 +2,8 @@
   "playerStatsURL": "https://docs.google.com/spreadsheets/d/e/2PACX-1vR2mz9TD0ChCgsN4frMmTDsMrGL1OjMwDzySmt0qkS4Nv-hGxJU2QjSyn6yzXnmhw/pub?gid=1111072202&single=true&output=csv",
   "playerExpURL": "https://docs.google.com/spreadsheets/d/e/2PACX-1vR2mz9TD0ChCgsN4frMmTDsMrGL1OjMwDzySmt0qkS4Nv-hGxJU2QjSyn6yzXnmhw/pub?gid=565744184&single=true&output=csv",
   "enemiesURL": "https://docs.google.com/spreadsheets/d/e/2PACX-1vR2mz9TD0ChCgsN4frMmTDsMrGL1OjMwDzySmt0qkS4Nv-hGxJU2QjSyn6yzXnmhw/pub?gid=434068228&single=true&output=csv",
-  "bossesURL": "https://docs.google.com/spreadsheets/d/e/2PACX-1vR2mz9TD0ChCgsN4frMmTDsMrGL1OjMwDzySmt0qkS4Nv-hGxJU2QjSyn6yzXnmhw/pub?gid=950541451&single=true&output=csv"
+  "bossesURL": "https://docs.google.com/spreadsheets/d/e/2PACX-1vR2mz9TD0ChCgsN4frMmTDsMrGL1OjMwDzySmt0qkS4Nv-hGxJU2QjSyn6yzXnmhw/pub?gid=950541451&single=true&output=csv",
+  "enemySkillsURL": "",
+  "partySkillsURL": "",
+  "itemsURL": ""
 }

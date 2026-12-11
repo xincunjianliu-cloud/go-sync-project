@@ -2,6 +2,7 @@ package main
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -23,12 +24,26 @@ func (s *FieldScene) currentBGM() string {
 	return s.msgBGM
 }
 
-// isStageCommand は曲・背景を切り替える命令かを返す。
+// isStageCommand は曲・背景・立ち位置を切り替える命令かを返す。
 func isStageCommand(cmd EventCommand) bool {
 	return cmd.Speaker == systemSpeaker &&
 		(cmd.Text == cmdStopBGM ||
 			strings.HasPrefix(cmd.Text, cmdPlayBGMPrefix) ||
-			strings.HasPrefix(cmd.Text, cmdSetBackgroundPrefix))
+			strings.HasPrefix(cmd.Text, cmdSetBackgroundPrefix) ||
+			strings.HasPrefix(cmd.Text, cmdSetSidePrefix))
+}
+
+// parseSetSide は"<位置>_<話者>"を読む。話者はJSON上のキー("player1"など)。
+func parseSetSide(spec string) (speaker string, side int, ok bool) {
+	pos, key, found := strings.Cut(spec, "_")
+	if !found || key == "" {
+		return "", 0, false
+	}
+	side, err := strconv.Atoi(pos)
+	if err != nil || side < slotLeft || side > slotCenter {
+		return "", 0, false
+	}
+	return resolveSpeaker(key), side, true
 }
 
 // hasDialogueContent は台詞か、戦闘・エンディングの開始が1つでもあるかを返す。
@@ -41,7 +56,11 @@ func hasDialogueContent(cmds []EventCommand) bool {
 func (s *FieldScene) applyStageCommands() {
 	for s.msgIndex < len(s.msgTexts) && isStageCommand(s.msgTexts[s.msgIndex]) {
 		text := s.msgTexts[s.msgIndex].Text
-		if key, ok := strings.CutPrefix(text, cmdSetBackgroundPrefix); ok {
+		if spec, ok := strings.CutPrefix(text, cmdSetSidePrefix); ok {
+			if speaker, side, valid := parseSetSide(spec); valid {
+				s.msg.SetSpeakerSide(speaker, side)
+			}
+		} else if key, ok := strings.CutPrefix(text, cmdSetBackgroundPrefix); ok {
 			s.msgBackground = key
 		} else if key, ok := strings.CutPrefix(text, cmdPlayBGMPrefix); ok {
 			if path, found := resolveBGMKey(key); found {

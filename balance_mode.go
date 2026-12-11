@@ -4,6 +4,7 @@ import (
 	_ "embed"
 	"encoding/json"
 	"errors"
+	"maps"
 	"reflect"
 	"slices"
 	"strings"
@@ -45,7 +46,7 @@ func loadStatSheet() (*statsheet.Data, error) {
 	if err != nil {
 		return nil, err
 	}
-	data, err := statsheet.Load(cfg, fetchStatSheet, enemySkillIDByName)
+	data, err := statsheet.Load(cfg, fetchStatSheet, gameSheetInfo())
 	if err != nil {
 		return nil, err
 	}
@@ -89,9 +90,16 @@ func applyStatSheet(data *statsheet.Data) (changed bool) {
 			players[lv][i] = PlayerStats(p)
 		}
 	}
+	items, enemyDropTable, bossDropTable := ItemDatabase, enemyDrops, bossDrops
+	if data.Items != nil {
+		items = sheetItems(data.Items)
+	}
+	if data.Drops != nil {
+		enemyDropTable, bossDropTable = sheetDrops(data.Drops)
+	}
 	enemies := make([]EnemyStats, len(data.Enemies))
 	for i, e := range data.Enemies {
-		enemies[i] = sheetEnemyStats(e, e.Name, enemyDrops[e.Name])
+		enemies[i] = sheetEnemyStats(e, e.Name, enemyDropTable[e.Name])
 	}
 	bosses := make(map[string]EnemyStats, len(data.Bosses))
 	for _, b := range data.Bosses {
@@ -99,25 +107,188 @@ func applyStatSheet(data *statsheet.Data) (changed bool) {
 		if !ok {
 			continue
 		}
-		bosses[b.Name] = sheetEnemyStats(b, BossNames[idx], bossDrops[b.Name])
+		bosses[b.Name] = sheetEnemyStats(b, BossNames[idx], bossDropTable[b.Name])
+	}
+
+	skills := enemySkillTable
+	if data.EnemySkills != nil {
+		skills = make(map[string]EnemySkill, len(data.EnemySkills))
+		for _, sk := range data.EnemySkills {
+			skills[sk.Name] = sheetEnemySkill(sk)
+		}
+	}
+	party := characterSkillSets
+	if data.PartySkills != nil {
+		for i := range party {
+			party[i] = sheetPartySkills(data.PartySkills[i])
+		}
 	}
 
 	changed = players != PlayerStatsByLevel || data.ExpToNext != PlayerExpToNextByLevel ||
-		!reflect.DeepEqual(enemies, EnemyDatabase) || !reflect.DeepEqual(bosses, BossDatabase)
+		!reflect.DeepEqual(enemies, EnemyDatabase) || !reflect.DeepEqual(bosses, BossDatabase) ||
+		!reflect.DeepEqual(skills, enemySkillTable) || !reflect.DeepEqual(party, characterSkillSets) ||
+		!reflect.DeepEqual(items, ItemDatabase)
 	PlayerStatsByLevel = players
 	PlayerExpToNextByLevel = data.ExpToNext
 	EnemyDatabase = enemies
 	BossDatabase = bosses
+	enemySkillTable = skills
+	characterSkillSets = party
+	ItemDatabase = items
+	enemyDrops, bossDrops = enemyDropTable, bossDropTable
 	return changed
 }
+
+var sheetItemTargets = map[string]SkillTarget{
+	statsheet.TargetSingle: TargetSingle,
+	statsheet.TargetAll:    TargetAll,
+	statsheet.TargetBoth:   TargetBoth,
+	statsheet.TargetNone:   TargetOther,
+}
+
+// sheetItems はアイテムのシートの行をゲームのアイテムにする。tools/genstats
+// が items_generated.go に書くものと同じになること(TestItemSheetRoundTrip)。
+func sheetItems(rows []statsheet.Item) []ItemDef {
+	out := make([]ItemDef, len(rows))
+	for i, it := range rows {
+		out[i] = ItemDef{
+			ID: it.ID, Name: it.Name, Description: it.Description, Target: sheetItemTargets[it.Target],
+			HealHP: it.HealHP, HealHPPercent: it.HealHPPercent, HealMP: it.HealMP, HealMPPercent: it.HealMPPercent,
+			Revive: it.Revive, CureDebuff: it.CureDebuff, GaugePoint: it.TP, ReturnPosition: atbMax - float64(it.CT),
+			DoubleEXP: it.DoubleEXP, GuaranteedEscape: it.Escape, NextActionCTReduction: it.CTHalf,
+			UsableInField: it.Field, UsableInBattle: it.Battle,
+		}
+	}
+	return out
+}
+
+// sheetDrops はドロップのシートを、敵の名前→ドロップと "boss_N"→ドロップに分ける。
+func sheetDrops(rows map[string][]statsheet.Drop) (enemy, boss map[string][]ItemDrop) {
+	enemy, boss = map[string][]ItemDrop{}, map[string][]ItemDrop{}
+	for key, list := range rows {
+		drops := make([]ItemDrop, len(list))
+		for i, d := range list {
+			drops[i] = ItemDrop{ItemID: d.ItemID, Percent: d.Percent, MinCount: d.Min, MaxCount: d.Max}
+		}
+		if _, ok := bossIndexFromEnemyType(key); ok {
+			boss[key] = drops
+		} else {
+			enemy[key] = drops
+		}
+	}
+	return enemy, boss
+}
+
+// builtinItems はゲームに入っているアイテム。IDはセーブデータや宝箱と
+// つながっているので、お試しモードでもシートから消せない。
+var builtinItems = func() []statsheet.GameItem {
+	out := make([]statsheet.GameItem, len(ItemDatabase))
+	for i, it := range ItemDatabase {
+		out[i] = statsheet.GameItem{ID: it.ID, Name: it.Name}
+	}
+	return out
+}()
 
 func sheetEnemyStats(e statsheet.Enemy, name string, drops []ItemDrop) EnemyStats {
 	return EnemyStats{
 		Name: name, Lv: e.Lv, Exp: e.Exp, HP: e.HP, MP: e.MP,
 		PhysAtk: e.PhysAtk, MagicAtk: e.MagicAtk, PhysDef: e.PhysDef, MagicDef: e.MagicDef,
 		Spd: e.Spd, SP: e.SP, Element: sheetElements[e.Element], ElementResist: e.Resist,
-		Drops: drops, SkillIDs: e.Skills,
+		Drops: drops, Skills: e.Skills,
 	}
+}
+
+// sheetDebuffs は効果の列で下げる能力(statsheet.DebuffStats)の、ゲームでの効果。
+var sheetDebuffs = map[string]EffectType{
+	"物攻": EffectDebuffPhysAtk,
+	"魔攻": EffectDebuffMagicAtk,
+	"攻撃": EffectDebuffAtk,
+	"物防": EffectDebuffPhysicalDef,
+	"魔防": EffectDebuffMagicDef,
+	"防御": EffectDebuffDefBoth,
+}
+
+// sheetBuffs は効果の列で上げる能力(statsheet.BuffStats)の、ゲームでの効果。
+var sheetBuffs = map[string]EffectType{
+	"物攻": EffectBuffPhysAtkUp,
+	"攻撃": EffectBuffAtkUp,
+	"物防": EffectBuffPhysDefUp,
+	"防御": EffectBuffDefBothUp,
+}
+
+var sheetTargets = map[string]SkillTarget{
+	statsheet.TargetSingle: TargetSingle,
+	statsheet.TargetAll:    TargetAll,
+	statsheet.TargetBoth:   TargetBoth,
+	statsheet.TargetSelf:   TargetSelf,
+}
+
+// sheetPartySkills は味方の技のシートの1キャラ分を、取り込み
+// (tools/genstats)と同じ形の技にする。
+func sheetPartySkills(rows []statsheet.PartySkill) []SkillDef {
+	out := make([]SkillDef, len(rows))
+	for i, sk := range rows {
+		out[i] = SkillDef{Name: sk.Name, UnlockLevel: sk.UnlockLevel, Levels: make([]SkillLevelData, len(sk.Levels))}
+		for lv, l := range sk.Levels {
+			out[i].Levels[lv] = sheetPartySkillLevel(l)
+		}
+	}
+	return out
+}
+
+func sheetPartySkillLevel(l statsheet.PartySkillLevel) SkillLevelData {
+	d := SkillLevelData{
+		Description: l.Description, Target: sheetTargets[l.Target],
+		PowerSingle: l.PowerSingle, PowerAll: l.PowerAll,
+		HealMultiplierSingle: l.HealSingle, HealMultiplierAll: l.HealAll,
+		MPCost: l.MP, ReturnPosition: atbMax - float64(l.CT), GaugePoint: l.TP, UpgradeSP: l.SP,
+		StatBonus: PlayerStats(l.StatBonus),
+		Knockback: float64(l.Knockback), KnockbackPerTG: float64(l.KnockbackPerTG),
+		TGPowerLevel: l.TGPowerLevel, TGPowerSingle: l.TGPowerSingle, TGPowerAll: l.TGPowerAll,
+		TGMPHealLevel: l.TGMPHealLevel, MPHealSingle: l.MPHealSingle, MPHealAll: l.MPHealAll,
+		Scan: l.Scan, NonLethal: l.NonLethal, CritVsDefDown: l.CritVsDefDown,
+		ReviveHPPercent: l.ReviveHPPercent, DrainDivisor: l.DrainDivisor, DrainMax: l.DrainMax,
+		CoverCount: l.CoverCount, CounterSeconds: float64(l.CounterSeconds), CounterBonus: l.CounterBonus,
+		GuardHPPercent: l.GuardHPPercent, GuardCount: l.GuardCount,
+	}
+	d.IsHeal = l.HealSingle > 0 || l.HealAll > 0
+	// 回復と復活は、味方を選ぶのがその技の決まり。
+	d.Ally = l.Ally && !d.IsHeal && l.ReviveHPPercent == 0
+	d.Element = sheetElements[l.Element]
+	switch {
+	case d.Element != ElemPhysicalNone:
+		d.Physical = !l.Magic
+	case l.Magic:
+		d.Element = ElemMagicNone
+	}
+	for _, e := range l.Effects {
+		t := sheetDebuffs[e.Stat]
+		if e.Up {
+			t = sheetBuffs[e.Stat]
+		}
+		d.Effects = append(d.Effects, SkillEffect{Type: t, Percent: e.Percent, PercentAll: e.PercentAll, Seconds: float64(e.Seconds)})
+	}
+	return d
+}
+
+// sheetEnemySkill は敵の技のシートの1行を、取り込み(tools/genstats)と同じ
+// 形の技にする。
+func sheetEnemySkill(sk statsheet.EnemySkill) EnemySkill {
+	out := EnemySkill{
+		Name: sk.Name, Target: TargetSingle, Element: ElemPhysicalNone,
+		Power: sk.Power, MPCost: sk.MP, ReturnPosition: float64(100 - sk.CT),
+		Knockback: float64(sk.Knockback), Repeat: sk.Repeat, Chance: sk.Chance,
+	}
+	if sk.All {
+		out.Target = TargetAll
+	}
+	if sk.Magic {
+		out.Element = ElemMagicNone
+	}
+	for _, d := range sk.Debuffs {
+		out.Effects = append(out.Effects, SkillEffect{Type: sheetDebuffs[d.Stat], Percent: d.Percent, Seconds: float64(d.Seconds)})
+	}
+	return out
 }
 
 // balanceSetup は戦う条件。シートを直しにアプリを切り替えるとブラウザが
@@ -347,12 +518,17 @@ func defaultBalanceEnemy() string {
 	return EnemyDatabase[0].Name
 }
 
-// enemySkillIDByName はシートの技の列に書いた技の名前から、技のIDを探す。
-func enemySkillIDByName(name string) (string, bool) {
-	for id, sk := range enemySkillTable {
-		if sk.Name == name {
-			return id, true
-		}
+// gameSheetInfo はゲームに今入っている技。シートと照らし合わせるのに使う。
+// 味方の技の名前は、絵と音の表(partySkillSpriteRow)にあるもの。
+func gameSheetInfo() statsheet.Game {
+	game := statsheet.Game{EnemySkills: make(map[string]int, len(enemySkillTable)), Items: builtinItems}
+	for name, sk := range enemySkillTable {
+		game.EnemySkills[name] = sk.Chance
 	}
-	return "", false
+	for i, rows := range partySkillSpriteRow {
+		names := slices.Collect(maps.Keys(rows))
+		slices.SortFunc(names, func(a, b string) int { return rows[a] - rows[b] })
+		game.PartySkills[i] = names
+	}
+	return game
 }

@@ -8,7 +8,6 @@ import (
 	"encoding/csv"
 	"encoding/json"
 	"fmt"
-
 	"strconv"
 	"strings"
 )
@@ -18,13 +17,17 @@ const (
 	PartySize    = 4  // battle_types.goのpartySizeと合わせる
 )
 
-// Config は4枚のシートの場所(公開したCSVのURLか、ファイルのパス)。
-// tools/genstats/config.json の中身。
+// Config はシートの場所(公開したCSVのURLか、ファイルのパス)。
+// tools/genstats/config.json の中身。EnemySkillsURL・PartySkillsURL・
+// ItemsURL が空のあいだは、そのシートを読まず、ゲームに今入っているもののまま。
 type Config struct {
 	PlayerStatsURL string `json:"playerStatsURL"`
 	PlayerExpURL   string `json:"playerExpURL"`
 	EnemiesURL     string `json:"enemiesURL"`
 	BossesURL      string `json:"bossesURL"`
+	EnemySkillsURL string `json:"enemySkillsURL"`
+	PartySkillsURL string `json:"partySkillsURL"`
+	ItemsURL       string `json:"itemsURL"`
 }
 
 // Player は味方1人の、あるレベルでの能力。
@@ -39,17 +42,41 @@ type Enemy struct {
 	HP, MP, PhysAtk, MagicAtk int
 	PhysDef, MagicDef         int
 	Spd, SP                   int
-	Element                   string // none / fire / lightning / ice / wind
-	Resist                    [4]int // 火・雷・氷・風
-	Skills                    []string
+	Element                   string   // none / fire / lightning / ice / wind
+	Resist                    [4]int   // 火・雷・氷・風
+	Skills                    []string // 技の名前
+	Drops                     []Drop   // 倒したときに落とすアイテム
 }
 
-// Data は4枚のシートの中身。
+// Data はシートの中身。EnemySkills・PartySkills・Items は、そのシートを
+// 読まなかったときnil。Drops は、敵・ボスのシートにドロップの列が無いときnil。
 type Data struct {
-	Players   [PlayerLevels][PartySize]Player
-	ExpToNext [PlayerLevels]int
-	Enemies   []Enemy
-	Bosses    []Enemy
+	Players     [PlayerLevels][PartySize]Player
+	ExpToNext   [PlayerLevels]int
+	Enemies     []Enemy
+	Bosses      []Enemy
+	EnemySkills []EnemySkill
+	PartySkills [][]PartySkill // キャラごと(SlotNamesの順)
+	Items       []Item
+	Drops       map[string][]Drop // 敵の名前か"boss_N"→落とすアイテム(シートの順)
+	// Unsupported は効果の列の、ゲームがまだできない書き方。まちがい
+	// (Problems)とちがって読むのは止めない。お試しモードでは知らせるだけで
+	// その効果は無いものとして戦え、取り込みでは止める。
+	Unsupported []string
+}
+
+// Game はゲームに今入っているもの。技のシートを照らし合わせるのに使う。
+type Game struct {
+	// EnemySkills は敵の技の名前→発動条件の%。敵の技のシートを読まない
+	// とき、敵とボスの技の列をこれと照らし合わせる。
+	EnemySkills map[string]int
+	// PartySkills はキャラごとの技の名前。技の絵・音・セーブデータが名前で
+	// つながっているので、味方の技のシートはちょうどこの技を並べる。
+	PartySkills [PartySize][]string
+	// Items はアイテム(並びはゲームの順)。アイテムのシートはこのIDを
+	// 消せない。アイテムのシートを読まないとき、ドロップのシートのアイテム
+	// をこれと照らし合わせる。
+	Items []GameItem
 }
 
 // Problems はシートのまちがいの一覧。1つ目で止めずに全部集めるので、
@@ -62,7 +89,8 @@ func (p Problems) Error() string { return strings.Join(p, "\n") }
 // 「火耐性(マイナスで弱点)」のように書ける。ここに無い見出しの列(計算用・
 // メモ)は読まない。
 type column struct {
-	key string
+	key      string
+	optional bool // 無くてもよい列
 }
 
 func cols(keys ...string) []column {
@@ -78,8 +106,10 @@ var (
 	enemyKeys     = append(append([]string{"レベル", "経験値"}, statKeys...), "SP", "属性", "火耐性", "雷耐性", "氷耐性", "風耐性", "技")
 	playerColumns = cols(append(append([]string{"キャラ", "レベル"}, statKeys...), "運")...)
 	expColumns    = cols("レベル", "次のレベルまで")
-	enemyColumns  = cols(append([]string{"名前"}, enemyKeys...)...)
-	bossColumns   = cols(append([]string{"ボス"}, enemyKeys...)...)
+	// ドロップの列が無い敵・ボスのシートは、ゲームに今入っているドロップのまま。
+	dropColumns  = []column{{key: "ドロップ", optional: true}, {key: "ドロップ確率", optional: true}, {key: "ドロップ個数", optional: true}}
+	enemyColumns = append(cols(append([]string{"名前"}, enemyKeys...)...), dropColumns...)
+	bossColumns  = append(cols(append([]string{"ボス"}, enemyKeys...)...), dropColumns...)
 )
 
 // SlotNames はキャラの列に書く名前(パーティの1人目から順に)。
@@ -97,17 +127,19 @@ func LoadConfig(data []byte) (Config, error) {
 	return cfg, err
 }
 
-// Load は4枚のシートをfetchで取ってきて読み取る。skillIDは技の名前から
-// ゲームの技のIDを返す(無ければfalse)。シートの書きまちがいはProblemsで返す。
-func Load(cfg Config, fetch func(source string) ([]byte, error), skillID func(name string) (string, bool)) (*Data, error) {
-	sources := [4]string{cfg.PlayerStatsURL, cfg.PlayerExpURL, cfg.EnemiesURL, cfg.BossesURL}
-	names := [4]string{"味方シート", "経験値シート", "敵シート", "ボスシート"}
-	var files [4][]byte
-	var errs [4]error
+// Load はシートをfetchで取ってきて読み取る。gameはゲームに今入っている
+// もので、技のシートと照らし合わせる。シートの書きまちがいはProblemsで返す。
+func Load(cfg Config, fetch func(source string) ([]byte, error), game Game) (*Data, error) {
+	sources := []string{cfg.PlayerStatsURL, cfg.PlayerExpURL, cfg.EnemiesURL, cfg.BossesURL, cfg.EnemySkillsURL, cfg.PartySkillsURL, cfg.ItemsURL}
+	names := []string{"味方シート", "経験値シート", "敵シート", "ボスシート", "敵の技シート", "味方の技シート", "アイテムシート"}
+	files := make([][]byte, len(sources))
+	errs := make([]error, len(sources))
 	done := make(chan struct{})
 	for i := range sources {
 		go func() {
-			files[i], errs[i] = fetch(sources[i])
+			if sources[i] != "" || i < 4 {
+				files[i], errs[i] = fetch(sources[i])
+			}
 			done <- struct{}{}
 		}()
 	}
@@ -120,21 +152,59 @@ func Load(cfg Config, fetch func(source string) ([]byte, error), skillID func(na
 		}
 	}
 
-	p := &parser{skillID: skillID}
+	p := &parser{skillChance: game.EnemySkills}
 	d := &Data{}
+	if cfg.EnemySkillsURL != "" {
+		d.EnemySkills = p.enemySkills(p.open(names[4], files[4], enemySkillColumns))
+		p.skillChance = map[string]int{}
+		for _, sk := range d.EnemySkills {
+			p.skillChance[sk.Name] = sk.Chance
+		}
+		if d.EnemySkills == nil {
+			p.skillsBroken = true
+		}
+	}
+	if cfg.PartySkillsURL != "" {
+		d.PartySkills = p.partySkills(p.open(names[5], files[5], partySkillColumns), game.PartySkills)
+	}
 	p.players(p.open(names[0], files[0], playerColumns), d)
 	p.exp(p.open(names[1], files[1], expColumns), d)
-	d.Enemies = p.enemies(p.open(names[2], files[2], enemyColumns), false)
-	d.Bosses = p.enemies(p.open(names[3], files[3], bossColumns), true)
+	// ドロップのアイテムは、アイテムのシート(読まないときはゲームのアイテム)と
+	// 照らし合わせるので、敵より先に読む。
+	items := game.Items
+	if cfg.ItemsURL != "" {
+		d.Items = p.items(p.open(names[6], files[6], itemColumns), game.Items)
+		items = nil
+		for _, it := range d.Items {
+			items = append(items, GameItem{ID: it.ID, Name: it.Name})
+		}
+		p.itemsBroken = d.Items == nil
+	}
+	p.itemIDs = map[string]string{}
+	for _, it := range items {
+		p.itemIDs[it.ID], p.itemIDs[it.Name] = it.ID, it.ID
+	}
+	enemySheet := p.open(names[2], files[2], enemyColumns)
+	bossSheet := p.open(names[3], files[3], bossColumns)
+	d.Enemies = p.enemies(enemySheet, false)
+	d.Bosses = p.enemies(bossSheet, true)
+	d.Drops = p.dropTable(enemySheet, bossSheet, d)
 	if len(p.problems) > 0 {
 		return nil, p.problems
 	}
+	d.Unsupported = p.unsupported
 	return d, nil
 }
 
 type parser struct {
-	skillID  func(string) (string, bool)
-	problems Problems
+	skillChance map[string]int // 技の名前→発動条件の%
+	// skillsBroken は敵の技のシートそのものが読めなかったとき。技の列の
+	// 名前を1つずつ「ありません」と言わないようにする。
+	skillsBroken bool
+	itemsBroken  bool              // アイテムのシートが読めなかった(ドロップのアイテムを調べない)
+	itemIDs      map[string]string // アイテムの名前かID → ID
+	problems     Problems
+	unsupported  []string
 }
 
 type sheet struct {
@@ -146,6 +216,12 @@ type sheet struct {
 type row struct {
 	line  int // シートでの行番号(見出しが1行目)
 	cells []string
+}
+
+// has はkeyの列があるか(無くてもよい列のとき)。
+func (s *sheet) has(key string) bool {
+	_, ok := s.at[key]
+	return ok
 }
 
 // get はkeyの列のマスを返す。列が無い(技の列)・マスが無いときは"" 。
@@ -204,7 +280,7 @@ func (p *parser) open(name string, data []byte, columns []column) *sheet {
 		}
 	}
 	for _, c := range columns {
-		if _, found := s.at[c.key]; !found {
+		if _, found := s.at[c.key]; !found && !c.optional {
 			p.add("%s: 1行目に「%s」の列がありません(見出しの名前を確かめてください)", name, c.key)
 			ok = false
 		}
@@ -385,6 +461,9 @@ func (p *parser) enemies(s *sheet, boss bool) []Enemy {
 			Element:  p.element(s, r, label),
 			Skills:   p.skills(s, r, label),
 		}
+		if s.has("ドロップ") {
+			e.Drops = p.enemyDrops(s, r, label)
+		}
 		for i, key := range []string{"火耐性", "雷耐性", "氷耐性", "風耐性"} {
 			e.Resist[i] = p.num(s, r, key, label)
 		}
@@ -426,19 +505,27 @@ func (p *parser) element(s *sheet, r row, label string) string {
 	return "none"
 }
 
-// skills は技のマスを技の名前に分け、ゲームの技のIDにする。区切りは
-// , ， 、 / と空白。
+// skills は技のマスを技の名前に分ける。区切りは , ， 、 / と空白。
+// 発動条件の%を足して100をこえると、通常攻撃の分が無くなるのでまちがい。
 func (p *parser) skills(s *sheet, r row, label string) []string {
 	names := strings.FieldsFunc(s.get(r, "技"), func(c rune) bool {
 		return strings.ContainsRune(",，、/ 　\t\n", c)
 	})
-	var ids []string
+	var out []string
+	total := 0
 	for _, n := range names {
-		if id, ok := p.skillID(n); ok {
-			ids = append(ids, id)
-		} else {
-			p.add("%s %d行目(%s): 技の「%s」はありません(技一覧のタブの名前で書きます)", s.name, r.line, label, n)
+		chance, ok := p.skillChance[n]
+		if !ok {
+			if !p.skillsBroken {
+				p.add("%s %d行目(%s): 技の「%s」はありません(敵の技のタブの技名で書きます)", s.name, r.line, label, n)
+			}
+			continue
 		}
+		out = append(out, n)
+		total += chance
 	}
-	return ids
+	if total > 100 {
+		p.add("%s %d行目(%s): 技の発動条件を足すと%d%%で、100%%をこえています(残りが通常攻撃になります)", s.name, r.line, label, total)
+	}
+	return out
 }

@@ -20,7 +20,7 @@ const (
 	battleSubLabelLocalY        = 18.0
 	battleSubRowHeight          = 35.0
 	battleSubCountLocalX        = 176.0 // アイテムの個数(右端)
-	battleSubItemCountGap       = 5.0   // 名前と個数の間
+	battleSubItemCountGap       = 2.0   // 名前(10文字)と個数(2桁)の間
 	battleSubItemFontSize       = 18.0
 	battleSubItemCenterY        = battleSubItemFontSize / 2 // アイテムの文字の真ん中(文字の上端から)
 	battleSubSkillFontSize      = 18.0

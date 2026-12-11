@@ -26,7 +26,7 @@ const BOSSES = ['花子さん', '人体模型', 'ボス3', 'ボス4'];
 const OTHER_SPEAKERS = ['ナレーション'];
 
 const EXPRESSIONS = ['通常', '笑顔', '怒り', '驚き'];
-const SIDES = ['左', '右'];
+const SIDES = ['左', '右', '真ん中'];
 const STORY_PHASES = ['1回目', '2回目以降'];
 const BOSS_PHASES = ['戦闘前', '撃破後', '下書き'];
 const DRAFT = '下書き';
@@ -51,7 +51,7 @@ const NOTES = {
   expression: '表情。空欄は通常。前の行を引き継がない',
   text: 'セリフ。1行＝1ページ(最大2行)。改行したい所に / を書く',
   bgm: '曲を変えたい行にだけ選ぶ。空欄は前の曲が続く',
-  side: '立ち絵の左右。話す人ごとに最初の行に1回だけ(省略可)',
+  side: '立ち絵の位置。空欄は今の位置のまま(最初から空欄なら左右に自動)\n位置を変えたい行で選び直すと、そのセリフから移動する\n真ん中: 1人で立つ。出てくると左右の人ははけ、ほかの人が話すと真ん中がはける',
   background: '背景を変えたい行にだけ選ぶ。空欄は前の背景が続く',
   battle: 'セリフの後に始まる戦闘の敵の名前(例: スライム1,スライム2)',
   title: '章のタイトルコール(例: 第二章/水底の都)',
@@ -98,7 +98,7 @@ function setupTab(sheet, isBoss) {
   BOSSES.forEach((n, i) => { speakerCodes['boss' + (i + 1)] = n; });
   const phaseCodes = isBoss ? { battle: '戦闘前', clear: '撃破後' } : { first: '1回目', repeat: '2回目以降' };
   const expressionCodes = { '0': '通常', '1': '笑顔', '2': '怒り', '3': '驚き' };
-  const sideCodes = { '0': '左', '1': '右' };
+  const sideCodes = { '0': '左', '1': '右', '2': '真ん中' };
   replaceCodes(body('speaker'), speakerCodes);
   replaceCodes(body('phase'), phaseCodes);
   replaceCodes(body('expression'), expressionCodes);

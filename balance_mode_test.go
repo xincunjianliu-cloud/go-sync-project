@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"maps"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -12,9 +13,11 @@ import (
 
 // keepStatTables はテストで差し替えた数値の表を、終わったら元に戻す。
 func keepStatTables(t *testing.T) {
-	players, exp, enemies, bosses := PlayerStatsByLevel, PlayerExpToNextByLevel, EnemyDatabase, BossDatabase
+	players, exp, enemies, bosses, skills, party := PlayerStatsByLevel, PlayerExpToNextByLevel, EnemyDatabase, BossDatabase, enemySkillTable, characterSkillSets
+	items, eDrops, bDrops := ItemDatabase, enemyDrops, bossDrops
 	t.Cleanup(func() {
-		PlayerStatsByLevel, PlayerExpToNextByLevel, EnemyDatabase, BossDatabase = players, exp, enemies, bosses
+		PlayerStatsByLevel, PlayerExpToNextByLevel, EnemyDatabase, BossDatabase, enemySkillTable, characterSkillSets = players, exp, enemies, bosses, skills, party
+		ItemDatabase, enemyDrops, bossDrops = items, eDrops, bDrops
 	})
 }
 
@@ -28,7 +31,7 @@ func builtinSheet() *statsheet.Data {
 		return statsheet.Enemy{
 			Name: name, Lv: e.Lv, Exp: e.Exp, HP: e.HP, MP: e.MP, PhysAtk: e.PhysAtk, MagicAtk: e.MagicAtk,
 			PhysDef: e.PhysDef, MagicDef: e.MagicDef, Spd: e.Spd, SP: e.SP,
-			Element: names[e.Element], Resist: e.ElementResist, Skills: e.SkillIDs,
+			Element: names[e.Element], Resist: e.ElementResist, Skills: e.Skills,
 		}
 	}
 	d := &statsheet.Data{ExpToNext: PlayerExpToNextByLevel}
@@ -43,12 +46,28 @@ func builtinSheet() *statsheet.Data {
 	for _, key := range slices.Sorted(maps.Keys(BossDatabase)) {
 		d.Bosses = append(d.Bosses, row(key, BossDatabase[key]))
 	}
+	stats := map[EffectType]string{}
+	for stat, e := range sheetDebuffs {
+		stats[e] = stat
+	}
+	for _, name := range slices.Sorted(maps.Keys(enemySkillTable)) {
+		sk := enemySkillTable[name]
+		row := statsheet.EnemySkill{
+			Name: name, Power: sk.Power, All: sk.Target == TargetAll, Magic: sk.Element == ElemMagicNone,
+			MP: sk.MPCost, CT: 100 - int(sk.ReturnPosition), Knockback: int(sk.Knockback), Repeat: sk.Repeat, Chance: sk.Chance,
+		}
+		for _, e := range sk.Effects {
+			row.Debuffs = append(row.Debuffs, statsheet.Debuff{Stat: stats[e.Type], Percent: e.Percent, Seconds: int(e.Seconds)})
+		}
+		d.EnemySkills = append(d.EnemySkills, row)
+	}
 	return d
 }
 
 func TestApplyStatSheet(t *testing.T) {
 	keepStatTables(t)
 	d := builtinSheet()
+	d.PartySkills = loadSeedSheetWithParty(t, partySkillSheetCSV()).PartySkills
 	if problems := unknownSheetEnemies(d); len(problems) > 0 {
 		t.Fatal(problems)
 	}
@@ -231,13 +250,20 @@ func TestSheetProblemLines(t *testing.T) {
 	}
 }
 
-// ゲームに埋め込んだ設定から、4枚のシートの場所が読める。
+// ゲームに埋め込んだ設定から、シートの場所が読める。敵の技のシートは
+// 空(まだ読まない)でもよい。
 func TestStatSheetConfig(t *testing.T) {
 	cfg, err := statsheet.LoadConfig(statSheetConfig)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, u := range []string{cfg.PlayerStatsURL, cfg.PlayerExpURL, cfg.EnemiesURL, cfg.BossesURL} {
+	urls := []string{cfg.PlayerStatsURL, cfg.PlayerExpURL, cfg.EnemiesURL, cfg.BossesURL}
+	for _, u := range []string{cfg.EnemySkillsURL, cfg.PartySkillsURL, cfg.ItemsURL} {
+		if u != "" {
+			urls = append(urls, u)
+		}
+	}
+	for _, u := range urls {
 		if !strings.HasPrefix(u, "https://") {
 			t.Errorf("Web版から読めない場所: %q", u)
 		}
@@ -247,11 +273,45 @@ func TestStatSheetConfig(t *testing.T) {
 	}
 }
 
-// シートの技の列は技の名前で書くので、名前がかぶるとどちらか分からない。
-func TestEnemySkillNamesUnique(t *testing.T) {
-	for id, sk := range enemySkillTable {
-		if got, ok := enemySkillIDByName(sk.Name); !ok || got != id {
-			t.Errorf("技の名前「%s」から %s が引けない(名前がかぶっている?)", sk.Name, id)
+// 効果の列で下げられる能力は、すべてゲームの効果になる。
+func TestSheetDebuffsComplete(t *testing.T) {
+	for _, s := range statsheet.DebuffStats {
+		if _, ok := sheetDebuffs[s]; !ok {
+			t.Errorf("sheetDebuffs に「%s」がない", s)
 		}
+	}
+}
+
+// お試しモードで敵の技のシートを読むと、技の表が差し替わる。
+func TestApplyStatSheetSkills(t *testing.T) {
+	keepStatTables(t)
+	d := builtinSheet()
+	d.EnemySkills = append(d.EnemySkills, statsheet.EnemySkill{Name: "新技", Power: 90, All: true, CT: 30, Knockback: 10, Repeat: true, Chance: 40})
+	if !applyStatSheet(d) {
+		t.Error("技を足したのに変わったことにならない")
+	}
+	want := EnemySkill{Name: "新技", Target: TargetAll, Element: ElemPhysicalNone, Power: 90, ReturnPosition: 70, Knockback: 10, Repeat: true, Chance: 40}
+	if got := enemySkillTable["新技"]; !reflect.DeepEqual(got, want) {
+		t.Errorf("新技 = %+v, want %+v", got, want)
+	}
+	// シートを読まないとき(場所が空)は今の技のまま。
+	d.EnemySkills = nil
+	applyStatSheet(d)
+	if _, ok := enemySkillTable["新技"]; !ok {
+		t.Error("技のシートが無いのに技の表が変わった")
+	}
+}
+
+// お試しモードで味方の技のシートを読むと、技の数値が差し替わる。
+func TestApplyStatSheetPartySkills(t *testing.T) {
+	keepStatTables(t)
+	sheet := strings.Replace(string(partySkillSheetCSV()), "男1,スマッシュ,1,1,敵1人,物,なし,150,", "男1,スマッシュ,1,1,敵1人,物,なし,999,", 1)
+	d := builtinSheet()
+	d.PartySkills = loadSeedSheetWithParty(t, []byte(sheet)).PartySkills
+	if !applyStatSheet(d) {
+		t.Error("技の倍率を変えたのに変わったことにならない")
+	}
+	if got := characterSkillSets[0][0].Levels[0].PowerSingle; got != 999 {
+		t.Errorf("スマッシュLv1の倍率 = %d, want 999", got)
 	}
 }

@@ -426,6 +426,7 @@ type EnemyUnit struct {
 	Def, MagicDef     int
 	Speed             float64
 	Exp, SP           int
+	MP                int // 技を使うと減る。足りない技は使わない
 	ElementResist     [elementalTypeCount]int
 	Skills            []EnemySkill
 	Drops             []ItemDrop
@@ -509,6 +510,11 @@ type BattleScene struct {
 	// 1以上なら Skills[enemyChosenSkill-1]。構えの最初にため音を鳴らすため、
 	// 技かどうかは構えの前に決めておく。
 	enemyChosenSkill int
+	// enemyRepeatSkill は「もう1回この技をやる」技を使ったとき、2回目に使う
+	// Skills の番号(1から)。0なら無し。enemyRepeating は2回目の最中で、
+	// 2回目からはもう繰り返さない。
+	enemyRepeatSkill int
+	enemyRepeating   bool
 
 	enemyHitStopTimer float64
 	playerFlashTimer  [partySize]float64
@@ -517,6 +523,7 @@ type BattleScene struct {
 	pendingEnemyHitTier       hitTier
 	pendingEnemySkillName     string
 	pendingEnemySkillEffects  []SkillEffect
+	pendingEnemyKnockback     float64
 	pendingEnemyIsAll         bool
 	enemyActionReturnPosition float64
 
@@ -705,8 +712,9 @@ func newEnemyUnit(game *Game, evType string, chosen EnemyStats) EnemyUnit {
 		Speed:         float64(chosen.Spd),
 		Exp:           chosen.Exp,
 		SP:            chosen.SP,
+		MP:            chosen.MP,
 		ElementResist: chosen.ElementResist,
-		Skills:        enemySkillList(chosen.SkillIDs),
+		Skills:        enemySkillList(chosen.Skills),
 		Drops:         chosen.Drops,
 		Image:         game.GetEnemyBattleImage(evType, chosen.Name),
 		Alpha:         1.0,

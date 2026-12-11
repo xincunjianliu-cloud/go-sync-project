@@ -55,7 +55,7 @@
 //	            silent, and a blank cell keeps whatever is playing. The map
 //	            BGM returns when the conversation ends. A "(…)" note after
 //	            the key, as in "talk_sad(悲しい)", is ignored.
-//	side        optional, 左/右 or 0/1; pins that speaker to a side for this
+//	side        optional, 左/右/真ん中 or 0/1/2; pins that speaker to a side for this
 //	            group (see MessageSystem.SpeakerSides).
 //	background  An assets/images/backgrounds/<key>.png key drawn full-screen
 //	            instead of the map from that line on, "map" goes back to the
@@ -87,6 +87,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -360,9 +361,13 @@ func cell(row []string, idx int) string {
 }
 
 type dialogueGroup struct {
-	started    bool // a row has been added
-	commands   []dialogueCommandJSON
+	started  bool // a row has been added
+	commands []dialogueCommandJSON
+	// sides is each speaker's side from the start (chosen on their first
+	// line); current is where they stand now, and spoken who has had a line.
 	sides      map[string]int
+	current    map[string]int
+	spoken     map[string]bool
 	background string
 }
 
@@ -566,7 +571,7 @@ func parseExpression(s string) (int, error) {
 	return v, nil
 }
 
-var sideWords = map[string]int{"左": 0, "右": 1, "0": 0, "1": 1}
+var sideWords = map[string]int{"左": 0, "右": 1, "真ん中": 2, "0": 0, "1": 1, "2": 2}
 
 // noteSuffix is a "(…)" note after a key, as the bgm dropdown shows it.
 var noteSuffix = regexp.MustCompile(`\s*[(（][^()（）]*[)）]\s*$`)
@@ -597,35 +602,51 @@ func (g *dialogueGroup) addLine(row []string, c lineColumns, text string) error 
 	if err != nil {
 		return err
 	}
+	side := -1
+	if s := cell(row, c.side); s != "" {
+		if speaker == "" {
+			return fmt.Errorf("side を書いた行は speaker も書いてください")
+		}
+		v, ok := sideWords[s]
+		if !ok {
+			return fmt.Errorf("side は 左・右・真ん中 のどれかにしてください: %q", s)
+		}
+		side = v
+	}
 	if err := g.appendRow(cell(row, c.title), cell(row, c.bgm), cell(row, c.bg), dialogueCommandJSON{Speaker: speaker, Text: text, Expression: expr}); err != nil {
 		return err
 	}
-	s := cell(row, c.side)
-	if s == "" {
+	if speaker == "" {
 		return nil
 	}
-	if speaker == "" {
-		return fmt.Errorf("side を書いた行は speaker も書いてください")
+	if g.current == nil {
+		g.sides, g.current, g.spoken = map[string]int{}, map[string]int{}, map[string]bool{}
 	}
-	side, ok := sideWords[s]
-	if !ok {
-		return fmt.Errorf("side は 左 か 右 にしてください: %q", s)
+	switch cur, known := g.current[speaker]; {
+	case side < 0:
+	case !g.spoken[speaker]:
+		// その人の最初の行で選んだ位置は、会話の最初から決めておく
+		g.sides[speaker], g.current[speaker] = side, side
+	case !known || cur != side:
+		// 途中で選び直した位置は、その行のセリフの前に移動する
+		move := dialogueCommandJSON{Speaker: systemSpeaker, Text: fmt.Sprintf("%s%d_%s", setSidePrefix, side, speaker)}
+		g.commands = slices.Insert(g.commands, len(g.commands)-1, move)
+		g.current[speaker] = side
 	}
-	if g.sides == nil {
-		g.sides = map[string]int{}
-	}
-	if _, exists := g.sides[speaker]; !exists {
-		g.sides[speaker] = side
-	}
+	g.spoken[speaker] = true
 	return nil
 }
+
+// setSidePrefix mirrors the game's cmdSetSidePrefix: "SET_SIDE_<side>_<speaker>"
+// moves that speaker to the side from their next line on.
+const setSidePrefix = "SET_SIDE_"
 
 // draftWord in a story tab's id cell (a boss tab's phase cell) leaves that
 // row and the blank-id (blank-phase) rows under it out of the game, so the
 // writer can keep drafts in the tab. The next real id (phase) ends it.
 const draftWord = "下書き"
 
-var storyPhaseWords =map[string]string{"first": "first", "1回目": "first", "repeat": "repeat", "2回目以降": "repeat"}
+var storyPhaseWords = map[string]string{"first": "first", "1回目": "first", "repeat": "repeat", "2回目以降": "repeat"}
 var bossPhaseWords = map[string]string{"battle": "battle", "戦闘前": "battle", "clear": "clear", "撃破後": "clear"}
 
 // buildFileJSON turns one CSV's rows (header included) into the id ->

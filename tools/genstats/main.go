@@ -1,16 +1,20 @@
-// Command genstats regenerates ../../stats_generated.go from CSV data.
+// Command genstats regenerates ../../stats_generated.go (and the skill
+// tables enemy_skills_generated.go and party_skills_generated.go, the items
+// in items_generated.go and the drops in drops_generated.go) from CSV data.
 //
 // The CSV sources are either local file paths or http(s) URLs (e.g. a
 // Google Sheets tab published to the web as CSV: File > Share > Publish to
-// web, choose the tab, format CSV). Configure the four sources in
-// config.json, then run:
+// web, choose the tab, format CSV). Configure the sources in config.json,
+// then run:
 //
 //	go run ./tools/genstats
 //
 // The sheets are read and checked by internal/statsheet, which the game's
 // balance test mode (balance_mode.go) uses as well. The enemy and boss
-// sheets have a 技 column listing skill names from
-// enemySkillTable (enemy_skill.go), e.g. "体当たり、噛みつき". Any mistake stops
+// sheets have a 技 column listing skill names from the 敵の技 sheet, e.g.
+// "体当たり、噛みつき". While enemySkillsURL is empty the 敵の技 sheet is not
+// read: the names are checked against the skills already in
+// enemy_skills_generated.go, which is left as it is. Any mistake stops
 // generation and all of them are listed.
 package main
 
@@ -30,42 +34,38 @@ import (
 const (
 	elementalTypeCount = 4 // must match elementalTypeCount in skill.go
 
-	outputPath = "stats_generated.go"
-	configPath = "tools/genstats/config.json"
+	outputPath           = "stats_generated.go"
+	skillOutputPath      = "enemy_skills_generated.go"
+	partySkillOutputPath = "party_skills_generated.go"
+	spriteLayoutPath     = "battle_sprite_layout.go"
+	configPath           = "tools/genstats/config.json"
 )
 
-// skillTablePath is where enemySkillTable lives; genstats reads its keys and
-// names so the sheet's 技 column (written by skill name) can be turned into
-// skill IDs, and a typo fails here instead of silently dropping the skill.
-const skillTablePath = "enemy_skill.go"
+// skillEntryRe matches one generated enemySkillTable entry: its name and
+// its Chance, which genSkills always writes last on the same line.
+var skillEntryRe = regexp.MustCompile(`(?m)^\t"([^"]+)":\s*\{Name: .*Chance: (\d+)\},$`)
 
-// skillEntryRe matches one enemySkillTable entry's key and the Name field on
-// the line after it.
-var skillEntryRe = regexp.MustCompile(`(?m)^\t"([^"]+)":\s*\{\s*\n\s*Name:\s*"([^"]+)"`)
-
-// loadSkillNames maps each enemy skill's name to its ID.
-func loadSkillNames(path string) (map[string]string, error) {
+// loadGameSkills reads the skills already in enemy_skills_generated.go as
+// name → 発動条件 (%).
+func loadGameSkills(path string) (map[string]int, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}
-	ids := map[string]string{}
+	skills := map[string]int{}
 	for _, m := range skillEntryRe.FindAllSubmatch(data, -1) {
-		name, id := string(m[2]), string(m[1])
-		if prev, dup := ids[name]; dup {
-			return nil, fmt.Errorf("%s: %s and %s share the name %q", path, prev, id, name)
-		}
-		ids[name] = id
+		skills[string(m[1])], _ = strconv.Atoi(string(m[2]))
 	}
-	if len(ids) == 0 {
+	if len(skills) == 0 {
 		return nil, fmt.Errorf("%s: no skills found in enemySkillTable", path)
 	}
-	return ids, nil
+	return skills, nil
 }
-func skillIDsLiteral(ids []string) string {
-	q := make([]string, len(ids))
-	for i, id := range ids {
-		q[i] = strconv.Quote(id)
+
+func stringsLiteral(list []string) string {
+	q := make([]string, len(list))
+	for i, s := range list {
+		q[i] = strconv.Quote(s)
 	}
 	return "[]string{" + strings.Join(q, ", ") + "}"
 }
@@ -86,13 +86,26 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("config: %w", err)
 	}
-	skillIDs, err := loadSkillNames(skillTablePath)
+	gameSkills, err := loadGameSkills(skillOutputPath)
 	if err != nil {
 		return fmt.Errorf("skill table: %w", err)
 	}
-	data, err := statsheet.Load(cfg, fetch, func(name string) (string, bool) { id, ok := skillIDs[name]; return id, ok })
+	partyNames, err := loadPartySkillNames(spriteLayoutPath)
+	if err != nil {
+		return fmt.Errorf("party skill names: %w", err)
+	}
+	gameItems, err := loadGameItems(itemOutputPath)
+	if err != nil {
+		return fmt.Errorf("item table: %w", err)
+	}
+	data, err := statsheet.Load(cfg, fetch, statsheet.Game{EnemySkills: gameSkills, PartySkills: partyNames, Items: gameItems})
 	if err != nil {
 		return err
+	}
+	if len(data.Unsupported) > 0 {
+		// お試しモードでは無いものとして戦えるが、本番には入れない。
+		return fmt.Errorf("効果の列に、ゲームがまだできない書き方があります(先にプログラムで足してもらうか、消してください):\n%s",
+			strings.Join(data.Unsupported, "\n"))
 	}
 	for _, list := range []struct {
 		name string
@@ -112,7 +125,98 @@ func run() error {
 		return fmt.Errorf("write %s: %w", outputPath, err)
 	}
 	fmt.Printf("wrote %s (%d levels, %d enemies, %d bosses)\n", outputPath, statsheet.PlayerLevels, len(data.Enemies), len(data.Bosses))
+
+	if data.EnemySkills == nil {
+		fmt.Printf("enemySkillsURL is empty: %s left as it is\n", skillOutputPath)
+	} else if err := writeGenerated(skillOutputPath, func() ([]byte, error) { return generateSkills(data.EnemySkills) }); err != nil {
+		return err
+	}
+	if data.PartySkills == nil {
+		fmt.Printf("partySkillsURL is empty: %s left as it is\n", partySkillOutputPath)
+	} else if err := writeGenerated(partySkillOutputPath, func() ([]byte, error) { return generatePartySkills(data.PartySkills) }); err != nil {
+		return err
+	}
+	if data.Items == nil {
+		fmt.Printf("itemsURL is empty: %s left as it is\n", itemOutputPath)
+	} else if err := writeGenerated(itemOutputPath, func() ([]byte, error) { return generateItems(data.Items) }); err != nil {
+		return err
+	}
+	if data.Drops == nil {
+		fmt.Printf("no ドロップ columns in the enemy and boss sheets: %s left as it is\n", dropOutputPath)
+	} else if err := writeGenerated(dropOutputPath, func() ([]byte, error) { return generateDrops(data) }); err != nil {
+		return err
+	}
 	return nil
+}
+
+func writeGenerated(path string, gen func() ([]byte, error)) error {
+	src, err := gen()
+	if err != nil {
+		return fmt.Errorf("generate %s: %w", path, err)
+	}
+	if err := os.WriteFile(path, src, 0o644); err != nil {
+		return fmt.Errorf("write %s: %w", path, err)
+	}
+	fmt.Printf("wrote %s\n", path)
+	return nil
+}
+
+// debuffConsts maps statsheet.DebuffStats to the game's EffectType names.
+var debuffConsts = map[string]string{
+	"物攻": "EffectDebuffPhysAtk",
+	"魔攻": "EffectDebuffMagicAtk",
+	"攻撃": "EffectDebuffAtk",
+	"物防": "EffectDebuffPhysicalDef",
+	"魔防": "EffectDebuffMagicDef",
+	"防御": "EffectDebuffDefBoth",
+}
+
+// generateSkills writes enemySkillTable, one entry per line with Chance
+// last (loadGameSkills reads it back that way).
+func generateSkills(skills []statsheet.EnemySkill) ([]byte, error) {
+	var b strings.Builder
+	b.WriteString("// Code generated by tools/genstats from the 敵の技 sheet. DO NOT EDIT.\n")
+	b.WriteString("// Regenerate with: go run ./tools/genstats\n\n")
+	b.WriteString("package main\n\n")
+	b.WriteString("var enemySkillTable = map[string]EnemySkill{\n")
+	for _, sk := range skills {
+		target, elem := "TargetSingle", "ElemPhysicalNone"
+		if sk.All {
+			target = "TargetAll"
+		}
+		if sk.Magic {
+			elem = "ElemMagicNone"
+		}
+		fmt.Fprintf(&b, "\t%q: {Name: %q, Target: %s, Element: %s, Power: %d, MPCost: %d, ReturnPosition: %d",
+			sk.Name, sk.Name, target, elem, sk.Power, sk.MP, 100-sk.CT)
+		if len(sk.Debuffs) > 0 {
+			b.WriteString(", Effects: []SkillEffect{")
+			for i, d := range sk.Debuffs {
+				c, ok := debuffConsts[d.Stat]
+				if !ok {
+					return nil, fmt.Errorf("no EffectType for %q (add it to debuffConsts)", d.Stat)
+				}
+				if i > 0 {
+					b.WriteString(", ")
+				}
+				fmt.Fprintf(&b, "{Type: %s, Percent: %d, Seconds: %d}", c, d.Percent, d.Seconds)
+			}
+			b.WriteString("}")
+		}
+		if sk.Knockback > 0 {
+			fmt.Fprintf(&b, ", Knockback: %d", sk.Knockback)
+		}
+		if sk.Repeat {
+			b.WriteString(", Repeat: true")
+		}
+		fmt.Fprintf(&b, ", Chance: %d},\n", sk.Chance)
+	}
+	b.WriteString("}\n")
+	out, err := format.Source([]byte(b.String()))
+	if err != nil {
+		return nil, fmt.Errorf("gofmt: %w (this is a bug in genstats)", err)
+	}
+	return out, nil
 }
 
 func anySkills(rows []statsheet.Enemy) bool {
@@ -161,7 +265,7 @@ func generate(data *statsheet.Data) ([]byte, error) {
 	var b strings.Builder
 	b.WriteString("// Code generated by tools/genstats from spreadsheet data. DO NOT EDIT.\n")
 	b.WriteString("// Regenerate with: go run ./tools/genstats\n")
-	b.WriteString("// Drop tables live in enemy_content.go; skill definitions in enemy_skill.go.\n\n")
+	b.WriteString("// Drop tables live in drops_generated.go; skills in enemy_skills_generated.go.\n\n")
 	b.WriteString("package main\n\n")
 
 	fmt.Fprintf(&b, "var PlayerStatsByLevel = [%d][%d]PlayerStats{\n", statsheet.PlayerLevels, statsheet.PartySize)
@@ -212,7 +316,7 @@ func writeEnemy(b *strings.Builder, key, name, drops string, e statsheet.Enemy) 
 		elementalTypeCount, e.Resist[0], e.Resist[1], e.Resist[2], e.Resist[3])
 	fmt.Fprintf(b, "\t\tDrops: %s[%q]", drops, e.Name)
 	if len(e.Skills) > 0 {
-		fmt.Fprintf(b, ", SkillIDs: %s", skillIDsLiteral(e.Skills))
+		fmt.Fprintf(b, ", Skills: %s", stringsLiteral(e.Skills))
 	}
 	b.WriteString("},\n")
 }

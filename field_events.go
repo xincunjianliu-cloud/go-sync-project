@@ -86,7 +86,10 @@ const (
 	cmdSetBackgroundPrefix = "SET_BACKGROUND_"
 	// 後ろに"boss_N"か、敵の名前(カンマ区切りで複数可)が付く。
 	cmdStartBattlePrefix = "START_BATTLE_"
-	cmdStartEnding       = "START_ENDING"
+	// 後ろに"<位置>_<話者>"が付く(位置は0=左 1=右 2=真ん中)。その話者は
+	// 次に喋るときからその位置に立つ。
+	cmdSetSidePrefix = "SET_SIDE_"
+	cmdStartEnding   = "START_ENDING"
 )
 
 func isKeyChestObj(p map[string]string) bool {

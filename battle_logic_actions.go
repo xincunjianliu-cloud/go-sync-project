@@ -242,7 +242,18 @@ func (s *BattleScene) rollEnemyAction() {
 	chosen := s.enemyChosenSkill
 	s.enemyChosenSkill = 0
 	if chosen >= 1 && chosen <= len(skills) {
-		s.rollEnemySkill(skills[chosen-1], aliveList)
+		skill := skills[chosen-1]
+		if s.enemyRepeating {
+			// 2回目はMPを使わず、もう繰り返さない。
+			s.enemyRepeating = false
+		} else {
+			e := &s.enemies[s.actingEnemySlot]
+			e.MP = max(e.MP-skill.MPCost, 0)
+			if skill.Repeat {
+				s.enemyRepeatSkill = chosen
+			}
+		}
+		s.rollEnemySkill(skill, aliveList)
 		return
 	}
 
@@ -253,17 +264,40 @@ func (s *BattleScene) rollEnemyAction() {
 // 技なら構えの最初にため音を鳴らし、当たる音(構えの0.4秒あと)と離す。
 func (s *BattleScene) chooseEnemyAction() {
 	s.enemyChosenSkill = 0
+	s.enemyRepeatSkill = 0
+	s.enemyRepeating = false
 	if s.actingEnemySlot < 0 || s.actingEnemySlot >= len(s.enemies) {
 		return
 	}
-	skills := s.enemies[s.actingEnemySlot].Skills
-	if len(skills) == 0 || rand.Intn(100) >= EnemySkillChance {
-		return
+	e := s.enemies[s.actingEnemySlot]
+	s.enemyChosenSkill = pickEnemySkill(e.Skills, e.MP, rand.Intn(100))
+	if s.enemyChosenSkill > 0 && s.game.Audio != nil {
+		s.game.Audio.PlaySEByKey("skill_charge")
 	}
-	s.enemyChosenSkill = 1 + rand.Intn(len(skills))
+}
+
+// startEnemyRepeat は「もう1回この技をやる」技の2回目の構えに入る。
+// 入ったらtrue。敵が倒れた・味方が全滅したときは入らない。
+func (s *BattleScene) startEnemyRepeat() bool {
+	chosen := s.enemyRepeatSkill
+	s.enemyRepeatSkill = 0
+	if chosen == 0 || s.actingEnemySlot < 0 || s.actingEnemySlot >= len(s.enemies) ||
+		s.enemies[s.actingEnemySlot].HP <= 0 || len(s.alivePartyMembers()) == 0 {
+		return false
+	}
+	for i := range partySize {
+		if s.playerPose[i] != poseDead {
+			s.playerPose[i] = poseIdle
+			s.playerAnimTimer[i] = 0
+		}
+	}
+	s.enemyChosenSkill = chosen
+	s.enemyRepeating = true
+	s.enemyWindupTimer = enemyWindupDuration
 	if s.game.Audio != nil {
 		s.game.Audio.PlaySEByKey("skill_charge")
 	}
+	return true
 }
 
 func (s *BattleScene) rollEnemyNormalAttack(aliveList []int) {
@@ -272,6 +306,7 @@ func (s *BattleScene) rollEnemyNormalAttack(aliveList []int) {
 
 	s.pendingEnemySkillName = ""
 	s.pendingEnemySkillEffects = nil
+	s.pendingEnemyKnockback = 0
 	s.pendingEnemyIsAll = false
 	s.enemyActionReturnPosition = enemyNormalAttackReturnPosition
 
@@ -301,6 +336,7 @@ func (s *BattleScene) rollEnemySkill(skill EnemySkill, aliveList []int) {
 
 	s.pendingEnemySkillName = skill.Name
 	s.pendingEnemySkillEffects = skill.Effects
+	s.pendingEnemyKnockback = skill.Knockback
 	s.pendingEnemyIsAll = skill.Target == TargetAll
 	s.enemyActionReturnPosition = skill.ReturnPosition
 
@@ -402,8 +438,11 @@ func (s *BattleScene) applyEnemyPendingHits() {
 			}
 		}
 
-		if len(s.pendingEnemySkillEffects) > 0 {
+		if len(s.pendingEnemySkillEffects) > 0 || s.pendingEnemyKnockback > 0 {
 			s.applySkillEffects(s.pendingEnemySkillEffects, false, target, s.pendingEnemyIsAll)
+			if s.pendingEnemyKnockback > 0 {
+				s.reduceAtb(false, target, s.pendingEnemyKnockback)
+			}
 			anyDebuff = anyDebuff || s.game.PlayerHP[target] > 0
 		}
 

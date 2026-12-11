@@ -18,6 +18,8 @@ import (
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/text/v2"
 	"golang.org/x/image/font/sfnt"
+
+	"my-rpg/internal/statsheet"
 )
 
 // gameWithFont は実際のフォントを読み込んだGameを返す。
@@ -170,7 +172,7 @@ func TestSaveSlotTextFits(t *testing.T) {
 	}
 }
 
-// 戦闘のアイテム一覧で、個数がスクロールバーに重ならず、名前が細くなりすぎない。
+// 戦闘のアイテム一覧で、個数がスクロールバーに重ならず、名前が個数に重ならない。
 func TestBattleItemRowsFit(t *testing.T) {
 	g := gameWithFont(t)
 	face := g.FontFace(18)
@@ -204,10 +206,19 @@ func TestBattleItemRowsFit(t *testing.T) {
 	if one, two := itemCountOffsetX("x1", face), itemCountOffsetX("x88", face); one != two {
 		t.Errorf("「x」の位置がそろわない(1桁%.1f、2桁%.1f)", one, two)
 	}
+	// 名前は縮めずに描くので、全角でItemNameMaxLen文字の名前が、2桁の個数に
+	// 重ならずに入る(戦闘のアイテム一覧と、戦闘後の獲得アイテム)。
+	longest := strings.Repeat("絆", statsheet.ItemNameMaxLen)
+	if right := battleSubTextLocalX + text.Advance(longest, face); right > battleSubCountLocalX-itemCountOffsetX("x99", face)-battleSubItemCountGap {
+		t.Errorf("アイテム一覧で%d文字の名前が個数に重なる(名前の右端%.1f)", statsheet.ItemNameMaxLen, right)
+	}
+	result := g.FontFace(resultItemsFontSize)
+	if right := resultItemsNameX + text.Advance(longest, result); right > resultItemsCountX-text.Advance("x99", result)-battleSubItemCountGap {
+		t.Errorf("獲得アイテムで%d文字の名前が個数に重なる(名前の右端%.1f)", statsheet.ItemNameMaxLen, right)
+	}
 	for _, def := range ItemDatabase {
-		// 縮めすぎると読めないので、7割より細くなる名前は付けられない。
-		if scale := battleItemNameScaleX(def.Name, "x99", face); scale < 0.7 {
-			t.Errorf("「%s」は長すぎて%.2f倍に縮む", def.Name, scale)
+		if n := utf8.RuneCountInString(def.Name); n > statsheet.ItemNameMaxLen {
+			t.Errorf("「%s」は%d文字で、%d文字をこえている", def.Name, n, statsheet.ItemNameMaxLen)
 		}
 	}
 }

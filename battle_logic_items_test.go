@@ -118,62 +118,25 @@ func TestBattleFullHealthItemDoesNotAllowInvalidTargets(t *testing.T) {
 	}
 }
 
-func TestItemDatabaseMatchesReplacementList(t *testing.T) {
-	want := []struct {
-		name   string
-		target SkillTarget
-		gp     int
-		ct     float64
-		field  bool
-		battle bool
-	}{
-		{"ばんそうこう", TargetSingle, 1, 50, true, true},
-		{"すごいばんそうこう", TargetSingle, 1, 50, true, true},
-		{"伝説のばんそうこう", TargetSingle, 1, 50, true, true},
-		{"エナジードリンク", TargetSingle, 1, 50, true, true},
-		{"すごいエナジードリンク", TargetSingle, 1, 50, true, true},
-		{"伝説のエナジードリンク", TargetSingle, 1, 50, true, true},
-		{"ばんそこドリンク", TargetSingle, 1, 50, true, true},
-		{"ファイナルばんそこドリンク", TargetAll, 3, 10, true, true},
-		{"不死鳥の息吹缶", TargetSingle, 1, 50, true, true},
-		{"タイマーブースター", TargetOther, 6, 50, false, true},
-		{"けいけんブースター", TargetAll, 1, 50, false, true},
-		{"さよならえんまく", TargetOther, 0, 0, false, true},
-		{"スピードブースター", TargetSingle, 1, 50, false, true},
-	}
-	if len(ItemDatabase) != len(want) {
-		t.Fatalf("item count = %d, want %d", len(ItemDatabase), len(want))
-	}
-	for i, expected := range want {
-		got := ItemDatabase[i]
-		if got.Name != expected.name || got.Target != expected.target ||
-			got.GaugePoint != expected.gp || got.ReturnPosition != expected.ct ||
-			got.UsableInField != expected.field || got.UsableInBattle != expected.battle {
-			t.Errorf("item %d = {%q target=%d GP=%d CT=%v field=%t battle=%t}, want {%q target=%d GP=%d CT=%v field=%t battle=%t}",
-				i, got.Name, got.Target, got.GaugePoint, got.ReturnPosition, got.UsableInField, got.UsableInBattle,
-				expected.name, expected.target, expected.gp, expected.ct, expected.field, expected.battle)
-		}
-	}
-}
-
 func TestItemRecoveryEffects(t *testing.T) {
 	g := &Game{}
 	g.PlayerHP[0], g.PlayerMaxHP[0] = 10, 400
 	g.PlayerMP[0], g.PlayerMaxMP[0] = 0, 80
 
-	bandage, _ := GetItemDef("legendary_bandage")
+	// アイテムの数値はシートで変わるので、ここで決めたアイテムで確かめる。
+	bandage := ItemDef{ID: "legendary_bandage", Target: TargetSingle, HealHP: 300}
 	hp, _, applied := applyItemEffect(g, bandage, 0)
 	if !applied || hp != 300 || g.PlayerHP[0] != 310 {
 		t.Fatalf("legendary bandage HP = %d (applied=%t, total=%d), want 300 and 310", hp, applied, g.PlayerHP[0])
 	}
 
-	energy, _ := GetItemDef("legendary_energy_drink")
+	energy := ItemDef{ID: "legendary_energy_drink", Target: TargetSingle, HealMP: 50}
 	_, mp, applied := applyItemEffect(g, energy, 0)
 	if !applied || mp != 50 || g.PlayerMP[0] != 50 {
 		t.Fatalf("legendary energy drink MP = %d (applied=%t, total=%d), want 50 and 50", mp, applied, g.PlayerMP[0])
 	}
 
-	revive, _ := GetItemDef("phoenix_down")
+	revive := ItemDef{ID: "phoenix_down", Target: TargetSingle, HealHPPercent: 25, Revive: true}
 	g.PlayerHP[1], g.PlayerMaxHP[1] = 0, 200
 	hp, _, applied = applyItemEffect(g, revive, 1)
 	if !applied || hp != 50 || g.PlayerHP[1] != 50 {
@@ -189,7 +152,7 @@ func TestBattleItemGaugeAndReturnPosition(t *testing.T) {
 		gaugeUnlocked: true,
 		enemies:       []EnemyUnit{{HP: 1}},
 	}
-	timerBooster, _ := GetItemDef("timer_booster")
+	timerBooster := ItemDef{ID: "timer_booster", Target: TargetOther, GaugePoint: 6, ReturnPosition: 50}
 	scene.finishUsingBattleItem(timerBooster, -1)
 
 	if scene.gaugePoint != 6 {

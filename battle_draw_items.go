@@ -27,13 +27,6 @@ func itemCountOffsetX(count string, face text.Face) float64 {
 	return max(text.Advance("x99", face), text.Advance(count, face))
 }
 
-// battleItemNameScaleX はアイテムの名前を横に縮める割合。長い名前だけ、個数に
-// 重ならない幅まで縮める。
-func battleItemNameScaleX(name, count string, face text.Face) float64 {
-	room := battleSubCountLocalX - itemCountOffsetX(count, face) - battleSubItemCountGap - battleSubTextLocalX
-	return min(1, room/text.Advance(name, face))
-}
-
 func (s *BattleScene) drawItemSubMenu(screen *ebiten.Image) {
 	windowX, windowY, _, _ := s.battleSubPanelOrigin()
 
@@ -74,11 +67,7 @@ func (s *BattleScene) drawItemSubMenu(screen *ebiten.Image) {
 			drawText(dst, "▶", itemFace, baseX-text.Advance("▶ ", itemFace), baseY, labelCol)
 		}
 		count := fmt.Sprintf("x%d", slot.Count)
-		nameOp := &text.DrawOptions{}
-		nameOp.GeoM.Scale(battleItemNameScaleX(def.Name, count, itemFace), 1)
-		nameOp.GeoM.Translate(baseX, baseY)
-		nameOp.ColorScale.ScaleWithColor(labelCol)
-		text.Draw(dst, def.Name, itemFace, nameOp)
+		drawText(dst, def.Name, itemFace, baseX, baseY, labelCol)
 
 		drawText(dst, count, itemFace, windowX+battleSubCountLocalX-itemCountOffsetX(count, itemFace), baseY, labelCol)
 	}

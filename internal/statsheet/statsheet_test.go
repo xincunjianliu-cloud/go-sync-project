@@ -3,20 +3,20 @@ package statsheet
 import (
 	"errors"
 	"fmt"
+	"reflect"
 	"strings"
 	"testing"
 )
 
-var testSkills = map[string]string{"体当たり": "tackle", "噛みつき": "bite"}
-
-func skillID(name string) (string, bool) {
-	id, ok := testSkills[name]
-	return id, ok
+// game はゲームに今入っている技。敵の技は、敵の技のシートを読まないときに使う。
+var game = Game{
+	EnemySkills: map[string]int{"体当たり": 30, "噛みつき": 30},
+	PartySkills: [PartySize][]string{{"スマッシュ", "みやぶる"}},
 }
 
 const enemyHeader = "名前,レベル,経験値,HP,MP,物攻,魔攻,物防,魔防,素早さ,SP,属性,火耐性,雷耐性,氷耐性,風耐性,技"
 
-// sheets は正しい4枚のシート。テストごとに1か所だけ書き換えて使う。
+// sheets は正しい5枚のシート。テストごとに1か所だけ書き換えて使う。
 // キャラごとの並び、メモの列、説明つきの見出しも入れてある。
 func sheets() map[string]string {
 	var players, exp strings.Builder
@@ -36,12 +36,22 @@ func sheets() map[string]string {
 		"e": strings.Replace(enemyHeader, ",火耐性", ",撃破に必要な回数(計算),火耐性(マイナスで弱点)", 1) +
 			"\nスライム,1,2,30,4,5,6,7,8,9,10,なし,3,-20,0,0,0,\"体当たり、噛みつき\"\n,,,,,,,,,,,,,,,,,\n",
 		"b": "ボス,名前(メモ)," + strings.TrimPrefix(enemyHeader, "名前,") + "\n1,花子さん,1,2,30,4,5,6,7,8,9,10,火,0,1,2,3,\n",
+		// 全角の数字・記号、2つ以上の効果(改行も)、メモの列も入れてある。
+		"k": "技名,倍率,対象,属性,MP,CT(重さ),効果,発動条件,メモ\n" +
+			"体当たり,115,単,物,0,95,,30%,\n" +
+			"噛みつき,105,全体,魔法,3,60,\"対象を２０ノックバック、物防を10%下げる（10秒）\nこの技をした直後、もう1回この技をやる\",７０％,x\n",
 	}
 }
 
 func load(files map[string]string) (*Data, error) {
 	cfg := Config{PlayerStatsURL: "p", PlayerExpURL: "x", EnemiesURL: "e", BossesURL: "b"}
-	return Load(cfg, func(src string) ([]byte, error) { return []byte(files[src]), nil }, skillID)
+	if _, ok := files["k"]; ok {
+		cfg.EnemySkillsURL = "k"
+	}
+	if _, ok := files["s"]; ok {
+		cfg.PartySkillsURL = "s"
+	}
+	return Load(cfg, func(src string) ([]byte, error) { return []byte(files[src]), nil }, game)
 }
 
 func TestLoad(t *testing.T) {
@@ -56,11 +66,36 @@ func TestLoad(t *testing.T) {
 		t.Errorf("exp = %d, want 500", d.ExpToNext[49])
 	}
 	// 空の行は飛ばす。間の計算用の列は読まない。
-	if len(d.Enemies) != 1 || strings.Join(d.Enemies[0].Skills, "|") != "tackle|bite" || d.Enemies[0].Resist[0] != -20 || d.Enemies[0].Element != "none" {
+	if len(d.Enemies) != 1 || strings.Join(d.Enemies[0].Skills, "|") != "体当たり|噛みつき" || d.Enemies[0].Resist[0] != -20 || d.Enemies[0].Element != "none" {
 		t.Errorf("enemies = %+v", d.Enemies)
 	}
 	if b := d.Bosses[0]; b.Name != "boss_1" || b.Lv != 1 || b.Element != "fire" || b.Resist != [4]int{0, 1, 2, 3} || b.Skills != nil {
 		t.Errorf("boss = %+v", b)
+	}
+	want := []EnemySkill{
+		{Name: "体当たり", Power: 115, CT: 95, Chance: 30},
+		{Name: "噛みつき", Power: 105, All: true, Magic: true, MP: 3, CT: 60, Knockback: 20, Repeat: true,
+			Debuffs: []Debuff{{Stat: "物防", Percent: 10, Seconds: 10}}, Chance: 70},
+	}
+	if !reflect.DeepEqual(d.EnemySkills, want) {
+		t.Errorf("skills = %+v\nwant %+v", d.EnemySkills, want)
+	}
+}
+
+// 敵の技のシートの場所が空なら、技の列はゲームの技と照らし合わせる。
+func TestLoadWithoutSkillSheet(t *testing.T) {
+	files := sheets()
+	delete(files, "k")
+	d, err := load(files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.EnemySkills != nil || strings.Join(d.Enemies[0].Skills, "|") != "体当たり|噛みつき" {
+		t.Errorf("skills = %v, enemy skills = %v", d.EnemySkills, d.Enemies[0].Skills)
+	}
+	files["e"] = strings.Replace(files["e"], "体当たり、噛みつき", "体当たり、溶ける", 1)
+	if _, err := load(files); err == nil || !strings.Contains(err.Error(), "技の「溶ける」はありません") {
+		t.Errorf("err = %v", err)
 	}
 }
 
@@ -83,6 +118,13 @@ func TestLoadProblems(t *testing.T) {
 		{"列が2つ", "e", "名前,レベル", "名前,レベル,レベル", []string{"「レベル」の列が2つあります"}},
 		{"公開が止まった", "e", "名前", "<!DOCTYPE html>名前", []string{"ウェブに公開"}},
 		{"複数まとめて", "e", "スライム,1,2,30", "スライム,a,b,30", []string{"レベル の「a」", "経験値 の「b」"}},
+		{"技の確率が100%こえ", "k", "30%,", "31%,", []string{"敵シート 2行目(スライム): 技の発動条件を足すと101%"}},
+		{"対象", "k", "115,単,", "115,横,", []string{"対象の「横」がわかりません(単 か 全)"}},
+		{"属性", "k", "単,物,", "単,火,", []string{"属性の「火」がわかりません(物 か 魔)"}},
+		{"発動条件", "k", "30%,", "たまに,", []string{"発動条件の「たまに」は 70% のように"}},
+		{"CT", "k", "0,95,", "0,120,", []string{"CTは0〜100に"}},
+		{"技名がかぶる", "k", "噛みつき,105", "体当たり,105", []string{"「体当たり」は2行目にもあります", "技の「噛みつき」はありません"}},
+		{"技のシートの見出し", "k", "発動条件", "確率", []string{"敵の技シート: 1行目に「発動条件」の列がありません"}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -109,9 +151,120 @@ func TestLoadProblems(t *testing.T) {
 }
 
 func TestLoadFetchError(t *testing.T) {
-	_, err := Load(Config{}, func(string) ([]byte, error) { return nil, errors.New("offline") }, skillID)
+	_, err := Load(Config{}, func(string) ([]byte, error) { return nil, errors.New("offline") }, game)
 	var problems Problems
 	if err == nil || errors.As(err, &problems) || !strings.Contains(err.Error(), "offline") {
 		t.Errorf("err = %v, want a plain fetch error", err)
+	}
+}
+
+// partySheet は男1の技2つ(スマッシュ・みやぶる)の正しい味方の技のシート。
+// 並べ替え、見出しの説明、全角、ふつうでない効果をいろいろ入れてある。
+func partySheet() string {
+	return "キャラ,技名,技Lv,習得レベル(Lv1の行だけ),対象,物魔,属性,倍率1人,倍率全員,回復1人,回復全員,MP,CT,TP,必要SP,ステータス変化,効果,説明,メモ\n" +
+		"男1,みやぶる,1,1,敵1人,魔,,,,,,5,50,3,,,HPと弱点を調べる,調べる,\n" +
+		"男1,スマッシュ,1,1,敵1人か全員,物,火,150,100,,,6,50,2,,,\"魔防を10%(全員なら5%)下げる(10秒)\",パンチ,\n" +
+		"男1,スマッシュ,2,,敵1人,物,,200,,,,12,65,2,100,\"物攻+20、素早さ+5\",対象を７ノックバック（TGレベルが1上がるごとに+2）,,\n" +
+		"男1,スマッシュ,3,,自分,,,,,,,20,80,3,300,,\"単体攻撃を3回かばう、物防を20%上げる\n20秒カウンター(威力+25%)\",,\n" +
+		"男1,みやぶる,3,,味方1人か全員,魔,,,,1.5,0.5,15,50,4,100,,\"TGレベル4以上でMPも10回復(全員なら5)、倒せない\",,\n" +
+		"男1,みやぶる,2,,味方1人,,,,,,,8,50,3,50,,\"HP25%で復活させる、ダメージの1/20のMPを回復(最大10)、HPが10%以下になる攻撃を1回無効、物防が下がった敵には確定クリティカル、TGレベル5以上で倍率全員300\",,\n"
+}
+
+func TestLoadPartySkills(t *testing.T) {
+	files := sheets()
+	files["s"] = partySheet()
+	d, err := load(files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(d.Unsupported) > 0 {
+		t.Errorf("unsupported = %v", d.Unsupported)
+	}
+	p := d.PartySkills[0]
+	if len(p) != 2 || p[0].Name != "みやぶる" || p[1].Name != "スマッシュ" || p[1].UnlockLevel != 1 {
+		t.Fatalf("skills = %+v", p)
+	}
+	sm := p[1].Levels
+	want1 := PartySkillLevel{Target: TargetBoth, Element: "fire", PowerSingle: 150, PowerAll: 100, MP: 6, CT: 50, TP: 2,
+		Effects: []StatEffect{{Stat: "魔防", Percent: 10, PercentAll: 5, Seconds: 10}}, Description: "パンチ"}
+	if !reflect.DeepEqual(sm[0], want1) {
+		t.Errorf("Lv1 = %+v\nwant %+v", sm[0], want1)
+	}
+	if l := sm[1]; l.Knockback != 7 || l.KnockbackPerTG != 2 || l.StatBonus != (Player{PhysAtk: 20, Spd: 5}) || l.SP != 100 {
+		t.Errorf("Lv2 = %+v", l)
+	}
+	if l := sm[2]; l.Target != TargetSelf || l.CoverCount != 3 || l.CounterSeconds != 20 || l.CounterBonus != 25 ||
+		!reflect.DeepEqual(l.Effects, []StatEffect{{Stat: "物防", Up: true, Percent: 20}}) {
+		t.Errorf("Lv3 = %+v", l)
+	}
+	my := p[0].Levels
+	if l := my[0]; !l.Scan || !l.Magic || l.Target != TargetSingle || l.Ally {
+		t.Errorf("みやぶるLv1 = %+v", l)
+	}
+	if l := my[1]; !l.Ally || l.ReviveHPPercent != 25 || l.DrainDivisor != 20 || l.DrainMax != 10 || l.GuardHPPercent != 10 ||
+		l.GuardCount != 1 || !l.CritVsDefDown || l.TGPowerLevel != 5 || l.TGPowerAll != 300 {
+		t.Errorf("みやぶるLv2 = %+v", l)
+	}
+	if l := my[2]; l.HealSingle != 1.5 || l.HealAll != 0.5 || l.TGMPHealLevel != 4 || l.MPHealSingle != 10 || l.MPHealAll != 5 || !l.NonLethal {
+		t.Errorf("みやぶるLv3 = %+v", l)
+	}
+}
+
+// ゲームがまだできない効果は、まちがいにせず Unsupported に出し、
+// 読める効果はそのまま読む。
+func TestLoadUnsupportedEffects(t *testing.T) {
+	files := sheets()
+	files["k"] = strings.Replace(files["k"], ",,30%", ",毒にする、対象を5ノックバック,30%", 1)
+	files["s"] = strings.Replace(partySheet(), "HPと弱点を調べる", "HPと弱点を調べる、魔攻を10%上げる(10秒)", 1)
+	d, err := load(files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		"敵の技シート 2行目(体当たり): 効果の「毒にする」はゲームがまだできません",
+		"味方の技シート 2行目(男1のみやぶるLv1): 効果の「魔攻を10%上げる(10秒)」はゲームがまだできません",
+	}
+	if !reflect.DeepEqual(d.Unsupported, want) {
+		t.Errorf("unsupported = %q", d.Unsupported)
+	}
+	if d.EnemySkills[0].Knockback != 5 {
+		t.Errorf("読める効果が読まれていない: %+v", d.EnemySkills[0])
+	}
+}
+
+func TestLoadPartySkillProblems(t *testing.T) {
+	cases := []struct {
+		name, old, new string
+		want           []string
+	}{
+		{"名前を変えた", "男1,みやぶる,1", "男1,よく見る,1", []string{"男1の技に「よく見る」はありません", "「みやぶる」の技Lv1 の行がありません"}},
+		{"レベルの行が無い", "男1,みやぶる,3,", "男1,みやぶる,2,", []string{"男1のみやぶる Lv2 は", "「みやぶる」の技Lv3 の行がありません"}},
+		{"技Lv", "男1,みやぶる,3,", "男1,みやぶる,4,", []string{"技Lvの「4」は1〜3", "技Lv3 の行がありません"}},
+		{"対象", "敵1人か全員,物,火", "みんな,物,火", []string{"対象の「みんな」がわかりません"}},
+		{"必要SPが無い", "12,65,2,100,", "12,65,2,,", []string{"(男1のスマッシュLv2): 必要SPを1以上に"}},
+		{"Lv1に必要SP", "6,50,2,,", "6,50,2,30,", []string{"必要SPはLv2から"}},
+		{"ステータス変化", "物攻+20、素早さ+5", "攻撃力+20", []string{"ステータス変化の「攻撃力+20」は"}},
+		{"秒数が無い", "(10秒)\"", "\"", []string{"効果の魔防に秒数を書いてください"}},
+		{"回復", "1.5,0.5", "たくさん,0.5", []string{"回復1人 の「たくさん」は 0.5 のような数に"}},
+		{"習得レベル", "男1,みやぶる,1,1,", "男1,みやぶる,1,,", []string{"(男1のみやぶるLv1): 習得レベル が空です"}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			files := sheets()
+			files["s"] = partySheet()
+			if !strings.Contains(files["s"], c.old) {
+				t.Fatalf("%q が見つからない", c.old)
+			}
+			files["s"] = strings.Replace(files["s"], c.old, c.new, 1)
+			_, err := load(files)
+			if err == nil {
+				t.Fatal("まちがいが出ない")
+			}
+			for _, want := range c.want {
+				if !strings.Contains(err.Error(), want) {
+					t.Errorf("%q が出ていない:\n%v", want, err)
+				}
+			}
+		})
 	}
 }

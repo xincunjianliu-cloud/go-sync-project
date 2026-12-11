@@ -293,6 +293,105 @@ func TestUpdateCharaAnimRespectsExplicitSides(t *testing.T) {
 	}
 }
 
+// A speaker pinned to the center (side 2) stands alone: the left/right
+// portraits leave when they come in, and they leave when anyone else talks.
+func TestUpdateCharaAnimCenterStandsAlone(t *testing.T) {
+	var m MessageSystem
+	m.Reset()
+	m.SpeakerSides = map[string]int{"C": slotCenter}
+	settle := func() {
+		for range 200 {
+			m.UpdateCharaAnim("", 0)
+		}
+	}
+
+	m.UpdateCharaAnim("A", 0)
+	m.UpdateCharaAnim("B", 0)
+	settle()
+
+	m.UpdateCharaAnim("C", 0)
+	if m.slots[slotCenter].speaker != "C" || !m.slots[slotLeft].leaving || !m.slots[slotRight].leaving {
+		t.Fatalf("C should take the center and send A/B off, got %+v", m.slots)
+	}
+	settle()
+	if m.slots[slotLeft].spawned || m.slots[slotRight].spawned || m.slots[slotCenter].alpha != 1 {
+		t.Fatalf("only C should be left on screen, got %+v", m.slots)
+	}
+
+	m.UpdateCharaAnim("C", 2)
+	if m.slots[slotCenter].leaving || m.slots[slotCenter].expr != 2 {
+		t.Fatalf("C talking again should stay in the center, got %+v", m.slots[slotCenter])
+	}
+
+	// A was on screen before C, but has left: A comes back in from the side.
+	m.UpdateCharaAnim("A", 0)
+	if !m.slots[slotCenter].leaving || m.slots[slotLeft].speaker != "A" || m.slots[slotLeft].leaving {
+		t.Fatalf("A should come back on the left and C should leave, got %+v", m.slots)
+	}
+	settle()
+	if m.slots[slotCenter].spawned || !m.slots[slotLeft].spawned {
+		t.Fatalf("C should be gone and A should stay, got %+v", m.slots)
+	}
+}
+
+// SET_SIDE in the middle of a talk: alone in the center first, then two
+// people side by side. The dialogue's own SpeakerSides map must not change
+// (it is shared with the dialogue data and would leak into the next play).
+func TestSetSideMovesSpeakerMidTalk(t *testing.T) {
+	shared := map[string]int{"A": slotCenter, "B": slotRight}
+	s := talkField(
+		EventCommand{Speaker: "A", Text: "ひとりで"},
+		EventCommand{Speaker: "B", Text: "来たよ"},
+		sys(cmdSetSidePrefix+"0_A"),
+		EventCommand{Speaker: "A", Text: "並んだ"},
+	)
+	s.msg.SpeakerSides = shared
+	settle := func() {
+		for range 200 {
+			s.msg.UpdateCharaAnim("", 0)
+		}
+	}
+
+	s.msg.UpdateCharaAnim("A", 0)
+	settle()
+	if s.msg.slots[slotCenter].speaker != "A" {
+		t.Fatalf("A should start in the center, got %+v", s.msg.slots)
+	}
+	s.advanceMessage()
+	s.msg.UpdateCharaAnim("B", 0)
+	settle()
+	s.advanceMessage() // runs SET_SIDE, lands on A's next line
+	if s.msgTexts[s.msgIndex].Text != "並んだ" {
+		t.Fatalf("expected to be on A's line, at %d %+v", s.msgIndex, s.msgTexts[s.msgIndex])
+	}
+	s.msg.UpdateCharaAnim("A", 0)
+	settle()
+	if s.msg.slots[slotLeft].speaker != "A" || s.msg.slots[slotCenter].spawned || !s.msg.slots[slotRight].spawned {
+		t.Fatalf("A should stand left next to B, got %+v", s.msg.slots)
+	}
+	if shared["A"] != slotCenter {
+		t.Fatalf("the dialogue's SpeakerSides was changed: %v", shared)
+	}
+}
+
+// B has no side of its own and took the left; when A moves to the left, B
+// steps over to the free right side instead of disappearing.
+func TestSetSideMakesRoomForUnpinnedSpeaker(t *testing.T) {
+	var m MessageSystem
+	m.Reset()
+	m.SpeakerSides = map[string]int{"A": slotCenter}
+	m.UpdateCharaAnim("A", 0)
+	m.UpdateCharaAnim("B", 3)
+	if m.slots[slotLeft].speaker != "B" {
+		t.Fatalf("B should have taken the left, got %+v", m.slots)
+	}
+	m.SetSpeakerSide("A", slotLeft)
+	m.UpdateCharaAnim("A", 0)
+	if m.slots[slotLeft].speaker != "A" || m.slots[slotRight].speaker != "B" || m.slots[slotRight].expr != 3 {
+		t.Fatalf("A should be left and B right, got %+v", m.slots)
+	}
+}
+
 // Reset must clear lastActiveSlot too, otherwise the first speaker of a
 // brand new dialogue could be routed to slot 1 instead of slot 0.
 func TestResetPutsFirstSpeakerInSlotZero(t *testing.T) {

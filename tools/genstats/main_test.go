@@ -2,31 +2,34 @@ package main
 
 import (
 	"os"
+	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
 	"my-rpg/internal/statsheet"
 )
 
-// The seed CSVs (same layout as the published sheets) parse, 技 column
-// included, and the generated code carries the skill IDs.
-func TestSeedSkillsColumn(t *testing.T) {
-	ids, err := loadSkillNames("../../" + skillTablePath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	cfg := statsheet.Config{
+func seedConfig() statsheet.Config {
+	return statsheet.Config{
 		PlayerStatsURL: "seed/player_stats.csv",
 		PlayerExpURL:   "seed/player_exp.csv",
 		EnemiesURL:     "seed/enemies.csv",
 		BossesURL:      "seed/bosses.csv",
+		EnemySkillsURL: "seed/enemy_skills.csv",
+		ItemsURL:       "seed/items.csv", // the 敵・ボス seeds have ドロップ columns naming these items
 	}
-	data, err := statsheet.Load(cfg, os.ReadFile, func(name string) (string, bool) { id, ok := ids[name]; return id, ok })
+}
+
+// The seed CSVs (same layout as the published sheets) parse, 技 column
+// included, and the generated code carries the skill names.
+func TestSeedSkillsColumn(t *testing.T) {
+	data, err := statsheet.Load(seedConfig(), os.ReadFile, statsheet.Game{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := data.Enemies[0].Skills; len(got) != 1 || got[0] != "tackle" {
-		t.Errorf("%s skills = %v, want [tackle]", data.Enemies[0].Name, got)
+	if got := data.Enemies[0].Skills; len(got) != 1 || got[0] != "体当たり" {
+		t.Errorf("%s skills = %v, want [体当たり]", data.Enemies[0].Name, got)
 	}
 	if got := data.Bosses[0].Skills; len(got) != 2 {
 		t.Errorf("%s skills = %v, want 2 skills", data.Bosses[0].Name, got)
@@ -35,7 +38,158 @@ func TestSeedSkillsColumn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(src), `SkillIDs: []string{"flame_burst", "crushing_blow"}`) {
-		t.Error("generated code is missing boss_1's SkillIDs")
+	if !strings.Contains(string(src), `Skills: []string{"火炎放射", "粉砕撃"}`) {
+		t.Error("generated code is missing boss_1's Skills")
+	}
+}
+
+// generateSkills writes every effect, and loadGameSkills reads the names and
+// chances back from what it wrote.
+func TestGenerateSkillsRoundTrip(t *testing.T) {
+	data, err := statsheet.Load(seedConfig(), os.ReadFile, statsheet.Game{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	src, err := generateSkills(data.EnemySkills)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		`"粉砕撃": {Name: "粉砕撃", Target: TargetSingle, Element: ElemPhysicalNone, Power: 150, MPCost: 0, ReturnPosition: 5, Effects: []SkillEffect{{Type: EffectDebuffPhysicalDef, Percent: 10, Seconds: 10}}, Chance: 15},`,
+		`"溶ける": {Name: "溶ける", Target: TargetAll, Element: ElemMagicNone, Power: 50, MPCost: 0, ReturnPosition: 40, Knockback: 20, Chance: 30},`,
+		`Repeat: true, Chance: 70},`,
+	} {
+		if !strings.Contains(strings.Join(strings.Fields(string(src)), " "), want) {
+			t.Errorf("generated skills missing %s\n%s", want, src)
+		}
+	}
+	path := t.TempDir() + "/skills.go"
+	if err := os.WriteFile(path, src, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got, err := loadGameSkills(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]int{}
+	for _, sk := range data.EnemySkills {
+		want[sk.Name] = sk.Chance
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("loadGameSkills = %v, want %v", got, want)
+	}
+}
+
+// Every stat the 効果 column can lower has an EffectType.
+func TestDebuffConstsComplete(t *testing.T) {
+	for _, s := range statsheet.DebuffStats {
+		if _, ok := debuffConsts[s]; !ok {
+			t.Errorf("debuffConsts has no %q", s)
+		}
+	}
+}
+
+// The committed table can be read back (the game's skills are used while
+// enemySkillsURL is empty).
+func TestLoadCommittedSkills(t *testing.T) {
+	if _, err := loadGameSkills("../../" + skillOutputPath); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The party skill names come from the game's sprite table, and the seed
+// party skill sheet generates code with every kind of field.
+func TestGeneratePartySkills(t *testing.T) {
+	names, err := loadPartySkillNames("../../" + spriteLayoutPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, n := range names {
+		if len(n) != 6 {
+			t.Errorf("%s: %d skill names %v", statsheet.SlotNames[i], len(n), n)
+		}
+	}
+	cfg := seedConfig()
+	cfg.PartySkillsURL = "seed/party_skills.csv"
+	data, err := statsheet.Load(cfg, os.ReadFile, statsheet.Game{PartySkills: names})
+	if err != nil {
+		t.Fatal(err)
+	}
+	src, err := generatePartySkills(data.PartySkills)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"var Player4Skills = []SkillDef{",
+		`Element: ElemFire, Physical: true, PowerSingle: 200`,
+		`Effects: []SkillEffect{{Type: EffectDebuffMagicDef, Percent: 10, PercentAll: 5, Seconds: 10}}`,
+		`Effects: []SkillEffect{{Type: EffectBuffPhysDefUp, Percent: 20}}`,
+		`IsHeal: true, ReturnPosition: 50`,
+		`CounterSeconds: 30, CounterBonus: 50`,
+	} {
+		if !strings.Contains(string(src), want) {
+			t.Errorf("generated party skills missing %s", want)
+		}
+	}
+	for _, s := range statsheet.BuffStats {
+		if _, ok := buffConsts[s]; !ok {
+			t.Errorf("buffConsts has no %q", s)
+		}
+	}
+}
+
+// The アイテム and ドロップ seeds generate Go that loadGameItems reads back,
+// and the committed items_generated.go can be read too.
+func TestGenerateItemsAndDrops(t *testing.T) {
+	gameItems, err := loadGameItems("../../" + itemOutputPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := seedConfig()
+	data, err := statsheet.Load(cfg, os.ReadFile, statsheet.Game{Items: gameItems})
+	if err != nil {
+		t.Fatal(err)
+	}
+	src, err := generateItems(data.Items)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "items.go")
+	if err := os.WriteFile(path, src, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	back, err := loadGameItems(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(back) != len(data.Items) {
+		t.Fatalf("read back %d items, want %d", len(back), len(data.Items))
+	}
+	for i, it := range data.Items {
+		if back[i] != (statsheet.GameItem{ID: it.ID, Name: it.Name}) {
+			t.Errorf("item %d read back as %+v, want %s %s", i, back[i], it.ID, it.Name)
+		}
+	}
+	for _, want := range []string{
+		`{ID: "phoenix_down", Name: "不死鳥の息吹缶"`,
+		`HealHPPercent: 25, Revive: true, GaugePoint: 1, ReturnPosition: 50`,
+		`Target: TargetOther, GuaranteedEscape: true, UsableInBattle: true}`,
+		`NextActionCTReduction: 2, UsableInBattle: true}`,
+	} {
+		if !strings.Contains(string(src), want) {
+			t.Errorf("generated items missing %s", want)
+		}
+	}
+	src, err = generateDrops(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"var enemyDrops = map[string][]ItemDrop{",
+		`"boss_3": {{ItemID: "phoenix_down", Percent: 100}},`,
+	} {
+		if !strings.Contains(string(src), want) {
+			t.Errorf("generated drops missing %s", want)
+		}
 	}
 }

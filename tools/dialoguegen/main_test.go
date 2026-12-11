@@ -180,12 +180,18 @@ func TestBuildFileJSONGroupsByIDAndPhase(t *testing.T) {
 	}
 }
 
-func TestBuildFileJSONFirstSideWinsPerSpeaker(t *testing.T) {
+// A side on a speaker's first line is where they stand from the start; a
+// different side later moves them from that line on (and a repeat of where
+// they already stand does nothing).
+func TestBuildFileJSONSideOnFirstLineAndMoves(t *testing.T) {
 	rows := [][]string{
-		{"id", "phase", "speaker", "text", "side"},
-		{"scene", "first", "A", "hi", "0"},
-		{"scene", "first", "B", "hi", "1"},
-		{"scene", "first", "A", "again", "1"}, // should be ignored: A's side is already set
+		{"id", "phase", "speaker", "text", "side", "bgm"},
+		{"scene", "first", "A", "alone", "2", ""},
+		{"scene", "first", "B", "hi", "1", ""},
+		{"scene", "first", "A", "again", "0", "talk_sad"},
+		{"scene", "first", "A", "still", "0", ""},
+		{"scene", "first", "C", "auto", "", ""},
+		{"scene", "first", "C", "pinned", "1", ""},
 	}
 
 	out, err := buildFileJSON(rows)
@@ -193,12 +199,12 @@ func TestBuildFileJSONFirstSideWinsPerSpeaker(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	sides := out["scene"].First.SpeakerSlots
-	if sides["A"] != 0 {
-		t.Fatalf("expected A's side to stay 0 (first value wins), got %d", sides["A"])
+	d := out["scene"].First
+	if fmt.Sprint(d.SpeakerSlots) != "map[A:2 B:1]" {
+		t.Fatalf("start sides: got %v", d.SpeakerSlots)
 	}
-	if sides["B"] != 1 {
-		t.Fatalf("expected B's side to be 1, got %d", sides["B"])
+	if got, want := commandTexts(d), "alone|hi|PLAY_BGM_talk_sad|SET_SIDE_0_A|again|still|auto|SET_SIDE_1_C|pinned"; got != want {
+		t.Fatalf("got %q, want %q", got, want)
 	}
 }
 
@@ -570,5 +576,29 @@ func TestDraftRowsAreLeftOut(t *testing.T) {
 	}
 	if commandTexts(boss.Battle) != "b1" || commandTexts(boss.Clear) != "c1|c2" {
 		t.Fatalf("got battle %q, clear %q", commandTexts(boss.Battle), commandTexts(boss.Clear))
+	}
+}
+
+// There is no JavaScript engine in the tests, so at least catch the slip that
+// broke the script once: the same const declared twice in one function
+// (Apps Script then refuses to save the project).
+func TestSheetSetupScriptHasNoDuplicateConsts(t *testing.T) {
+	src, err := os.ReadFile("sheet_setup.gs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	decl := regexp.MustCompile(`^\s*(?:const|let) (\w+)\b`)
+	scope, seen := "top", map[string]int{}
+	for i, line := range strings.Split(string(src), "\n") {
+		if strings.HasPrefix(line, "function ") {
+			scope = line
+		}
+		if m := decl.FindStringSubmatch(line); m != nil && !strings.HasPrefix(strings.TrimSpace(line), "for") {
+			key := scope + "|" + strings.Repeat(" ", len(line)-len(strings.TrimLeft(line, " "))) + m[1]
+			if prev, dup := seen[key]; dup {
+				t.Errorf("line %d: %q is already declared on line %d", i+1, m[1], prev)
+			}
+			seen[key] = i + 1
+		}
 	}
 }

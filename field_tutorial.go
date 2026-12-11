@@ -64,7 +64,7 @@ const (
 	skillUpgradeTutorialSkillIdx = 0
 )
 
-// skillUpgradeTutorialSkillName は説明文に出すスキル名。skill_data.go の名前を
+// skillUpgradeTutorialSkillName は説明文に出すスキル名。味方の技の表の名前を
 // 変えれば、説明文もそのまま変わる。
 func skillUpgradeTutorialSkillName() string {
 	return characterSkillSets[skillUpgradeTutorialCharIdx][skillUpgradeTutorialSkillIdx].Name

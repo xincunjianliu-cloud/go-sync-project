@@ -28,7 +28,10 @@ type BalanceScene struct {
 	loadedAt time.Time // 最後にシートを読めた時刻(まだならゼロ)
 	status   string
 	problems []string // 空でなければ、まちがいの一覧を出す
-	notice   string
+	// unsupported なら problems は読めたシートの「まだできない効果」の
+	// 一覧。その効果は無いものとして、シートの数値で戦える。
+	unsupported bool
+	notice      string
 
 	result *balanceResult // nilでなければ、戦闘の結果を出す
 }
@@ -61,7 +64,7 @@ func (s *BalanceScene) reload() {
 		return
 	}
 	s.loading = true
-	s.problems = nil
+	s.problems, s.unsupported = nil, false
 	s.notice = ""
 	s.status = "シートを読み込み中..."
 	loaded := s.loaded
@@ -95,6 +98,10 @@ func (s *BalanceScene) finishReload(l balanceLoad) {
 		s.status += "(公開中のものと同じです)"
 	default:
 		s.status += "(前と同じ。直した後は反映に5分ほどかかります)"
+	}
+	if len(l.data.Unsupported) > 0 {
+		s.problems = l.data.Unsupported
+		s.unsupported = true
 	}
 }
 
@@ -225,9 +232,13 @@ func (s *BalanceScene) buttons() []balanceButton {
 	right := tapRect{balHalfX2, balFightY, balHalfW, balFightH}
 	switch {
 	case len(s.problems) > 0:
+		cont := "直さずに続ける"
+		if s.unsupported {
+			cont = "効果なしで続ける"
+		}
 		return []balanceButton{
 			{rect: left, label: "直したので読み直す", strong: true, disabled: s.loading, action: s.reload},
-			{rect: right, label: "直さずに続ける", action: func() { s.problems = nil }},
+			{rect: right, label: cont, action: func() { s.problems, s.unsupported = nil, false }},
 		}
 	case s.result != nil:
 		return []balanceButton{
@@ -343,7 +354,10 @@ func (s *BalanceScene) Draw(screen *ebiten.Image) {
 	face := s.game.FontFace(balFont)
 
 	title, titleColor := "お試しモード", uiColorSelect
-	if len(s.problems) > 0 {
+	switch {
+	case s.unsupported:
+		title, titleColor = "ゲームがまだできない効果があります", uiColorDanger
+	case len(s.problems) > 0:
 		title, titleColor = "シートを読めませんでした", uiColorDanger
 	}
 	drawText(screen, title, face, balLeftX, 6, titleColor)
