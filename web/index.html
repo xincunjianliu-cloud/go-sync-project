@@ -107,32 +107,26 @@
   canvas {
     display: block;
   }
-  #rotate-overlay {
-    position: fixed;
-    inset: 0;
-    z-index: 9999;
-    display: none;
-    align-items: center;
-    justify-content: center;
-    flex-direction: column;
-    gap: 12px;
-    background: #000;
-    color: #eee;
-    font-family: sans-serif;
-    text-align: center;
-    padding: 24px;
-  }
-  #rotate-overlay .icon {
-    font-size: 40px;
-    animation: rotate-hint 1.6s ease-in-out infinite;
-  }
-  @keyframes rotate-hint {
-    0%, 100% { transform: rotate(0deg); }
-    50% { transform: rotate(90deg); }
-  }
+  /* スマホを縦に持っているときは「横向きにしてください」と止めずに、ゲームを
+     90度回して画面いっぱいに出す。端末を横にすればそのまま遊べ、画面の回転を
+     ロックしている端末や、横向き固定が効かない投稿サイトの中でも遊べる。
+     端末が本当に横向きになったら(回転ロックなし、または全画面での横向き固定)、
+     この指定は外れて普通の表示に戻る。
+     bodyの幅と高さを入れ替えるので、Ebitenは横長の画面として描く。タッチ位置の
+     読み替えは下のスクリプト(rotatedLayout)で行う。条件を変えるときは両方直す。 */
   @media (pointer: coarse) and (orientation: portrait) {
-    #rotate-overlay { display: flex; }
-    canvas { visibility: hidden; }
+    body {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 100vh;
+      height: 100vw !important;
+      transform-origin: 0 0;
+      transform: translateX(100vw) rotate(90deg);
+    }
+    @supports (height: 100dvh) {
+      body { width: 100dvh; }
+    }
   }
   #paused-overlay {
     position: fixed;
@@ -162,10 +156,6 @@
     <div id="loading-bar"><div id="loading-bar-fill"></div></div>
   </div>
   <div id="loading-label">Loading<span id="loading-dots"></span></div>
-</div>
-<div id="rotate-overlay">
-  <div class="icon">📱</div>
-  <div>端末を横向きにしてください</div>
 </div>
 <div id="paused-overlay">
   <div>一時停止中</div>
@@ -263,6 +253,59 @@
     });
     overlay.addEventListener("mousedown", (e) => e.preventDefault());
     claim();
+  })();
+</script>
+<script>
+  // 縦持ちでゲームを90度回して出すとき(上のCSSのbodyの指定)の後始末。
+  // Ebitenはwasmを動かす前に読み込んでおく必要があるので、ここで差し替える。
+  (() => {
+    const rotatedLayout = window.matchMedia("(pointer: coarse) and (orientation: portrait)");
+
+    // Ebitenはタッチ位置を、画面の左上から見た位置(clientX/clientY)として
+    // そのまま使う。回して出している間は、回したゲーム画面から見た位置に読み替える。
+    // 画面の右上がゲームの左上になる。
+    const proto = window.Touch && Touch.prototype;
+    const origX = proto && Object.getOwnPropertyDescriptor(proto, "clientX");
+    const origY = proto && Object.getOwnPropertyDescriptor(proto, "clientY");
+    if (origX && origY && origX.get && origY.get && origX.configurable && origY.configurable) {
+      Object.defineProperty(proto, "clientX", {
+        configurable: true,
+        enumerable: origX.enumerable,
+        get() {
+          if (!rotatedLayout.matches) {
+            return origX.get.call(this);
+          }
+          return origY.get.call(this) - document.body.getBoundingClientRect().top;
+        },
+      });
+      Object.defineProperty(proto, "clientY", {
+        configurable: true,
+        enumerable: origY.enumerable,
+        get() {
+          if (!rotatedLayout.matches) {
+            return origY.get.call(this);
+          }
+          return document.body.getBoundingClientRect().right - origX.get.call(this);
+        },
+      });
+    }
+
+    // Ebitenの全画面はcanvasだけを全画面にするが、そうするとブラウザが
+    // canvasの回転を外してしまい、横向き固定が効かない端末では縦長の画面に
+    // 小さく出る。ページ全体を全画面にして、回した表示のまま大きく出す。
+    const root = document.documentElement;
+    const request = root.requestFullscreen || root.webkitRequestFullscreen;
+    if (request && window.HTMLCanvasElement) {
+      const toRoot = function () {
+        const p = request.call(root);
+        if (p && p.catch) {
+          p.catch(() => {});
+        }
+        return p;
+      };
+      HTMLCanvasElement.prototype.requestFullscreen = toRoot;
+      HTMLCanvasElement.prototype.webkitRequestFullscreen = toRoot;
+    }
   })();
 </script>
 <script src="wasm_exec.js?v=__WASM_EXEC_HASH__"></script>
