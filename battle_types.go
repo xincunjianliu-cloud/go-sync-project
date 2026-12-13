@@ -563,7 +563,9 @@ type BattleScene struct {
 	// skillLvDropdownOpen は、選んでいるスキルの「Lv3▼」から開くレベルの一覧が
 	// 開いているか。
 	skillLvDropdownOpen bool
-	healTargetIndex     int
+	// skillLvDropdownTap は、開いた一覧を押して離したか(フリックは数えない)。
+	skillLvDropdownTap dragScrollState
+	healTargetIndex    int
 
 	skillMenuOpenTimer float64
 	skillSECues        []SkillSoundCue

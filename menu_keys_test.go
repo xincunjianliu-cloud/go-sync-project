@@ -168,11 +168,11 @@ func TestItemTargetSkipsFallenMembers(t *testing.T) {
 	// 方向キーは1人ずつだけを動き、「全体」(partySize)には行かない。
 	singles, all := splitAllTarget(options, partySize)
 	for _, want := range []int{2, 3} {
-		if !moveTargetCursor(&target, 1, false, singles, all) || target != want {
+		if !moveTargetCursor(&target, 1, 0, singles, all) || target != want {
 			t.Fatalf("target = %d, want %d", target, want)
 		}
 	}
-	if moveTargetCursor(&target, 1, false, singles, all) {
+	if moveTargetCursor(&target, 1, 0, singles, all) {
 		t.Error("moved past the last member")
 	}
 	if got := itemTargetOptions(g, ItemDef{Target: TargetSingle, Revive: true}); !slices.Equal(got, []int{1}) {

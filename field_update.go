@@ -572,7 +572,7 @@ func (s *FieldScene) Update(dt float64) Scene {
 	}
 	s.updateScreenShake(dt)
 
-	if inpututil.IsKeyJustPressed(ebiten.KeyM) || fieldTouchMenuPressed() {
+	if isFieldMenuOpenKeyPressed() || fieldTouchMenuPressed() {
 		s.game.Audio.PlaySEByKey("menu_open")
 		s.requestAutoSave()
 		s.updateAutoSave(0)

@@ -315,7 +315,11 @@ func (m *MenuScene) updateStatus() {
 		m.menuState = m.statusBackState()
 		return
 	}
-	if moveListIndex(&m.statusCharIndex, menuStepX(), partySize) {
+	step := menuStepX()
+	if step == 0 {
+		step = charSwitchStep() // スキル画面と同じQ/Eでも切り替える
+	}
+	if moveListIndex(&m.statusCharIndex, step, partySize) {
 		m.game.LastStatusCharIndex = m.statusCharIndex
 		m.game.Audio.PlaySEByKey("cursor")
 	}

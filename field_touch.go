@@ -384,7 +384,7 @@ func drawHamburgerMenuButton(screen *ebiten.Image, game *Game) {
 	}
 
 	if !game.MobileMode {
-		drawTextAligned(screen, "M", game.FontFace(ctrlLabelFontSize), touchMenuCenterX, touchMenuCenterY+touchMenuSize/2+touchMenuKeyGapY, uiColorText, text.AlignCenter, text.AlignStart)
+		drawKeyCap(screen, game, "M", ctrlLabelFontSize, touchMenuCenterX, touchMenuCenterY+touchMenuSize/2+touchMenuKeyGapY, keyHintColor(false, true), text.AlignCenter, text.AlignStart)
 	}
 }
 

@@ -190,6 +190,11 @@ func (m *MenuScene) updateSkillSub() {
 		}
 		return
 	}
+	if idx := m.skillCharIndex; moveListIndex(&idx, charSwitchStep(), partySize) {
+		m.game.Audio.PlaySEByKey("cursor")
+		m.enterSkillCharacter(idx)
+		return
+	}
 	skills := m.game.CharacterSkills(m.skillCharIndex)
 	n := len(skills)
 	if n == 0 {
@@ -342,7 +347,7 @@ func (m *MenuScene) updateHealTarget() {
 	if !slices.Contains(options, m.healTargetIndex) {
 		m.healTargetIndex = options[0]
 	}
-	if singles, all := splitAllTarget(options, partySize); moveTargetCursor(&m.healTargetIndex, menuStepY(), isAllTargetTogglePressed(), singles, all) {
+	if singles, all := splitAllTarget(options, partySize); moveTargetCursor(&m.healTargetIndex, menuStepY(), allTargetSide(), singles, all) {
 		m.game.Audio.PlaySEByKey("cursor")
 	}
 	tappedIdx, tappedOk := m.hitTestPartyRows(data.Target == TargetAll || data.Target == TargetBoth)

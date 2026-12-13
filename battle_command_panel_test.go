@@ -2,6 +2,7 @@ package main
 
 import (
 	"slices"
+	"strconv"
 	"testing"
 
 	"github.com/hajimehoshi/ebiten/v2/text/v2"
@@ -28,8 +29,10 @@ func TestBattleCommandRowsFit(t *testing.T) {
 	for row, cmd := range cmds {
 		box := battleRowBoxRect(battleCommandRowAt(row))
 		x, _ := battleListNamePoint(battleCommandRowAt(row))
-		// PCのキー表示(I・F)の分を右にあける。
-		if right := x + text.Advance(battleCommandLabel(cmd), g.FontFace(battleCommandFontSize)); right > box.x+box.w-30 {
+		// PCでは名前の左に数字キー(キーの形)が入り、名前はその分右にずれる。
+		keyW, _ := keyCapSize(g, strconv.Itoa(row+1), battleCommandKeyFontSize)
+		x += keyW + battleCommandKeyGapX
+		if right := x + text.Advance(battleCommandLabel(cmd), g.FontFace(battleCommandFontSize)); right > box.x+box.w-battleRowCountRightInset {
 			t.Errorf("「%s」の右端%.0fが箱からはみ出す", battleCommandLabel(cmd), right)
 		}
 	}

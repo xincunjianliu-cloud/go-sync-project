@@ -90,7 +90,7 @@ func TestBattleSkillRowsFit(t *testing.T) {
 func TestBattleSkillLevelDropdownFits(t *testing.T) {
 	g := gameWithFont(t)
 	s := &BattleScene{game: g}
-	lvW := text.Advance(skillLvText(maxSkillLevel), g.FontFace(battleSubLevelFontSize))
+	lvW := text.Advance(skillLvText(maxSkillLevel), g.FontFace(battleSkillLvDropdownFontSize))
 	for row := range battleSubMaxRows {
 		ctl := s.skillLevelControl(row)
 		rects := s.skillLevelDropdownRects(row, maxSkillLevel)
@@ -101,8 +101,26 @@ func TestBattleSkillLevelDropdownFits(t *testing.T) {
 		if first.y < ctl.y+battleSubLevelFontSize/2 && last.y+last.h > ctl.y-battleSubLevelFontSize/2 {
 			t.Errorf("%d行目の一覧が「Lv3▼」に重なる", row)
 		}
-		if first.w < lvW+8 || first.h < 28 {
+		if first.w < lvW+16 || first.h < 40 {
 			t.Errorf("一覧の1行%.0fx%.0fが小さい", first.w, first.h)
+		}
+	}
+}
+
+// コマンドの名前の左の数字キーは、スキル名と同じ大きさ。数字キーの分だけ右に
+// ずらした名前は、どのコマンドも箱に収まる(TestBattleCommandRowsFitでも確かめる)。
+func TestBattleCommandKeyHintFits(t *testing.T) {
+	g := gameWithFont(t)
+	if battleCommandKeyFontSize != battleSubSkillFontSize {
+		t.Errorf("数字キーの大きさ%v、スキル名%v", battleCommandKeyFontSize, battleSubSkillFontSize)
+	}
+	row := battleListBoxAt(0)
+	nameX, _ := battleListNamePoint(row)
+	keyW, _ := keyCapSize(g, "9", battleCommandKeyFontSize)
+	nameX += keyW + battleCommandKeyGapX
+	for _, label := range []string{"たたかう", "スキル", "アイテム", "たいき", "巻き戻し", "にげる"} {
+		if right := nameX + text.Advance(label, g.FontFace(battleCommandFontSize)); right > row.x+battleRowBoxW-battleRowCountRightInset {
+			t.Errorf("「%s」の右端%.0fが箱からはみ出す", label, right)
 		}
 	}
 }

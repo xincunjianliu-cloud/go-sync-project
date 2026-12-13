@@ -56,18 +56,21 @@ const (
 	// 使えるようにする。▼の右端は、アイテムの個数の右端(battleRowCountRightInset)
 	// にそろえる。選んでいる行の「Lv3▼」はスマホの指でも押しやすいよう、
 	// battleSkillLvTapLocalXから箱の右端まで、行の高さいっぱいで押せる
-	// (それより左を押すと決定)。押すとLv1から今のレベルまでの一覧が開き、
-	// 押したレベルになる(skillLevelDropdownRects)。
+	// (それより左を押すと決定)。押して離すとLv1から今のレベルまでの一覧が開き、
+	// 押して離したレベルになる(skillLevelDropdownRects)。どちらも、指を
+	// 動かした(フリック・ドラッグ)ときは反応しない。
 	battleSkillLvArrowGap  = 3.0                  // 「Lv3」の右端から▼の左端まで
 	battleSkillLvTapLocalX = battleRowBoxW - 80.0 // 「Lv3▼」を押せる範囲の左端(MPにはかからない)
 	battleSubLevelFontSize = 18.0                 // 「Lv3」
 	battleSkillLvArrowSize = 16.0                 // ▼
 
-	// 開いた一覧の幅。右端は▼の右端にそろえる。
-	battleSkillLvDropdownW = 48.0
+	// 開いた一覧の幅。右端は▼の右端にそろえる。指で押しやすいよう広めにとる。
+	battleSkillLvDropdownW = 72.0
 
-	// 一覧の1行の高さ。指で押せる高さにする。
-	battleSkillLvDropdownRowH = 32.0
+	// 一覧の1行の高さ。指で押しやすい高さにする。
+	battleSkillLvDropdownRowH = 44.0
+	// 一覧の「Lv3」の文字の大きさ。
+	battleSkillLvDropdownFontSize = 22.0
 	// 一覧は「Lv3▼」のすぐ下に開く(画面の下に入らなければすぐ上)。
 	battleSkillLvDropdownGap = 12.0 // 「Lv3」の縦の真ん中から一覧の端まで
 
@@ -364,17 +367,29 @@ func (s *BattleScene) setSkillLevelCursor(p, lv int) {
 	s.playSkillLevelCursorSE(lv)
 }
 
+// openSkillLevelDropdown はレベルの一覧を開く。開く前の押し始めは数えない。
+func (s *BattleScene) openSkillLevelDropdown() {
+	s.skillLvDropdownOpen = true
+	s.skillLvDropdownTap.cancel()
+	s.game.Audio.PlaySEByKey("cursor")
+}
+
+func (s *BattleScene) closeSkillLevelDropdown() {
+	s.skillLvDropdownOpen = false
+	s.skillLvDropdownTap.cancel()
+}
+
 // updateSkillLevelDropdown は、レベルの一覧が開いているときの操作。開いている
-// 間はほかの操作を受けないのでtrueを返す。一覧のレベルを押すとそのレベルにして
-// 閉じる。ほかの所を押すと、何もせずに閉じる。キーでは上下でレベルを変え、
-// 決定・キャンセルで閉じる。
+// 間はほかの操作を受けないのでtrueを返す。一覧のレベルを押して離すとそのレベルに
+// して閉じる。ほかの所を押して離すと、何もせずに閉じる。指を動かした(フリック・
+// ドラッグ)ときは何もしない。キーでは上下でレベルを変え、決定・キャンセルで閉じる。
 func (s *BattleScene) updateSkillLevelDropdown(p int, skills []SkillDef) bool {
 	if !s.skillLvDropdownOpen {
 		return false
 	}
 	i := s.skillIndex
 	if i < 0 || i >= len(skills) || s.skillCurrentLevel(p, i, skills) <= 1 {
-		s.skillLvDropdownOpen = false
+		s.closeSkillLevelDropdown()
 		return false
 	}
 	curLv := s.skillCurrentLevel(p, i, skills)
@@ -382,60 +397,50 @@ func (s *BattleScene) updateSkillLevelDropdown(p int, skills []SkillDef) bool {
 	if moveListIndex(&levelIdx, menuStepY(), curLv) {
 		s.setSkillLevelCursor(p, levelIdx+1)
 	}
+	if dg, ok := pressedDigitKey(); ok {
+		if idx, ok := digitToIndex(dg, curLv, true); ok {
+			s.setSkillLevelCursor(p, idx+1)
+		}
+	}
 	if isConfirmKeyPressed() {
 		s.game.Audio.PlaySEByKey("cursor")
-		s.skillLvDropdownOpen = false
+		s.closeSkillLevelDropdown()
 		return true
 	}
 	if isEscapePressed() {
 		s.game.Audio.PlaySEByKey("cancel")
-		s.skillLvDropdownOpen = false
+		s.closeSkillLevelDropdown()
 		return true
 	}
-	pts := justPressedTouchPoints()
-	if len(pts) == 0 {
+	s.skillLvDropdownTap.update(0, 0, gameWidth, gameHeight)
+	if !s.skillLvDropdownTap.justTapped {
 		return true
 	}
+	pt := touchPoint{s.skillLvDropdownTap.tapX, s.skillLvDropdownTap.tapY}
 	rects := s.skillLevelDropdownRects(s.game.SkillDisplayRow(p, i), curLv)
-	for _, pt := range pts {
-		for k, r := range rects {
-			if r.contains(pt) {
-				s.setSkillLevelCursor(p, k+1)
-				s.skillLvDropdownOpen = false
-				return true
-			}
+	for k, r := range rects {
+		if r.contains(pt) {
+			s.setSkillLevelCursor(p, k+1)
+			break
 		}
 	}
-	s.skillLvDropdownOpen = false
+	s.closeSkillLevelDropdown()
 	return true
 }
 
-// handleSkillLevelColumnTap は、選んでいる行の「Lv3▼」が押されたら、レベルの
-// 一覧を開いてtrueを返す。▼は選んでいて強化してある行にだけあり、ほかの行の
-// 右側を押したときは、ふつうにその行が選ばれる(falseを返す)。
-func (s *BattleScene) handleSkillLevelColumnTap(p int, skills []SkillDef) bool {
-	pts := justPressedTouchPoints()
-	if len(pts) == 0 {
-		return false
-	}
+// skillLevelColumnTapped は、一覧の上で押して離した点ptが、選んでいる行の
+// 「Lv3▼」かどうか。▼は選んでいて強化してある行にだけあり、ほかの行の右側を
+// 押したときは、ふつうにその行が選ばれる(falseを返す)。
+func (s *BattleScene) skillLevelColumnTapped(p int, skills []SkillDef, pt touchPoint) bool {
 	i := s.skillIndex
 	if i < 0 || i >= len(skills) || !s.game.IsSkillUnlocked(p, i) || s.skillCurrentLevel(p, i, skills) <= 1 {
 		return false
 	}
-	ctl := s.skillLevelControl(s.game.SkillDisplayRow(p, i))
 	// スクロールで隠れている所の「Lv3▼」は押せない。
-	visible := battleListViewport(s.battleSkillRowCount(p))
-	for _, pt := range pts {
-		if pt.y < visible.y || pt.y >= visible.y+visible.h {
-			continue
-		}
-		if ctl.tap.contains(pt) {
-			s.skillLvDropdownOpen = true
-			s.game.Audio.PlaySEByKey("cursor")
-			return true
-		}
+	if !battleListViewport(s.battleSkillRowCount(p)).contains(pt) {
+		return false
 	}
-	return false
+	return s.skillLevelControl(s.game.SkillDisplayRow(p, i)).tap.contains(pt)
 }
 
 const (
@@ -445,7 +450,7 @@ const (
 	// ally box uses the party's fixed layout (not the sliding sprites); the
 	// enemy box uses the battle's initial formation (dead enemies included),
 	// so neither box moves mid-battle.
-	allTargetRowW = 108.0
+	allTargetRowW = 170.0
 	allTargetRowH = 36.0
 	allTargetGapX = 16.0
 
@@ -480,8 +485,9 @@ func (s *BattleScene) allTargetRowRect() tapRect {
 
 // drawAllTargetBox renders the "全体" selection box at rect r. Both the ally
 // (heal) target UI and the enemy (attack) target UI call this same function
-// so they always render identically.
-func (s *BattleScene) drawAllTargetBox(screen *ebiten.Image, r tapRect, selected bool) {
+// so they always render identically. showKey: 1人と全体をキーで切り替えられる
+// とき(PCなら文字の左に→キーを出す)。
+func (s *BattleScene) drawAllTargetBox(screen *ebiten.Image, r tapRect, selected, showKey bool) {
 	col := uiColorText
 	boxFillCol := color.RGBA{45, 45, 55, 200}
 	if selected {
@@ -492,24 +498,22 @@ func (s *BattleScene) drawAllTargetBox(screen *ebiten.Image, r tapRect, selected
 	fillRect(screen, r.x, r.y, r.w, r.h, boxFillCol)
 
 	face := s.game.FontFace(allTargetLabelFontSize)
-	label := "全体"
-	centerX := r.x + r.w/2
 	centerY := r.y + r.h/2
+	// 中身(→キーと「全体」)は、まとまりで箱の真ん中に置く。箱の幅は、選択中の
+	// 手がその左に、箱からはみ出さずに入る幅(TestAllTargetBoxContentsFit)。
+	left := drawAllTargetCenteredContents(screen, s.game, r, centerY, allTargetLabelFontSize, col, showKey)
 
 	if selected {
 		strokeRectInside(screen, r, 2, col)
 
-		labelW := text.Advance(label, face)
-		arrowX := centerX - labelW/2 - text.Advance("▶ ", face)
+		arrowX := left - text.Advance("▶ ", face)
 		arrowY := centerY - textInkCenterY("▶", face)
 		drawSelectCursor(screen, face, arrowX, arrowY, uiColorSelect)
 	}
-
-	drawTextAligned(screen, label, face, centerX, centerY-textInkCenterY(label, face), col, text.AlignCenter, text.AlignStart)
 }
 
-func (s *BattleScene) drawAllTargetRow(screen *ebiten.Image, selected bool) {
-	s.drawAllTargetBox(screen, s.allTargetRowRect(), selected)
+func (s *BattleScene) drawAllTargetRow(screen *ebiten.Image, selected, showKey bool) {
+	s.drawAllTargetBox(screen, s.allTargetRowRect(), selected, showKey)
 }
 
 func partyPortraitHitOrder() [partySize]int {
@@ -652,8 +656,8 @@ func (s *BattleScene) enemyAllTargetRowRect() tapRect {
 	return r
 }
 
-func (s *BattleScene) drawEnemyAllTargetRow(screen *ebiten.Image, selected bool) {
-	s.drawAllTargetBox(screen, s.enemyAllTargetRowRect(), selected)
+func (s *BattleScene) drawEnemyAllTargetRow(screen *ebiten.Image, selected, showKey bool) {
+	s.drawAllTargetBox(screen, s.enemyAllTargetRowRect(), selected, showKey)
 }
 
 func (s *BattleScene) currentSkillTargetType() SkillTarget {

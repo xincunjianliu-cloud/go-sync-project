@@ -9,6 +9,15 @@ func isMenuCloseKeyPressed() bool {
 	return inpututil.IsKeyJustPressed(ebiten.KeyM)
 }
 
+// isFieldMenuOpenKeyPressed はフィールドでメニューを開くキー。M のほか、
+// ツクール製ゲームに慣れた人が最初に押す X・Esc でも開く。
+// 右クリックやタッチの戻るボタンは含めない(isEscapePressedとは別)。
+func isFieldMenuOpenKeyPressed() bool {
+	return inpututil.IsKeyJustPressed(ebiten.KeyM) ||
+		inpututil.IsKeyJustPressed(ebiten.KeyX) ||
+		inpututil.IsKeyJustPressed(ebiten.KeyEscape)
+}
+
 // Alt+Enterはフルスクリーン切り替え(updateFullscreenShortcut)に使うので、
 // Altを押している間のEnterは決定にしない。
 func isConfirmKeyPressed() bool {
@@ -54,16 +63,49 @@ func isDashTogglePressed() bool {
 		inpututil.IsKeyJustPressed(ebiten.KeyShiftRight)
 }
 
-func pressedDigitKey() (int, bool) {
-	keys := [9]ebiten.Key{
-		ebiten.Key1, ebiten.Key2, ebiten.Key3,
-		ebiten.Key4, ebiten.Key5, ebiten.Key6,
-		ebiten.Key7, ebiten.Key8, ebiten.Key9,
+// charSwitchStep は、メニューで前後のキャラに切り替えるキー(Q・PageUpで前、
+// E・PageDownで次)。前なら-1、次なら1、押していなければ0。
+// 左右キーをLv選びに使うスキル画面でも、キャラを直接切り替えられるようにする。
+func charSwitchStep() int {
+	switch {
+	case inpututil.IsKeyJustPressed(ebiten.KeyQ) || inpututil.IsKeyJustPressed(ebiten.KeyPageUp):
+		return -1
+	case inpututil.IsKeyJustPressed(ebiten.KeyE) || inpututil.IsKeyJustPressed(ebiten.KeyPageDown):
+		return 1
 	}
-	for i, k := range keys {
-		if inpututil.IsKeyJustPressed(k) {
+	return 0
+}
+
+// pressedDigitKey は押した数字キー(1〜9。テンキーも可)。
+// Shiftを押している間は、デバッグ用のShift+数字と重ならないよう数えない。
+func pressedDigitKey() (int, bool) {
+	if ebiten.IsKeyPressed(ebiten.KeyShift) {
+		return 0, false
+	}
+	keys := [9][2]ebiten.Key{
+		{ebiten.Key1, ebiten.KeyNumpad1}, {ebiten.Key2, ebiten.KeyNumpad2}, {ebiten.Key3, ebiten.KeyNumpad3},
+		{ebiten.Key4, ebiten.KeyNumpad4}, {ebiten.Key5, ebiten.KeyNumpad5}, {ebiten.Key6, ebiten.KeyNumpad6},
+		{ebiten.Key7, ebiten.KeyNumpad7}, {ebiten.Key8, ebiten.KeyNumpad8}, {ebiten.Key9, ebiten.KeyNumpad9},
+	}
+	for i, pair := range keys {
+		if inpututil.IsKeyJustPressed(pair[0]) || inpututil.IsKeyJustPressed(pair[1]) {
 			return i + 1, true
 		}
 	}
 	return 0, false
+}
+
+// digitToIndex は数字キーdigit(1始まり)を、count個の並びの番号(0始まり)にする。
+// 並びより大きい数字なら、clampがtrueなら最後に、falseなら選べない(ok=false)。
+func digitToIndex(digit, count int, clamp bool) (int, bool) {
+	if digit < 1 || count < 1 {
+		return 0, false
+	}
+	if digit > count {
+		if !clamp {
+			return 0, false
+		}
+		digit = count
+	}
+	return digit - 1, true
 }

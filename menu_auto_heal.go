@@ -5,15 +5,12 @@ import (
 
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/inpututil"
-	"github.com/hajimehoshi/ebiten/v2/text/v2"
 )
 
 // 全快ボタン。メニューを開いた最初の画面で、パーティ一覧の下（サブ画面で
 // 「全体」行が出るのと同じ場所・同じ見た目の箱）に表示し、押すとメニューで
 // 使える回復スキルを自動で使って、全員のHPが満タンになるかMPが尽きるまで回復する。
 const (
-	// autoHealKeyGapX は箱の右に出すキー表示(H)との間隔。
-	autoHealKeyGapX = 8.0
 	// autoHealMaxCasts は無限ループ防止の上限（実際はMPが先に尽きる）。
 	autoHealMaxCasts = 1000
 )
@@ -36,19 +33,15 @@ func (m *MenuScene) drawAutoHealButton(screen *ebiten.Image, statusX float64) {
 		return
 	}
 	game := m.game
-	col := uiColorText
-	if _, ok := game.bestAutoHealCast(); !ok {
-		col = uiColorDisabled
-	}
+	_, enabled := game.bestAutoHealCast()
+	col := keyHintColor(false, enabled)
 
 	box, y := m.allTargetRowBox(statusX)
 	fillRect(screen, box.x, box.y, box.w, box.h, color.RGBA{45, 45, 55, 200})
 
-	drawTextAligned(screen, "全快", game.FontFace(partyNameFontSize), box.x+box.w/2, y, col, text.AlignCenter, text.AlignCenter)
-
-	if !game.MobileMode {
-		drawTextAligned(screen, "H", game.FontFace(ctrlLabelFontSize), box.x+box.w+autoHealKeyGapX, y, col, text.AlignStart, text.AlignCenter)
-	}
+	// PCでは名前の左にHキーを出し、キーも含めたまとまりで箱の真ん中に置く。
+	left := box.x + box.w/2 - keyedLabelWidth(game, "H", ctrlLabelFontSize, "全快", partyNameFontSize, true)/2
+	drawKeyedLabel(screen, game, "H", ctrlLabelFontSize, "全快", partyNameFontSize, left, y, col, true)
 }
 
 // menuHealAmount はメニューで回復スキルを使ったときの回復量。

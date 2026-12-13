@@ -2,6 +2,7 @@ package main
 
 import (
 	"image/color"
+	"math"
 
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/inpututil"
@@ -35,7 +36,7 @@ func ctrlIconXAt(index int) float64 {
 func msgControlPanelRect() (x, y, w, h float64) {
 	x = ctrlIconXAt(0) - ctrlIconR - ctrlIconTapMargin
 	y = ctrlRowY() - ctrlIconR - ctrlIconTapMargin
-	bottom := ctrlRowY() + ctrlIconR + ctrlKeyHintGapY + 16
+	bottom := ctrlRowY() + ctrlIconR + ctrlKeyHintGapY + math.Round(ctrlLabelFontSize*keyCapHeightRatio)
 	w = float64(gameWidth) - x
 	h = bottom - y
 	return
@@ -169,13 +170,13 @@ func drawLabel(screen *ebiten.Image, game *Game, cx, cy float64, label string) {
 	drawTextAligned(screen, label, game.FontFace(ctrlLabelFontSize), cx+ctrlIconR+ctrlIconLabelGap, cy, uiColorText, text.AlignStart, text.AlignCenter)
 }
 
-func drawKeyHintPC(screen *ebiten.Image, game *Game, cx, cy float64, label, key string) {
+func drawKeyHintPC(screen *ebiten.Image, game *Game, cx, cy float64, label, key string) tapRect {
 	labelW := text.Advance(label, game.FontFace(ctrlLabelFontSize))
 	leftX := cx - ctrlIconR
 	rightX := cx + ctrlIconR + ctrlIconLabelGap + labelW
 	midX := (leftX + rightX) / 2
 
-	drawTextAligned(screen, key, game.FontFace(ctrlLabelFontSize), midX, cy+ctrlIconR+ctrlKeyHintGapY, uiColorText, text.AlignCenter, text.AlignStart)
+	return drawKeyCap(screen, game, key, ctrlLabelFontSize, midX, cy+ctrlIconR+ctrlKeyHintGapY, keyHintColor(false, true), text.AlignCenter, text.AlignStart)
 }
 
 func drawMessageControlPanel(screen *ebiten.Image, game *Game, autoOn bool) {

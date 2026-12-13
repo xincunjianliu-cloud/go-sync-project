@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"image/color"
+	"slices"
 
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/text/v2"
@@ -99,21 +100,42 @@ func (m *MenuScene) drawCommandList(screen *ebiten.Image) {
 	}
 }
 
+// allTargetRowState は、メニューの「全体」の箱を出すか(allowed)と、選ばれて
+// いるか(selected)。箱は対象を選んでいるときだけ、それも全体を選べるスキル・
+// アイテムのときだけ出す(スキルやアイテムを選んでいる間は出さない)。
 func (m *MenuScene) allTargetRowState() (allowed, selected bool) {
+	if !slices.Contains(m.menuTargetOptions(), partySize) {
+		return false, false
+	}
 	switch m.menuState {
-	case menuStateSkillSub:
-		return true, false
 	case menuStateHealTarget:
 		return true, m.healTargetIndex == partySize
 	case menuStateItemTarget:
-		def, ok := GetItemDef(m.pendingItemID)
-		if !ok {
-			return false, false
-		}
-		allowAll := def.Target == TargetAll || def.Target == TargetBoth
-		return allowAll, allowAll && m.itemTargetIndex == partySize
+		return true, m.itemTargetIndex == partySize
 	}
 	return false, false
+}
+
+// menuTargetOptions は、いま対象を選んでいるスキル・アイテムの対象の一覧
+// (1人ずつの番号と、全体ならpartySize)。対象を選んでいないときはnil。
+func (m *MenuScene) menuTargetOptions() []int {
+	switch m.menuState {
+	case menuStateHealTarget:
+		skills := m.game.CharacterSkills(m.skillCharIndex)
+		skillIdx := m.pendingSkill - 1
+		if skillIdx < 0 || skillIdx >= len(skills) {
+			return nil
+		}
+		lv := min(max(m.pendingSkillLevel, 1), len(skills[skillIdx].Levels))
+		return menuHealTargetOptions(m.game, skills[skillIdx].Levels[lv-1])
+	case menuStateItemTarget:
+		def, ok := GetItemDef(m.pendingItemID)
+		if !ok {
+			return nil
+		}
+		return itemTargetOptions(m.game, def)
+	}
+	return nil
 }
 
 const drawAllTargetRowBoxH = 30.0
@@ -152,62 +174,31 @@ func (m *MenuScene) drawAllTargetRow(screen *ebiten.Image, statusX float64) {
 
 	box, y := m.allTargetRowBox(statusX)
 
-	interactive := m.menuState == menuStateHealTarget || m.menuState == menuStateItemTarget
-
 	col := uiColorText
 	boxFillCol := color.RGBA{45, 45, 55, 200}
-	if !interactive {
-		col = uiColorDisabled
-	}
 	if selected {
 		col = uiColorSelect
 		boxFillCol = color.RGBA{41, 58, 94, 220}
 	}
 
-	boxX, boxY, boxW := box.x, box.y, box.w
+	fillRect(screen, box.x, box.y, box.w, drawAllTargetRowBoxH, boxFillCol)
 
-	fillRect(screen, boxX, boxY, boxW, drawAllTargetRowBoxH, boxFillCol)
-
-	nameFace := m.game.FontFace(partyNameFontSize)
-	textCenterX := boxX + boxW/2
+	// 中身(PCで切り替えられるときは→キーと「全体」、それ以外は「全体」だけ)を
+	// まとまりで箱の真ん中にそろえ、選択中の手はその左に出す。
+	left := drawAllTargetCenteredContents(screen, m.game, box, y, partyNameFontSize, col, m.allTargetKeyUsable())
 
 	if selected {
 		const bw = 2.0
 		strokeRectInside(screen, box, bw, col)
 
-		nameW := text.Advance("全体", nameFace)
-		drawSelectCursorAligned(screen, nameFace, textCenterX-nameW/2-6, y, col, text.AlignEnd, text.AlignCenter)
-	}
-
-	drawTextAligned(screen, "全体", nameFace, textCenterX, y, col, text.AlignCenter, text.AlignCenter)
-	if m.allTargetKeyUsable() {
-		drawAllTargetKeyHint(screen, m.game, box)
+		drawSelectCursorAligned(screen, m.game.FontFace(partyNameFontSize), left-6, y, col, text.AlignEnd, text.AlignCenter)
 	}
 }
 
 // allTargetKeyUsable は、いまの対象選択で、ショートカットキーで「全体」と
 // 1人を切り替えられるか(1人も全体も選べるとき)。
 func (m *MenuScene) allTargetKeyUsable() bool {
-	var options []int
-	switch m.menuState {
-	case menuStateHealTarget:
-		skills := m.game.CharacterSkills(m.skillCharIndex)
-		skillIdx := m.pendingSkill - 1
-		if skillIdx < 0 || skillIdx >= len(skills) {
-			return false
-		}
-		lv := min(max(m.pendingSkillLevel, 1), len(skills[skillIdx].Levels))
-		options = menuHealTargetOptions(m.game, skills[skillIdx].Levels[lv-1])
-	case menuStateItemTarget:
-		def, ok := GetItemDef(m.pendingItemID)
-		if !ok {
-			return false
-		}
-		options = itemTargetOptions(m.game, def)
-	default:
-		return false
-	}
-	singles, all := splitAllTarget(options, partySize)
+	singles, all := splitAllTarget(m.menuTargetOptions(), partySize)
 	return all >= 0 && len(singles) > 0
 }
 

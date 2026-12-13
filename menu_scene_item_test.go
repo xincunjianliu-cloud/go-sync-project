@@ -1,6 +1,9 @@
 package main
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
 
 func TestMenuItemsIncludeBattleOnlyItems(t *testing.T) {
 	scene := &MenuScene{game: &Game{Inventory: []InventorySlot{
@@ -87,5 +90,32 @@ func TestMenuItemScrollBarGeometry(t *testing.T) {
 		trackY+trackHeight/2 != (menuFrameTop+menuFrameBottom)/2 {
 		t.Errorf("menu scrollbar track = y %.1f h %.1f, want height %.1f centered at y %.1f",
 			trackY, trackHeight, itemScrollBarTrackH, (menuFrameTop+menuFrameBottom)/2)
+	}
+}
+
+// メニューの「全体」の箱は、対象を選んでいるときだけ、それも全体を選べる
+// スキル・アイテムのときだけ出る(スキルを選んでいる間は出ない)。
+func TestMenuAllTargetRowOnlyWhenChoosingAll(t *testing.T) {
+	saved := ItemDatabase
+	t.Cleanup(func() { ItemDatabase = saved })
+	ItemDatabase = append(slices.Clone(saved),
+		ItemDef{ID: "zz_both", Target: TargetBoth},
+		ItemDef{ID: "zz_single", Target: TargetSingle})
+
+	g := &Game{}
+	g.PlayerHP = [partySize]int{10, 10, 10, 10}
+	for _, c := range []struct {
+		name         string
+		m            MenuScene
+		allowed, sel bool
+	}{
+		{"スキルを選んでいる", MenuScene{game: g, menuState: menuStateSkillSub}, false, false},
+		{"全体も選べるアイテムの対象", MenuScene{game: g, menuState: menuStateItemTarget, pendingItemID: "zz_both"}, true, false},
+		{"全体を選んでいる", MenuScene{game: g, menuState: menuStateItemTarget, pendingItemID: "zz_both", itemTargetIndex: partySize}, true, true},
+		{"1人だけのアイテムの対象", MenuScene{game: g, menuState: menuStateItemTarget, pendingItemID: "zz_single"}, false, false},
+	} {
+		if allowed, sel := c.m.allTargetRowState(); allowed != c.allowed || sel != c.sel {
+			t.Errorf("%s: 「全体」の箱 出す=%v 選ばれている=%v, want %v %v", c.name, allowed, sel, c.allowed, c.sel)
+		}
 	}
 }

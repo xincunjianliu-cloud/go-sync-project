@@ -631,7 +631,7 @@ func (s *BattleScene) updateTargetSelect() {
 	if s.currentTargetAllowsAll() {
 		allIdx = maxEnemies
 	}
-	if moveTargetCursor(&s.targetIndex, menuStepY(), isAllTargetTogglePressed(), singles, allIdx) {
+	if moveTargetCursor(&s.targetIndex, menuStepY(), allTargetSide(), singles, allIdx) {
 		s.game.Audio.PlaySEByKey("cursor")
 	}
 
@@ -811,7 +811,7 @@ func (s *BattleScene) updateHealTargetSelect() {
 		return
 	}
 
-	if singles, all := splitAllTarget(s.allyTargetOptions(data), partySize); moveTargetCursor(&s.healTargetIndex, menuStepY(), isAllTargetTogglePressed(), singles, all) {
+	if singles, all := splitAllTarget(s.allyTargetOptions(data), partySize); moveTargetCursor(&s.healTargetIndex, menuStepY(), allTargetSide(), singles, all) {
 		s.game.Audio.PlaySEByKey("cursor")
 	}
 

@@ -50,6 +50,6 @@ func drawBackButton(screen *ebiten.Image, game *Game) {
 	})
 
 	if !game.MobileMode {
-		drawTextAligned(screen, "Esc", game.FontFace(ctrlLabelFontSize), cx, cy-backBtnR-backBtnKeyGapY, uiColorText, text.AlignCenter, text.AlignEnd)
+		drawKeyCap(screen, game, "Esc", ctrlLabelFontSize, cx, cy-backBtnR-backBtnKeyGapY, keyHintColor(false, true), text.AlignCenter, text.AlignEnd)
 	}
 }

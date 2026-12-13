@@ -1,7 +1,11 @@
 package main
 
 import (
+	"image"
 	"image/color"
+	_ "image/png"
+	"math"
+	"os"
 	"testing"
 
 	"github.com/hajimehoshi/ebiten/v2"
@@ -71,13 +75,63 @@ func TestAllTargetRowsTopRight(t *testing.T) {
 	}
 }
 
-// 「全体」の枠には、選択中の「▶」と文字が余白を残して収まる。
+// 「全体」の箱には、左から選択中の手・→キー・「全体」が、どれも箱から
+// はみ出さずに収まる(戦闘の箱もメニューの箱も、→キーがあってもなくても。
+// 中身は→キーも含めたまとまりで箱の真ん中)。
+// 手は本物の画像(cursor_hand.png)の大きさで確かめる。
+func TestAllTargetBoxContentsFit(t *testing.T) {
+	g := gameWithFont(t)
+	f, err := os.Open(selectCursorPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	hand, _, err := image.Decode(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	prev := selectCursorSrc
+	setSelectCursorImage(hand)
+	t.Cleanup(func() { setSelectCursorImage(prev) })
+
+	for _, showKey := range []bool{true, false} {
+		for _, c := range []struct {
+			name string
+			boxW float64
+			size float64
+			// left は描くときと同じ中身の左端、cursorX・cursorAlign は「▶」の位置と寄せ方。
+			left        func(contentW float64) float64
+			cursorX     func(left float64, face text.Face) float64
+			cursorAlign text.Align
+		}{
+			{"戦闘", allTargetRowW, allTargetLabelFontSize,
+				func(w float64) float64 { return allTargetRowW/2 - w/2 },
+				func(l float64, face text.Face) float64 { return l - text.Advance("▶ ", face) }, text.AlignStart},
+			{"メニュー", drawAllTargetRowBoxW, partyNameFontSize,
+				func(w float64) float64 { return drawAllTargetRowBoxW/2 - w/2 },
+				func(l float64, _ text.Face) float64 { return l - 6 }, text.AlignEnd},
+		} {
+			face := g.FontFace(c.size)
+			contentW := allTargetContentsWidth(g, c.size, showKey)
+			left := c.left(contentW)
+			tipX, _, triH, ok := selectCursorAnchor(face, c.cursorX(left, face), 0, c.cursorAlign, text.AlignStart)
+			if !ok {
+				t.Fatal("「▶」の形が取れない")
+			}
+			handW := selectCursorImageForHeight(int(math.Round(triH * selectCursorHeightRatio))).Bounds().Dx()
+			if m := tipX - float64(handW); m < 6 {
+				t.Errorf("%sの箱(→キー%v)で、手の左の余白が%.1fしかない(箱からはみ出す)", c.name, showKey, m)
+			}
+			if m := c.boxW - (left + contentW); m < 6 {
+				t.Errorf("%sの箱(→キー%v)で、「全体」の右の余白が%.1fしかない", c.name, showKey, m)
+			}
+		}
+	}
+}
+
+// 「全体」の枠には、文字が上下に余白を残して収まる。
 func TestAllTargetLabelFits(t *testing.T) {
 	face := gameWithFont(t).FontFace(allTargetLabelFontSize)
-	left := allTargetRowW/2 - text.Advance("全体", face)/2 - text.Advance("▶ ", face)
-	if left < 8 {
-		t.Errorf("「▶」の左の余白が%.1fしかない", left)
-	}
 	top, bottom, _ := glyphsInkY(text.AppendGlyphs(nil, "全体", face, nil))
 	if margin := (allTargetRowH - (bottom - top)) / 2; margin < 6 {
 		t.Errorf("「全体」の上下の余白が%.1fしかない", margin)
@@ -102,5 +156,19 @@ func TestEnemyRowsMatchParty(t *testing.T) {
 	_, y1, _, h1 := scene.enemyDrawRect(1)
 	if mid := partyBaseY + 1.5*partyStepY + spriteFrameH; (y0+h0+y1+h1)/2 != mid || (y1+h1)-(y0+h0) != partyStepY {
 		t.Errorf("2体の足元%v・%vが、4段の真ん中%vに味方の間隔で寄っていない", y0+h0, y1+h1, mid)
+	}
+}
+
+// メニューの「全快」は、名前の左のHキーも含めたまとまりで箱の真ん中に置き、
+// 箱の左右に余白が残る。
+func TestAutoHealKeyInsideBox(t *testing.T) {
+	g := gameWithFont(t)
+	w := keyedLabelWidth(g, "H", ctrlLabelFontSize, "全快", partyNameFontSize, true)
+	if m := (drawAllTargetRowBoxW - w) / 2; m < 20 {
+		t.Errorf("「H 全快」(幅%.1f)の左右の余白が%.1fしかない", w, m)
+	}
+	keyW, _ := keyCapSize(g, "H", ctrlLabelFontSize)
+	if w <= keyW+keyLabelGapX {
+		t.Errorf("PCで「全快」の幅%.1fにHキー(幅%.1f)が入っていない", w, keyW)
 	}
 }

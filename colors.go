@@ -25,3 +25,21 @@ var (
 
 	uiColorMenuLine = color.RGBA{235, 240, 240, 230}
 )
+
+// keyHintColor はショートカットキーの表示(コマンドの数字、「全体」の→、
+// 「全快」のH、Esc・M・A・L・Ctrlなど)の色。ゲーム全体のルール:
+// キーで操作するもの(ボタン・行)の名前と同じ色にする。普段は白、選ばれて
+// いるときは黄色、今は使えないときだけ灰色(使えないのが優先)。
+// キーの表示だけ別の色(いつも灰色など)にすると、使えないように見えるので、
+// キーの表示の色は必ずこの関数で決める。形は必ずdrawKeyCap(key_cap.go)の
+// キーボードのキーのような四角にする。
+func keyHintColor(selected, enabled bool) color.Color {
+	switch {
+	case !enabled:
+		return uiColorDisabled
+	case selected:
+		return uiColorSelect
+	default:
+		return uiColorText
+	}
+}

@@ -13,7 +13,7 @@ import (
 const (
 	// battleTargetCursorHeight は戦闘で敵・味方を選ぶときの手の高さ(ピクセル)。
 	// メニューの手より大きくする。
-	battleTargetCursorHeight = 30
+	battleTargetCursorHeight = 26
 	// allyTargetCursorTipX は、味方を選ぶときの指先の横位置(味方の枠の左端
 	// partyScreenXから)。手がキャラの体に少し重なるくらいにする。
 	allyTargetCursorTipX = 22.0
@@ -48,30 +48,23 @@ func enemyInkBounds(img *ebiten.Image) image.Rectangle {
 	return ink
 }
 
-// drawAllyTargetCursor は戦闘で味方iを選ぶときの手を描く。縦の位置は元の「▶」と
-// 同じ。手の絵が無いときは、元どおり(枠の左上から fallbackDX, 20 の所に)「▶」を描く。
+// drawAllyTargetCursor は戦闘で味方iを選ぶときの手を描く。縦はキャラの体の真ん中
+// (枠の高さの半分。スプライトの見えている部分の上下の真ん中とほぼ同じ)に合わせる。
+// 手の絵が無いときは、元どおり(枠の左上から fallbackDX, 20 の所に)「▶」を描く。
 func (s *BattleScene) drawAllyTargetCursor(screen *ebiten.Image, i int, fallbackDX float64) {
 	x, y := s.partyScreenX[i], s.partyScreenY[i]
-	face := s.game.FontFace(15)
 	if selectCursorSrc == nil {
-		drawText(screen, "▶", face, x+fallbackDX, y+20, uiColorSelect)
+		drawText(screen, "▶", s.game.FontFace(15), x+fallbackDX, y+20, uiColorSelect)
 		return
 	}
-	_, centerY, _, ok := selectCursorAnchor(face, x, y+20, text.AlignStart, text.AlignStart)
-	if !ok {
-		return
-	}
-	drawSelectCursorHand(screen, x+allyTargetCursorTipX, centerY, battleTargetCursorHeight, uiColorSelect)
+	drawSelectCursorHand(screen, x+allyTargetCursorTipX, y+spriteFrameH/2, battleTargetCursorHeight, uiColorSelect)
 }
 
 func (s *BattleScene) drawTargetSelectUI(screen *ebiten.Image) {
 	isAll := s.currentAttackIsAllTarget()
 
 	if s.currentTargetAllowsAll() {
-		s.drawEnemyAllTargetRow(screen, isAll)
-		if !s.currentTargetIsForcedAll() {
-			drawAllTargetKeyHint(screen, s.game, s.enemyAllTargetRowRect())
-		}
+		s.drawEnemyAllTargetRow(screen, isAll, !s.currentTargetIsForcedAll())
 	}
 
 	for i := range s.enemies {
@@ -107,10 +100,7 @@ func (s *BattleScene) drawHealTargetUI(screen *ebiten.Image) {
 	data, _ := s.pendingSkillData()
 
 	if data.Target == TargetAll || data.Target == TargetBoth {
-		s.drawAllTargetRow(screen, isAll)
-	}
-	if data.Target == TargetBoth {
-		drawAllTargetKeyHint(screen, s.game, s.allTargetRowRect())
+		s.drawAllTargetRow(screen, isAll, data.Target == TargetBoth)
 	}
 
 	for i := range partySize {

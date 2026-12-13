@@ -2,6 +2,7 @@ package main
 
 import (
 	"image/color"
+	"strconv"
 
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/text/v2"
@@ -126,16 +127,24 @@ func (s *BattleScene) drawCommandPanel(screen *ebiten.Image) {
 	drawBattleList(screen, len(cmds), s.commandScroll.offset, func(dst *ebiten.Image, row int, rowRect tapRect) {
 		cmd := cmds[row]
 		selected := cmd == s.commandIndex
-		col := uiColorText
-		if selected {
-			col = uiColorSelect
-		}
 		s.drawBattleRowBox(dst, rowRect, selected, face)
-		if !s.battleCommandEnabled(cmd) {
-			col = uiColorDisabled
-		}
-		// 名前はスキル・アイテムと同じ大きさ・同じ位置。
+		col := keyHintColor(selected, s.battleCommandEnabled(cmd))
+		// 名前はスキル・アイテムと同じ大きさ・同じ高さ。
 		x, y := battleListNamePoint(rowRect)
+		// PCでは、そのコマンドを選ぶ数字キーを名前の左に出し、名前はその分右に
+		// ずらす(スマホはキーが無いので、スキル・アイテムと同じ位置)。大きさは
+		// スキル名と、色は名前と同じ(keyHintColorのルール)。
+		if !s.game.MobileMode {
+			key := drawKeyCap(dst, s.game, strconv.Itoa(row+1), battleCommandKeyFontSize, x, y, col, text.AlignStart, text.AlignCenter)
+			x = key.x + key.w + battleCommandKeyGapX
+		}
 		drawTextAligned(dst, battleCommandLabel(cmd), face, x, y, col, text.AlignStart, text.AlignCenter)
 	})
 }
+
+// battleCommandKeyGapX は、コマンドの数字キーの右端から名前の左端まで。
+const battleCommandKeyGapX = keyLabelGapX
+
+// battleCommandKeyFontSize は、コマンドの名前の左に出す数字キーの文字の大きさ。
+// スキル名と同じ大きさ。
+const battleCommandKeyFontSize = battleSubSkillFontSize

@@ -409,7 +409,7 @@ func (s *BattleScene) drawSkillLevelDropdown(screen *ebiten.Image, p int, skills
 		return
 	}
 	lv := min(max(s.skillLevelCursors[p][i], 1), curLv)
-	lvFace := s.game.FontFace(battleSubLevelFontSize)
+	lvFace := s.game.FontFace(battleSkillLvDropdownFontSize)
 	rects := s.skillLevelDropdownRects(s.game.SkillDisplayRow(p, i), curLv)
 	all := tapRect{x: rects[0].x, y: rects[0].y, w: rects[0].w, h: rects[len(rects)-1].y + rects[len(rects)-1].h - rects[0].y}
 	fillRect(screen, all.x, all.y, all.w, all.h, battleRowBoxFill)

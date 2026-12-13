@@ -12,6 +12,8 @@ import (
 const (
 	skipHintRadius = 14.0
 	skipHintMargin = 24.0
+	// skipHintKeyFontSize は「Ctrl」のキーの文字の大きさ(右の「スキップ」と同じ)。
+	skipHintKeyFontSize = 12.0
 )
 
 func skipHintCenter(game *Game) (cx, cy float64) {
@@ -25,7 +27,7 @@ func skipHintCenter(game *Game) (cx, cy float64) {
 
 func drawSkipHint(screen *ebiten.Image, game *Game) {
 	cx, cy := skipHintCenter(game)
-	drawTextAligned(screen, "Ctrl", game.FontFace(9), cx, cy, uiColorText, text.AlignCenter, text.AlignCenter)
+	drawKeyCap(screen, game, "Ctrl", skipHintKeyFontSize, cx, cy, uiColorText, text.AlignCenter, text.AlignCenter)
 
 	drawTextAligned(screen, "スキップ", game.FontFace(12), cx+skipHintRadius+8, cy, uiColorText, text.AlignStart, text.AlignCenter)
 }

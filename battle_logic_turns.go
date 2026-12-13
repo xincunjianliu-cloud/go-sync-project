@@ -434,6 +434,14 @@ func (s *BattleScene) updatePlayerMenu(dt float64) Scene {
 	if moveListIndex(&row, menuStepY(), len(cmds)) {
 		s.game.Audio.PlaySEByKey("cursor")
 	}
+	// 数字キーで上からN行目のコマンドにカーソルを移す(決定は別に押す)。
+	// 見えていない「にげる」などにも1回で届く。
+	if dg, ok := pressedDigitKey(); ok {
+		if r, ok := digitToIndex(dg, len(cmds), false); ok && r != row {
+			row = r
+			s.game.Audio.PlaySEByKey("cursor")
+		}
+	}
 	// 4行より多いのでスクロールする(アイテムの一覧と同じ動き)。
 	visibleRows := battleListVisibleRows(len(cmds))
 	s.commandScroll.showRow(row, visibleRows, len(cmds))
@@ -507,7 +515,7 @@ func (s *BattleScene) updatePlayerMenu(dt float64) Scene {
 			}
 		}
 		s.skillMenuOpenTimer = 0.1
-		s.skillLvDropdownOpen = false
+		s.closeSkillLevelDropdown()
 		s.battlePhase = phaseSkillMenu
 		battleListScrollTo(&s.skillScroll, s.game.SkillDisplayRow(p, s.skillIndex), s.battleSkillRowCount(p))
 		return nil
@@ -590,24 +598,27 @@ func (s *BattleScene) updateSkillMenu(dt float64) {
 	// スクロールする(アイテムの一覧と同じ動き)。
 	rowCount := s.battleSkillRowCount(p)
 	visibleRows := battleListVisibleRows(rowCount)
-	arrowTapped := s.handleSkillLevelColumnTap(p, skills)
 	tappedIdx, tappedOk := -1, false
-	if !arrowTapped {
-		s.skillScroll.showRow(s.game.SkillDisplayRow(p, s.skillIndex), visibleRows, rowCount)
-		scroll := s.skillScroll.update(dt, battleListScrollArea(&s.skillScroll, rowCount))
-		if scroll.moved {
-			row := s.skillScroll.visibleRow(s.game.SkillDisplayRow(p, s.skillIndex), visibleRows, rowCount)
-			if idx, ok := s.game.SkillAtDisplayRow(p, row); ok {
-				s.skillIndex = idx
-			}
+	s.skillScroll.showRow(s.game.SkillDisplayRow(p, s.skillIndex), visibleRows, rowCount)
+	scroll := s.skillScroll.update(dt, battleListScrollArea(&s.skillScroll, rowCount))
+	if scroll.moved {
+		row := s.skillScroll.visibleRow(s.game.SkillDisplayRow(p, s.skillIndex), visibleRows, rowCount)
+		if idx, ok := s.game.SkillAtDisplayRow(p, row); ok {
+			s.skillIndex = idx
 		}
-		if scroll.busy {
+	}
+	if scroll.busy {
+		return
+	}
+	if scroll.tapped {
+		// 選んでいる行の「Lv3▼」を押して離したら、レベルの一覧を開く
+		// (行のほかの所と同じく、フリックでは開かない)。
+		if s.skillLevelColumnTapped(p, skills, scroll.tap) {
+			s.openSkillLevelDropdown()
 			return
 		}
-		if scroll.tapped {
-			if row, ok := battleListRowAt(rowCount, s.skillScroll.offset, scroll.tap); ok {
-				tappedIdx, tappedOk = s.game.SkillAtDisplayRow(p, row)
-			}
+		if row, ok := battleListRowAt(rowCount, s.skillScroll.offset, scroll.tap); ok {
+			tappedIdx, tappedOk = s.game.SkillAtDisplayRow(p, row)
 		}
 	}
 	tapped := tapSelectOrConfirm(tappedIdx, tappedOk, &s.skillIndex, s.game.Audio)
@@ -626,7 +637,15 @@ func (s *BattleScene) updateSkillMenu(dt float64) {
 		s.skillLevelCursors[p][s.skillIndex] = levelIdx + 1
 		s.playSkillLevelCursorSE(levelIdx + 1)
 	}
-	if isEscapePressed() || (!arrowTapped && !tappedOk && s.isTapOutsideBattleSubPanel()) {
+	// 数字キーでLvを直接選ぶ(メニューのスキル画面と同じ。覚えているLvより
+	// 大きい数字なら一番上のLv)。
+	if dg, ok := pressedDigitKey(); ok {
+		if idx, ok := digitToIndex(dg, curLv, true); ok && idx != levelIdx {
+			s.skillLevelCursors[p][s.skillIndex] = idx + 1
+			s.playSkillLevelCursorSE(idx + 1)
+		}
+	}
+	if isEscapePressed() || (!tappedOk && s.isTapOutsideBattleSubPanel()) {
 		s.game.Audio.PlaySEByKey("cancel")
 		s.battlePhase = phasePlayerMenu
 		return
