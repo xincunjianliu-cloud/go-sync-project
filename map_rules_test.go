@@ -35,6 +35,9 @@ func TestTilesetFiles(t *testing.T)    { runMapCheck(t, checkTilesetFiles) }
 func TestMapWarps(t *testing.T)        { runMapCheck(t, checkMapWarps) }
 func TestMapLeverObjects(t *testing.T) { runMapCheck(t, checkMapLeverObjects) }
 
+// 宝箱・レバー・鍵の壁・会話・ドアなどの、調べられる範囲が重なっていないこと。
+func TestExamineRangesDoNotOverlap(t *testing.T) { runMapCheck(t, checkExamineOverlap) }
+
 // レバーの壁が開いたときの見た目が「レバーで出るレイヤー」に描いてあること。
 func TestLeverWallsHaveOpenTiles(t *testing.T) { runMapCheck(t, checkLeverWallsHaveOpenTiles) }
 

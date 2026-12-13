@@ -2,8 +2,6 @@ package main
 
 import (
 	"fmt"
-	"image"
-	"math"
 
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/text/v2"
@@ -21,38 +19,21 @@ func (s *BattleScene) currentItemDescription() string {
 	return def.Description
 }
 
-// itemCountOffsetX は個数を描き始める位置(右端から左へのずれ)。2桁ぶんの幅を空けて、
-// 1桁でも2桁でも「x」の位置をそろえる。3桁以上は、右にはみ出さないよう左へ伸ばす。
-func itemCountOffsetX(count string, face text.Face) float64 {
-	return max(text.Advance("x99", face), text.Advance(count, face))
-}
-
 func (s *BattleScene) drawItemSubMenu(screen *ebiten.Image) {
-	windowX, windowY, _, _ := s.battleSubPanelOrigin()
-
-	op := &ebiten.DrawImageOptions{}
-	op.GeoM.Translate(windowX, windowY)
-	screen.DrawImage(s.game.SkillPanelImg, op)
+	windowX, _, _, _ := s.battleSubPanelOrigin()
 
 	items := s.battleUsableItems()
 	if len(items) == 0 {
 		return
 	}
 
-	scrollOffset := s.itemScroll.offset
-	firstVisible := int(math.Floor(scrollOffset))
-	clip := s.battleItemListClip(len(items))
-	listRect := image.Rect(int(clip.x), int(clip.y), int(clip.x+clip.w), int(clip.y+clip.h))
-	dst := screen.SubImage(listRect).(*ebiten.Image)
-	_, panelTop, _, panelHeight := s.battleSubPanelOrigin()
-	panelBottom := min(panelTop+panelHeight, float64(gameHeight))
-	visibleRows := visibleBattleItemRowCount(len(items), panelTop, panelBottom)
-	lastVisible := min(firstVisible+visibleRows+1, len(items))
-	for i := firstVisible; i < lastVisible; i++ {
+	itemFace := s.game.FontFace(battleSubItemFontSize)
+	countFace := s.game.FontFace(battleSubItemCountFontSize)
+	drawBattleList(screen, len(items), s.itemScroll.offset, func(dst *ebiten.Image, i int, rowRect tapRect) {
 		slot := items[i]
 		def, ok := GetItemDef(slot.ItemID)
 		if !ok {
-			continue
+			return
 		}
 		labelCol := uiColorText
 		selected := i == s.itemIndex
@@ -60,23 +41,14 @@ func (s *BattleScene) drawItemSubMenu(screen *ebiten.Image) {
 			labelCol = uiColorSelect
 		}
 
-		itemFace := s.game.FontFace(battleSubItemFontSize)
-		baseX, rowY := battleSubPanelTextPoint(windowX, windowY, i)
-		baseY := rowY - scrollOffset*battleSubRowHeight
-		if selected {
-			drawText(dst, "▶", itemFace, baseX-text.Advance("▶ ", itemFace), baseY, labelCol)
-		}
+		// 1行は2段で、上の段に名前、下の段の右に個数を置く。
+		s.drawBattleRowBox(dst, rowRect, selected, itemFace)
+		nameX, nameY := battleListNamePoint(rowRect)
 		count := fmt.Sprintf("x%d", slot.Count)
-		drawText(dst, def.Name, itemFace, baseX, baseY, labelCol)
-
-		drawText(dst, count, itemFace, windowX+battleSubCountLocalX-itemCountOffsetX(count, itemFace), baseY, labelCol)
-	}
-
-	barX, trackY, trackHeight, thumbY, thumbH, ok := s.battleItemScrollBarGeometryAtOffset(len(items), firstVisible, min(firstVisible+visibleRows, len(items)), scrollOffset)
-	if ok {
-		fillRect(screen, barX, trackY, scrollBarTrackWidth, trackHeight, scrollBarTrackColor)
-		fillRect(screen, barX, thumbY, scrollBarCursorWidth, thumbH, scrollBarCursorColor)
-	}
+		drawTextAligned(dst, def.Name, itemFace, nameX, nameY, labelCol, text.AlignStart, text.AlignCenter)
+		// 個数は右端をそろえる(桁が変わっても一の位が動かない)。
+		drawTextAligned(dst, count, countFace, battleRowCountRight(windowX), rowRect.y+battleSubLowerLineY, labelCol, text.AlignEnd, text.AlignCenter)
+	})
 }
 
 func (s *BattleScene) drawItemTargetUI(screen *ebiten.Image) {
@@ -89,15 +61,12 @@ func (s *BattleScene) drawItemTargetUI(screen *ebiten.Image) {
 	}
 
 	for i := range partySize {
-		centerX := s.partyScreenX[i]
-		centerY := s.partyScreenY[i]
-
 		showArrow := isAll || s.itemTargetIndex == i
 		if !showArrow {
 			continue
 		}
 
-		drawBattleTargetCursor(screen, centerX-16, centerY+20, s.game.FontFace(15))
+		s.drawAllyTargetCursor(screen, i, -16)
 	}
 }
 

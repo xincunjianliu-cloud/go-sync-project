@@ -621,7 +621,7 @@ func (s *BattleScene) Update(dt float64) Scene {
 		s.tryStartNextActor()
 
 	case phasePlayerMenu:
-		if next := s.updatePlayerMenu(); next != nil {
+		if next := s.updatePlayerMenu(dt); next != nil {
 			return next
 		}
 
@@ -638,7 +638,7 @@ func (s *BattleScene) Update(dt float64) Scene {
 			s.battlePhase = phasePlayerMenu
 		}
 	case phaseSkillMenu:
-		s.updateSkillMenu()
+		s.updateSkillMenu(dt)
 
 	case phaseTargetSelect:
 		s.updateTargetSelect()

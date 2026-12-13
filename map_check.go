@@ -40,6 +40,7 @@ var mapCheckFuncs = []struct {
 	{"TestTilesetFiles", checkTilesetFiles},
 	{"TestMapWarps", checkMapWarps},
 	{"TestMapLeverObjects", checkMapLeverObjects},
+	{"TestExamineRangesDoNotOverlap", checkExamineOverlap},
 	{"TestStartMapUpToDate", checkStartMap},
 }
 

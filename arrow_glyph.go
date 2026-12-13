@@ -10,8 +10,8 @@ import (
 	"golang.org/x/image/math/fixed"
 )
 
-// triangleGlyphFace は「▶」「◀」「▼」だけを描く。選択中の印などに使うこの3つは、
-// フォントに▶◀が無いので、直線3本の三角形をここで描く。▼はフォントにもあるが、
+// triangleGlyphFace は「▶」「◀」「▼」「▲」だけを描く。選択中の印などに使うこれらは、
+// フォントに▶◀が無いので、直線3本の三角形をここで描く。▼▲はフォントにもあるが、
 // 大きさをそろえるために、同じ描き方で向きだけ変えたものを使う。
 // FontFace(game_font.go)がフォントより先に並べる。
 type triangleGlyphFace struct {
@@ -24,6 +24,7 @@ const (
 	rightTriangleRune = '▶'
 	leftTriangleRune  = '◀'
 	downTriangleRune  = '▼'
+	upTriangleRune    = '▲'
 )
 
 const (
@@ -46,7 +47,7 @@ const (
 )
 
 func (f *triangleGlyphFace) isTriangle(r rune) bool {
-	return r == rightTriangleRune || r == leftTriangleRune || r == downTriangleRune
+	return r == rightTriangleRune || r == leftTriangleRune || r == downTriangleRune || r == upTriangleRune
 }
 
 func (f *triangleGlyphFace) Close() error { return nil }
@@ -67,7 +68,7 @@ func (f *triangleGlyphFace) Kern(r0, r1 rune) fixed.Int26_6 { return 0 }
 // within its own advance width, since a downward cursor reads naturally
 // centered rather than flush-left.
 func (f *triangleGlyphFace) glyphBox(r rune) (w, h, top, left float64) {
-	if r == downTriangleRune {
+	if r == downTriangleRune || r == upTriangleRune {
 		w = f.size * downSpreadRatio
 		h = f.size * downDepthRatio
 		adv := f.size * downAdvanceRatio
@@ -85,7 +86,7 @@ func (f *triangleGlyphFace) GlyphAdvance(r rune) (fixed.Int26_6, bool) {
 	switch r {
 	case rightTriangleRune, leftTriangleRune:
 		return floatToFixed(f.size * triAdvanceRatio), true
-	case downTriangleRune:
+	case downTriangleRune, upTriangleRune:
 		return floatToFixed(f.size * downAdvanceRatio), true
 	}
 	return 0, false
@@ -131,6 +132,12 @@ func triangleLit(r rune, fx, fy, w, h float64) bool {
 			d = 1
 		}
 		return fy <= h*(1-d)
+	case upTriangleRune:
+		d := math.Abs(fx-w/2) / (w / 2)
+		if d > 1 {
+			d = 1
+		}
+		return fy >= h*d
 	}
 	return false
 }
@@ -199,7 +206,7 @@ func floatToFixed(v float64) fixed.Int26_6 {
 	return fixed.Int26_6(math.Round(v * 64))
 }
 
-// triangleFallbackFace builds the "▶"/"◀"/"▼" face for the given size,
+// triangleFallbackFace builds the "▶"/"◀"/"▼"/"▲" face for the given size,
 // combined with the real font in FontFace().
 func triangleFallbackFace(size float64) *text.GoXFace {
 	return text.NewGoXFace(&triangleGlyphFace{size: size})

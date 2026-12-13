@@ -152,7 +152,7 @@ func battleTutorialBody(kind, page int) string {
 
 // battleTutorialBox is the rectangular HUD region a tutorial page
 // highlights, in the same coordinate space as the real HUD layout helpers
-// (partyNamePosition, commandIconPositions, goalScreenX/trackCenterY). The
+// (partyNamePosition, battleSubPanelRect, goalScreenX/trackCenterY). The
 // tutorial's dark overlay is punched through here so the element underneath
 // shows at full brightness, framed with a white border.
 type battleTutorialBox struct {
@@ -194,22 +194,23 @@ func (s *BattleScene) battleTutorialBox(kind, page int) *battleTutorialBox {
 		return &battleTutorialBox{sx - padSide, top, statusBlockW + padSide*2, bottom - top}
 
 	case battleTutorialPageCommands:
-		positions := commandIconPositions()
-		minX, maxX := positions[0][0], positions[0][0]
-		minY, maxY := positions[0][1], positions[0][1]
-		for _, p := range positions[1:] {
-			minX = math.Min(minX, p[0])
-			maxX = math.Max(maxX, p[0])
-			minY = math.Min(minY, p[1])
-			maxY = math.Max(maxY, p[1])
-		}
-		const pad = 40.0
-		return &battleTutorialBox{minX - pad, minY - pad, (maxX - minX) + pad*2, (maxY - minY) + pad*2}
+		// 見えているコマンドの行全部とスクロールバー(スクロールは一番上で描く)。
+		// 選んでいる箱の左に出る手の分も含める。
+		first := battleCommandRowAt(0)
+		last := battleCommandRowAt(battleListVisibleRows(len(s.battleCommandList())) - 1)
+		windowX, _, windowW, _ := s.battleSubPanelOrigin()
+		const pad = 8.0
+		const cursorRoom = 16.0
+		x := first.x - cursorRoom
+		return &battleTutorialBox{x - pad, first.y - pad, windowX + windowW - x + pad*2, last.y + last.h - first.y + pad*2}
 
 	case battleTutorialPageItems:
-		cx, cy := itemButtonCenter()
-		const halfSize = itemButtonR + 12.0
-		return &battleTutorialBox{cx - halfSize, cy - halfSize, halfSize * 2, halfSize * 2}
+		r, ok := s.battleCommandRowRect(cmdItem)
+		if !ok {
+			return nil
+		}
+		const pad = 4.0
+		return &battleTutorialBox{r.x - pad, r.y - pad, r.w + pad*2, r.h + pad*2}
 
 	case battleTutorialPageTimeline:
 		centerY := trackCenterY()
@@ -418,23 +419,18 @@ func (s *BattleScene) drawBattleTutorial(screen *ebiten.Image) {
 
 	box := s.battleTutorialBox(s.tutorialKind, s.tutorialPage)
 
-	if s.tutorialKind == battleTutorialKindBasics && s.tutorialPage == battleTutorialPageCommands {
-		positions := commandIconPositions()
-		for i, pos := range positions {
-			icon := s.game.CommandIcons[i]
-			if icon == nil {
-				continue
-			}
-			iw := icon.Bounds().Dx()
-			ih := icon.Bounds().Dy()
-			op := &ebiten.DrawImageOptions{}
-			op.GeoM.Translate(pos[0]-float64(iw)/2, pos[1]-float64(ih)/2)
-			scene.DrawImage(icon, op)
+	if s.tutorialKind == battleTutorialKindBasics && (s.tutorialPage == battleTutorialPageCommands || s.tutorialPage == battleTutorialPageItems) {
+		// コマンドの枠を見せる。アイテムのページでは「アイテム」にカーソルを置く。
+		origCmd := s.commandIndex
+		s.commandIndex = cmdNormalAttack
+		if s.tutorialPage == battleTutorialPageItems {
+			s.commandIndex = cmdItem
 		}
-	}
-	if s.tutorialKind == battleTutorialKindBasics && s.tutorialPage == battleTutorialPageItems {
-		ix, iy := itemButtonCenter()
-		drawShortcutIcon(scene, s.game.ItemButtonImg, ix, iy, true)
+		origScroll := s.commandScroll
+		s.commandScroll = scrollView{}
+		s.drawCommandPanel(scene)
+		s.commandScroll = origScroll
+		s.commandIndex = origCmd
 	}
 
 	s.dimSceneExceptBox(scene, box)

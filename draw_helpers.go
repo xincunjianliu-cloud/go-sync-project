@@ -83,6 +83,29 @@ func glyphsInkY(glyphs []text.Glyph) (top, bottom float64, ok bool) {
 	return top, bottom, ok
 }
 
+// glyphInkCenter は drawText(dst, str, face, 0, 0, ...) で描いたときの、
+// 文字の見えている部分の真ん中の位置を返す。
+func glyphInkCenter(str string, face text.Face) (x, y float64) {
+	glyphs := text.AppendGlyphs(nil, str, face, nil)
+	first := true
+	var minX, minY, maxX, maxY float64
+	for i := range glyphs {
+		g := &glyphs[i]
+		if g.Image == nil {
+			continue
+		}
+		b := g.Image.Bounds()
+		x0, y0 := g.X, g.Y
+		x1, y1 := x0+float64(b.Dx()), y0+float64(b.Dy())
+		if first {
+			minX, minY, maxX, maxY, first = x0, y0, x1, y1, false
+			continue
+		}
+		minX, minY, maxX, maxY = min(minX, x0), min(minY, y0), max(maxX, x1), max(maxY, y1)
+	}
+	return (minX + maxX) / 2, (minY + maxY) / 2
+}
+
 // whitePixel は図形を塗るための白い1ピクセル(にじまないよう周りも白)。
 var whitePixel = func() *ebiten.Image {
 	img := ebiten.NewImage(3, 3)

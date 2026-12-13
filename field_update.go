@@ -121,6 +121,26 @@ func (s *FieldScene) applyFieldDebugCheats() bool {
 	return false
 }
 
+// dashSERearmDelay: ダッシュがこれより長く途切れたら、次のダッシュで効果音をもう一度鳴らす。
+// スマホのスティックを切り返すと一瞬中心を通ってダッシュが切れるので、その程度では鳴らし直さない。
+const dashSERearmDelay = 0.5
+
+// updateDashSE はダッシュの始まりにだけ効果音を鳴らす。
+func (s *FieldScene) updateDashSE(dt float64, dashing bool) {
+	if dashing {
+		if !s.dashSEPlayed {
+			s.game.Audio.PlaySEByKey("dash")
+			s.dashSEPlayed = true
+		}
+		s.dashIdleTime = 0
+		return
+	}
+	s.dashIdleTime += dt
+	if s.dashIdleTime >= dashSERearmDelay {
+		s.dashSEPlayed = false
+	}
+}
+
 func (s *FieldScene) Update(dt float64) Scene {
 	if s == nil {
 		return s
@@ -435,68 +455,41 @@ func (s *FieldScene) Update(dt float64) Scene {
 		}
 
 		for obj, p := range eventObjects(s.tileMap.Layers) {
-			evType := p["type"]
 			evText := p["text"]
 			isKeyChest := isKeyChestObj(p)
 			isItemChest := isItemChestObj(p)
-			isChest := isKeyChest || isItemChest
 			isLockedWall := isLockedWallObj(p)
-			isLeverControlledWall := isLeverControlledWallObj(p)
 			isLever := isLeverObj(p)
 
-			if isLockedWall && s.wallIsOpen(obj) {
-				continue
-			}
-			if isLeverControlledWall {
-				continue
-			}
-			if isBlockObj(p) || isBlockSpotObj(p) || isBlockDoorObj(p) {
+			if target, reach := s.examineReach(obj, p); !target || !reach {
 				continue
 			}
 
-			if isLever {
-				if !s.playerCanReachLever(obj) {
-					continue
-				}
-			} else if isChest {
-				if !s.playerCanReachChest(obj) {
-					continue
-				}
-			} else if isLockedWall {
-				if !objContainsMargin(obj, playerFootX, playerFootY, chestTriggerMargin) {
-					continue
-				}
-			} else if !objContains(obj, playerFootX, playerFootY) {
-				continue
-			}
-
-			if evType == evTypeEvent && !strings.HasPrefix(evText, bossTextPrefix) {
-				if isKeyChest {
-					s.openKeyChest(obj, strings.TrimPrefix(evText, chestKeyTextPrefix))
-					return s
-				} else if isItemChest {
-					s.openChest(obj, strings.TrimPrefix(evText, chestTextPrefix))
-					return s
-				} else if isLockedWall {
-					s.examineWall(obj)
-					return s
-				} else if isLever {
-					s.pullLever(obj)
-					return s
-				} else if evText != "" {
-					key := chestKey(s.currentMap, obj)
-					seen := s.game.SeenEvents[key]
-					s.applyDialogue(resolveEventDialogue(evText, p["repeattext"], seen))
-					s.game.markEventSeen(key)
-					s.requestAutoSave()
-				} else {
-					s.applyDialogue(BossDialogue{Commands: []EventCommand{{Speaker: "", Text: "調べるとなにかあるかもしれない"}}})
-				}
-
-				s.msgIndex = 0
-				s.beginMessage()
+			if isKeyChest {
+				s.openKeyChest(obj, strings.TrimPrefix(evText, chestKeyTextPrefix))
 				return s
+			} else if isItemChest {
+				s.openChest(obj, strings.TrimPrefix(evText, chestTextPrefix))
+				return s
+			} else if isLockedWall {
+				s.examineWall(obj)
+				return s
+			} else if isLever {
+				s.pullLever(obj)
+				return s
+			} else if evText != "" {
+				key := chestKey(s.currentMap, obj)
+				seen := s.game.SeenEvents[key]
+				s.applyDialogue(resolveEventDialogue(evText, p["repeattext"], seen))
+				s.game.markEventSeen(key)
+				s.requestAutoSave()
+			} else {
+				s.applyDialogue(BossDialogue{Commands: []EventCommand{{Speaker: "", Text: "調べるとなにかあるかもしれない"}}})
 			}
+
+			s.msgIndex = 0
+			s.beginMessage()
+			return s
 		}
 	}
 
@@ -566,14 +559,10 @@ func (s *FieldScene) Update(dt float64) Scene {
 
 	if actualMovedDist > 0 {
 		s.animCount++
-		if s.isDashingNow && !s.dashSEPlayed {
-			s.game.Audio.PlaySEByKey("dash")
-		}
-		s.dashSEPlayed = s.isDashingNow
 	} else {
 		s.animCount = 0
-		s.dashSEPlayed = false
 	}
+	s.updateDashSE(dt, s.isDashingNow && (moveX != 0 || moveY != 0))
 	moved := actualMovedDist > 0
 
 	s.checkDoorProximity()
@@ -757,6 +746,29 @@ func (s *FieldScene) startEncounterEffect(startBattle func()) {
 	s.encounterSnapshotPending = true
 	s.encounterEffectTimer = 0
 	s.pendingBattleStart = startBattle
+}
+
+// examineReach は、objが調べるボタンで調べるしかけか(target)と、主人公が今それを
+// 調べられる位置にいるか(reach)。ドアとブロックは別に扱う(checkDoorProximity・blockNear)。
+// マップのチェック(map_check_examine.go)も、これで調べられる範囲の重なりを探す。
+func (s *FieldScene) examineReach(obj TiledObject, p map[string]string) (target, reach bool) {
+	if p["type"] != evTypeEvent || strings.HasPrefix(p["text"], bossTextPrefix) {
+		return false, false
+	}
+	switch {
+	case isLeverControlledWallObj(p), isBlockObj(p), isBlockSpotObj(p), isBlockDoorObj(p):
+		return false, false
+	case isLockedWallObj(p):
+		if s.wallIsOpen(obj) {
+			return false, false
+		}
+		return true, objContainsMargin(obj, s.px, s.py, chestTriggerMargin)
+	case isLeverObj(p):
+		return true, s.playerCanReachLever(obj)
+	case isChestObj(p):
+		return true, s.playerCanReachChest(obj)
+	}
+	return true, objContains(obj, s.px, s.py)
 }
 
 func rectsOverlap(ax1, ay1, ax2, ay2, bx1, by1, bx2, by2 float64) bool {

@@ -79,8 +79,8 @@ func DefaultFieldPlayerConfig() FieldPlayerConfig {
 		Collision:           FieldCollisionConfig{Width: 20, Height: 12, OffsetX: 0, OffsetY: -4},
 		Camera:              FieldCameraConfig{OffsetX: 0, OffsetY: -14},
 		AnimFramesPerStep:   10,
-		MoveSpeed:           300,
-		DashSpeedMultiplier: 1.4,
+		MoveSpeed:           210,
+		DashSpeedMultiplier: 1.5,
 	}
 }
 
@@ -112,18 +112,19 @@ func LoadFieldPlayerConfig(path string) (FieldPlayerConfig, *ebiten.Image, error
 	return cfg, img, nil
 }
 
-func loadFieldPlayerConfigUncached(path string) (FieldPlayerConfig, *ebiten.Image, error) {
+// readFieldPlayerConfig は設定だけを読む(画像は読まない)。マップのチェックやテスト用。
+func readFieldPlayerConfig(path string) (FieldPlayerConfig, error) {
 	cfg := DefaultFieldPlayerConfig()
 
 	data, err := loadAssetBytesCached(path)
 	if err == nil {
 		if err := json.Unmarshal(data, &cfg); err != nil {
-			return cfg, nil, fmt.Errorf("field player config parse: %w", err)
+			return cfg, fmt.Errorf("field player config parse: %w", err)
 		}
 	}
 
 	if cfg.FrameWidth <= 0 || cfg.FrameHeight <= 0 {
-		return cfg, nil, fmt.Errorf("invalid frame size")
+		return cfg, fmt.Errorf("invalid frame size")
 	}
 	if cfg.Scale <= 0 {
 		cfg.Scale = 1
@@ -137,11 +138,19 @@ func loadFieldPlayerConfigUncached(path string) (FieldPlayerConfig, *ebiten.Imag
 		cfg.AnimFramesPerStep = 10
 	}
 	if cfg.MoveSpeed <= 0 {
-		cfg.MoveSpeed = 300
+		cfg.MoveSpeed = 210
 	}
 
 	if cfg.DashSpeedMultiplier <= 0 {
-		cfg.DashSpeedMultiplier = 1.4
+		cfg.DashSpeedMultiplier = 1.5
+	}
+	return cfg, nil
+}
+
+func loadFieldPlayerConfigUncached(path string) (FieldPlayerConfig, *ebiten.Image, error) {
+	cfg, err := readFieldPlayerConfig(path)
+	if err != nil {
+		return cfg, nil, err
 	}
 
 	// フィールド段階の読み込みでデコード済みなら、それを使う(同じ画像を

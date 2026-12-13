@@ -457,13 +457,11 @@ type BattleScene struct {
 
 	evadeOffsetX [partySize]float64
 
-	battlePhase       int
-	isWon             bool
-	commandIndex      int
-	commandTapArmed   bool
-	rewindButtonArmed bool
-	itemButtonArmed   bool
-	skillIndex        int
+	battlePhase     int
+	isWon           bool
+	commandIndex    int
+	commandTapArmed bool
+	skillIndex      int
 
 	// minActorSpd/maxActorSpd are the Spd range across every actor at
 	// battle start, used to scale each actor's return-position bonus.
@@ -556,6 +554,8 @@ type BattleScene struct {
 	itemIndex        int
 	itemFirstVisible int
 	itemScroll       scrollView
+	commandScroll    scrollView // コマンドの一覧のスクロール
+	skillScroll      scrollView // スキルの一覧のスクロール
 	pendingItemID    string
 	itemTargetIndex  int
 

@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"image"
 	"image/color"
 	"strconv"
 
@@ -9,8 +10,58 @@ import (
 	"github.com/hajimehoshi/ebiten/v2/text/v2"
 )
 
-func drawBattleTargetCursor(screen *ebiten.Image, x, y float64, face text.Face) {
-	drawText(screen, "▶", face, x, y, uiColorSelect)
+const (
+	// battleTargetCursorHeight は戦闘で敵・味方を選ぶときの手の高さ(ピクセル)。
+	// メニューの手より大きくする。
+	battleTargetCursorHeight = 30
+	// allyTargetCursorTipX は、味方を選ぶときの指先の横位置(味方の枠の左端
+	// partyScreenXから)。手がキャラの体に少し重なるくらいにする。
+	allyTargetCursorTipX = 22.0
+	// enemyTargetCursorOverlap は、敵を選ぶとき、敵の絵の左端(透明な余白は除く)
+	// より指先をどれだけ右に入れるか。
+	enemyTargetCursorOverlap = 8.0
+)
+
+// enemyInkCache は敵の絵ごとの、透明でない部分の範囲(絵の左上が原点)。
+var enemyInkCache = map[*ebiten.Image]image.Rectangle{}
+
+// enemyInkBounds は敵の絵の、透明でない部分の範囲を返す。絵ごとに1回だけ調べる。
+func enemyInkBounds(img *ebiten.Image) image.Rectangle {
+	if r, ok := enemyInkCache[img]; ok {
+		return r
+	}
+	b := img.Bounds()
+	pix := make([]byte, 4*b.Dx()*b.Dy())
+	img.ReadPixels(pix)
+	ink := image.Rectangle{}
+	for y := range b.Dy() {
+		for x := range b.Dx() {
+			if pix[4*(y*b.Dx()+x)+3] != 0 {
+				ink = ink.Union(image.Rect(x, y, x+1, y+1))
+			}
+		}
+	}
+	if ink.Empty() {
+		ink = image.Rect(0, 0, b.Dx(), b.Dy())
+	}
+	enemyInkCache[img] = ink
+	return ink
+}
+
+// drawAllyTargetCursor は戦闘で味方iを選ぶときの手を描く。縦の位置は元の「▶」と
+// 同じ。手の絵が無いときは、元どおり(枠の左上から fallbackDX, 20 の所に)「▶」を描く。
+func (s *BattleScene) drawAllyTargetCursor(screen *ebiten.Image, i int, fallbackDX float64) {
+	x, y := s.partyScreenX[i], s.partyScreenY[i]
+	face := s.game.FontFace(15)
+	if selectCursorSrc == nil {
+		drawText(screen, "▶", face, x+fallbackDX, y+20, uiColorSelect)
+		return
+	}
+	_, centerY, _, ok := selectCursorAnchor(face, x, y+20, text.AlignStart, text.AlignStart)
+	if !ok {
+		return
+	}
+	drawSelectCursorHand(screen, x+allyTargetCursorTipX, centerY, battleTargetCursorHeight, uiColorSelect)
 }
 
 func (s *BattleScene) drawTargetSelectUI(screen *ebiten.Image) {
@@ -36,10 +87,15 @@ func (s *BattleScene) drawTargetSelectUI(screen *ebiten.Image) {
 			continue
 		}
 
-		cursorX := x - 24.0
-		cursorY := y + h/2 - 8.0
-
-		drawBattleTargetCursor(screen, cursorX, cursorY, s.game.FontFace(15))
+		if selectCursorSrc == nil {
+			drawText(screen, "▶", s.game.FontFace(15), x-24.0, y+h/2-8.0, uiColorSelect)
+			continue
+		}
+		// 指先を敵の見えている部分の左端に少し入れ、縦は見えている部分の真ん中に合わせる。
+		ink := enemyInkBounds(s.enemies[i].Image)
+		tipX := x + float64(ink.Min.X) + enemyTargetCursorOverlap
+		centerY := y + float64(ink.Min.Y+ink.Max.Y)/2
+		drawSelectCursorHand(screen, tipX, centerY, battleTargetCursorHeight, uiColorSelect)
 	}
 }
 
@@ -52,9 +108,6 @@ func (s *BattleScene) drawHealTargetUI(screen *ebiten.Image) {
 	}
 
 	for i := range partySize {
-		centerX := s.partyScreenX[i]
-		centerY := s.partyScreenY[i]
-
 		showArrow := false
 		if isAll {
 			showArrow = s.allyTargetValid(data, i)
@@ -63,7 +116,7 @@ func (s *BattleScene) drawHealTargetUI(screen *ebiten.Image) {
 		}
 
 		if showArrow {
-			drawBattleTargetCursor(screen, centerX-4, centerY+20, s.game.FontFace(15))
+			s.drawAllyTargetCursor(screen, i, -4)
 		}
 	}
 }

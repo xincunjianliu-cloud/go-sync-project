@@ -439,6 +439,7 @@ type FieldScene struct {
 	touchStickUseMouse bool
 	isDashingNow       bool
 	dashSEPlayed       bool
+	dashIdleTime       float64 // ダッシュしていない時間（秒）。短い途切れでは効果音を鳴らし直さない
 
 	cseFadeAlpha float64
 	cseFadeMode  int
@@ -527,6 +528,47 @@ func NewRoomSceneAfterBattle(game *Game, mapPath string, x, y float64, dir int) 
 	return newRoomScene(game, mapPath, x, y, "", dir, true)
 }
 
+// mapCollisions は、通れないレイヤーの四角・多角形と、宝箱・レバーの四角(通れない)。
+// マップのチェック(map_check_examine.go)でも同じものを使う。
+func mapCollisions(tmap TiledMap) ([]CollisionRect, []CollisionPolygon) {
+	var collisionRects []CollisionRect
+	var collisionPolygons []CollisionPolygon
+	for li, layer := range tmap.Layers {
+		if !isBlockingLayer(layer) || layer.Type != "objectgroup" {
+			continue
+		}
+		for _, obj := range layer.Objects {
+			if len(obj.Polygon) > 0 {
+				pts := make([]TiledPoint, len(obj.Polygon))
+				for i, p := range obj.Polygon {
+					pts[i] = TiledPoint{X: obj.X + p.X, Y: obj.Y + p.Y}
+				}
+				collisionPolygons = append(collisionPolygons, CollisionPolygon{Points: pts, Layer: li})
+				continue
+			}
+			collisionRects = append(collisionRects, CollisionRect{
+				X:         obj.X,
+				Y:         obj.Y,
+				Width:     obj.Width,
+				Height:    obj.Height,
+				FromLayer: true,
+				Layer:     li,
+			})
+		}
+	}
+	for obj, p := range eventObjects(tmap.Layers) {
+		if isChestObj(p) || isLeverObj(p) {
+			collisionRects = append(collisionRects, CollisionRect{
+				X:      obj.X,
+				Y:      obj.Y,
+				Width:  obj.Width,
+				Height: obj.Height,
+			})
+		}
+	}
+	return collisionRects, collisionPolygons
+}
+
 func newRoomScene(game *Game, mapPath string, startX, startY float64, targetSpawnName string, startDir int, fromBattle bool) (*FieldScene, error) {
 	tmap, err := loadTiledMap(mapPath)
 	if err != nil {
@@ -558,43 +600,11 @@ func newRoomScene(game *Game, mapPath string, startX, startY float64, targetSpaw
 		}
 	}
 
-	var collisionRects []CollisionRect
-	var collisionPolygons []CollisionPolygon
-	for li, layer := range tmap.Layers {
-		if !isBlockingLayer(layer) || layer.Type != "objectgroup" {
-			continue
-		}
-		for _, obj := range layer.Objects {
-			if len(obj.Polygon) > 0 {
-				pts := make([]TiledPoint, len(obj.Polygon))
-				for i, p := range obj.Polygon {
-					pts[i] = TiledPoint{X: obj.X + p.X, Y: obj.Y + p.Y}
-				}
-				collisionPolygons = append(collisionPolygons, CollisionPolygon{Points: pts, Layer: li})
-				continue
-			}
-			collisionRects = append(collisionRects, CollisionRect{
-				X:         obj.X,
-				Y:         obj.Y,
-				Width:     obj.Width,
-				Height:    obj.Height,
-				FromLayer: true,
-				Layer:     li,
-			})
-		}
-	}
+	collisionRects, collisionPolygons := mapCollisions(tmap)
 
 	var blocks []*FieldBlock
 	for obj, p := range eventObjects(tmap.Layers) {
-		switch {
-		case isChestObj(p) || isLeverObj(p):
-			collisionRects = append(collisionRects, CollisionRect{
-				X:      obj.X,
-				Y:      obj.Y,
-				Width:  obj.Width,
-				Height: obj.Height,
-			})
-		case isBlockObj(p) && p["id"] != "":
+		if isBlockObj(p) && p["id"] != "" {
 			bx, by := obj.X, obj.Y
 			if pos, ok := game.BlockPositions[blockKey(mapPath, p["id"])]; ok {
 				bx, by = pos[0], pos[1]
@@ -1030,9 +1040,13 @@ const chestFrameW, chestFrameH = 40, 32
 
 const (
 	// chestReachMargin は、主人公の足もとが宝箱の絵からこれだけ離れていても開けられる。
-	chestReachMargin = 6.0
-	// leverSideMargin は、レバーの列から左右にこれだけはみ出していても引ける。
-	leverSideMargin = 6.0
+	// 隣の8マスの真ん中からは、どの向きでも届く(要るのは最大12px)。
+	// 2マス離れると届かない(24px以上要る)。その間の真ん中(半マス)にしている。
+	chestReachMargin = 16.0
+	// leverSideMargin は、足もとの真ん中がレバーの列から左右にこれだけ外れていても引ける。
+	// 隣の列の真ん中までは16px、2つ隣の列の真ん中までは48px。その間の真ん中(1マス)にして、
+	// 宝箱と同じく斜め下のマスからも引けるようにしている(2つ隣の列からは引けない)。
+	leverSideMargin = 32.0
 	// leverBelowMargin は、レバーの下の床のマスから、これだけ下にいても引ける。
 	leverBelowMargin = 4.0
 )
@@ -1051,11 +1065,13 @@ func (s *FieldScene) playerCanReachChest(obj TiledObject) bool {
 	return rectsOverlap(l, t, r, b, cl-m, ct-m, cr+m, cb+m)
 }
 
-// playerCanReachLever は、主人公がレバーの真下の床(leverReachObj)に立っているか。
-// 左右の列や、もう1マス下からは引けない。
+// playerCanReachLever は、主人公がレバーの下の床(leverReachObj)か、その左右のマス
+// (斜め下)に立っているか。2つ隣の列や、もう1マス下からは引けない。
+// 足もとの四角は向きで横にずれる(右向きで10px)ので、向きによらない下向きの四角で
+// 測る。ずれたままだと、2つ左の列から右を向くだけで引けてしまう。
 func (s *FieldScene) playerCanReachLever(obj TiledObject) bool {
 	reach := s.leverReachObj(obj)
-	l, t, r, b := s.collisionRectAt(s.px, s.py)
+	l, t, r, b := s.playerCfg.CollisionRectForDirAt(0, s.px, s.py)
 	cx := (l + r) / 2
 	return cx >= reach.X-leverSideMargin && cx <= reach.X+reach.Width+leverSideMargin &&
 		t < reach.Y+reach.Height+leverBelowMargin && b > reach.Y

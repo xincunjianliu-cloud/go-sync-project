@@ -133,14 +133,6 @@ var goalRelativeImgLayout = struct {
 	TimelineVertX:  0.0,
 }
 
-var attackIconLayout = struct {
-	XOffsetFromGoal float64
-	YFromBottom     float64
-}{
-	XOffsetFromGoal: 0.0,
-	YFromBottom:     148.0,
-}
-
 func (s *BattleScene) timelineDrawOrigin() (float64, float64) {
 	imgW := float64(s.game.TimelineBarImg.Bounds().Dx())
 	imgH := float64(s.game.TimelineBarImg.Bounds().Dy())
@@ -163,12 +155,6 @@ func (s *BattleScene) timelineVertDrawOrigin() (float64, float64) {
 	cx := goalAnchorLayout.X + goalRelativeImgLayout.TimelineVertX
 	y := float64(gameHeight)/2 - imgH/2
 	return cx - imgW/2, y
-}
-
-func attackIconCenter() (float64, float64) {
-	x := goalAnchorLayout.X + attackIconLayout.XOffsetFromGoal
-	y := float64(gameHeight) - attackIconLayout.YFromBottom
-	return x, y
 }
 
 func (s *BattleScene) rollSkillDamage(actor int, skillIdx int, lv int, isAll bool, targetSlot int) int {

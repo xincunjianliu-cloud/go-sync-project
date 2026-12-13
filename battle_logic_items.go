@@ -84,25 +84,12 @@ func (s *BattleScene) updateItemMenu(dt float64) {
 }
 
 func (s *BattleScene) battleItemVisibleRows(itemCount int) int {
-	_, panelTop, _, panelHeight := s.battleSubPanelOrigin()
-	return visibleBattleItemRowCount(itemCount, panelTop, min(panelTop+panelHeight, float64(gameHeight)))
+	return battleListVisibleRows(itemCount)
 }
 
 func (s *BattleScene) battleItemScrollArea(itemCount int) scrollArea {
 	s.itemFirstVisible = int(s.itemScroll.offset)
-	firstVisible, lastVisible := s.battleItemVisibleRange(itemCount)
-	viewport := s.battleItemListViewport(itemCount)
-	area := scrollArea{
-		maxOffset: float64(itemCount - s.battleItemVisibleRows(itemCount)),
-		unitPx:    battleSubRowHeight,
-		wheel:     viewport,
-		drag:      viewport,
-	}
-	if barX, trackY, trackHeight, _, thumbH, ok := s.battleItemScrollBarGeometryAtOffset(itemCount, firstVisible, lastVisible, s.itemScroll.offset); ok {
-		area.bar = scrollBarHitbox(barX, trackY, scrollBarCursorWidth, trackHeight, itemScrollBarTouchPadX)
-		area.thumbH = thumbH
-	}
-	return area
+	return battleListScrollArea(&s.itemScroll, itemCount)
 }
 
 func (s *BattleScene) updateItemTargetSelect() {

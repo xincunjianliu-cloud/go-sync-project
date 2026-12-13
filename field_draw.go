@@ -433,7 +433,7 @@ func (s *FieldScene) drawChests(screen *ebiten.Image, camX, camY float64) {
 	}
 }
 
-// objImageTopLeft は宝箱・レバーの絵を描く左上。置いた四角の真ん中に絵を置く
+// objImageTopLeft は宝箱の絵(レバーは横位置だけ)を描く左上。置いた四角の真ん中に絵を置く
 // (1マスの四角で置けば、マスの真ん中に来る。map_check.go が1マスか確かめる)。
 func (s *FieldScene) objImageTopLeft(obj TiledObject, imgW, imgH int) (x, y float64) {
 	return obj.X + (obj.Width-float64(imgW))/2, obj.Y + (obj.Height-float64(imgH))/2
@@ -483,17 +483,16 @@ func (s *FieldScene) drawLockedWalls(screen *ebiten.Image, camX, camY float64) {
 	}
 }
 
-const (
-	leverFrameW = 12
-	leverFrameH = 20
-)
+// leverFrameCount は lever.png に横に並ぶコマの数(下げた・上げた)。
+// コマの大きさは画像の大きさから決まるので、画像を差し替えるだけで大きさを変えられる。
+const leverFrameCount = 2
 
 func (s *FieldScene) drawLevers(screen *ebiten.Image, camX, camY float64) {
 	img := s.game.LeverImg
 	if img == nil {
 		return
 	}
-	const frameW, frameH = leverFrameW, leverFrameH
+	frameW, frameH := img.Bounds().Dx()/leverFrameCount, img.Bounds().Dy()
 
 	for obj, p := range eventObjects(s.tileMap.Layers) {
 		if !isLeverObj(p) {
@@ -508,7 +507,9 @@ func (s *FieldScene) drawLevers(screen *ebiten.Image, camX, camY float64) {
 		sx := frame * frameW
 		rect := image.Rect(sx, 0, sx+frameW, frameH)
 
-		x, y := s.objImageTopLeft(obj, frameW, frameH)
+		// 横は四角の真ん中、縦は絵の下端を四角の下端にそろえる(マスより高い絵は上にはみ出す)。
+		x, _ := s.objImageTopLeft(obj, frameW, frameH)
+		y := obj.Y + obj.Height - float64(frameH)
 		op := &ebiten.DrawImageOptions{}
 		op.GeoM.Translate(x+camX, y+camY)
 		screen.DrawImage(img.SubImage(rect).(*ebiten.Image), op)
@@ -819,7 +820,7 @@ func (s *FieldScene) drawChoiceUI(screen *ebiten.Image, camX, camY float64) {
 	for i, opt := range s.choiceOptions {
 		baseX, baseY := bx+10, by+40+float64(i)*24
 		if i == s.choiceIndex {
-			drawText(screen, "▶", face, baseX, baseY, uiColorText)
+			drawSelectCursor(screen, face, baseX, baseY, uiColorText)
 		}
 		drawText(screen, opt, face, baseX+choiceArrowGap, baseY, uiColorText)
 	}

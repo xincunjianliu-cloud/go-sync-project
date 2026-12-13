@@ -5,9 +5,6 @@ import (
 	"math/rand"
 	"sort"
 	"strings"
-
-	"github.com/hajimehoshi/ebiten/v2"
-	"github.com/hajimehoshi/ebiten/v2/inpututil"
 )
 
 // skillSpriteAnim は味方pのskillIdx番目のスキルで再生するスプライトシートの行と
@@ -135,7 +132,7 @@ func (s *BattleScene) fleeForbidden() bool {
 	return s.isBossBattle() || s.talk != nil
 }
 
-const atbBaseSpeed = 20.0
+const atbBaseSpeed = 25.0
 
 const (
 	// Return-to-timeline position (0-100) after each non-skill action.
@@ -416,13 +413,13 @@ func (s *BattleScene) openPlayerMenu(actor int) {
 	s.waitingActor = actor
 	s.pendingSynergy = false
 	s.commandTapArmed = false
-	s.rewindButtonArmed = false
-	s.itemButtonArmed = s.lastCommandIndex[actor] == cmdItem && s.hasAnyBattleUsableItem()
 	s.commandIndex = s.lastCommandIndex[actor]
-	if s.commandIndex == cmdItem {
+	if s.commandIndex == cmdItem && !s.hasAnyBattleUsableItem() {
 		s.commandIndex = cmdNormalAttack
 	}
 	s.battlePhase = phasePlayerMenu
+	cmds := s.battleCommandList()
+	battleListScrollTo(&s.commandScroll, s.battleCommandRow(cmds), len(cmds))
 	s.playerPose[actor] = poseReady
 	s.playerAnimTimer[actor] = 0
 	s.readySlideX[actor] = 0.0
@@ -431,88 +428,30 @@ func (s *BattleScene) openPlayerMenu(actor int) {
 	}
 }
 
-func hitTestCommandMenu(game *Game) (int, bool) {
-	positions := commandIconPositions()
-	rects := make([]tapRect, 4)
-	for i, pos := range positions {
-		icon := game.CommandIcons[i]
-		iw := float64(icon.Bounds().Dx())
-		ih := float64(icon.Bounds().Dy())
-		rects[i] = tapRect{x: pos[0] - iw/2, y: pos[1] - ih/2, w: iw, h: ih}
+func (s *BattleScene) updatePlayerMenu(dt float64) Scene {
+	cmds := s.battleCommandList()
+	row := s.battleCommandRow(cmds)
+	if moveListIndex(&row, menuStepY(), len(cmds)) {
+		s.game.Audio.PlaySEByKey("cursor")
 	}
-	return hitTestTapRects(rects)
-}
-
-func (s *BattleScene) updatePlayerMenu() Scene {
-	command := -1
-	switch {
-	case isMenuUp():
-		command = cmdNormalAttack
-	case isMenuLeft():
-		command = cmdSkill
-	case isMenuRight():
-		command = cmdWait
-	case isMenuDown():
-		command = cmdFlee
+	// 4行より多いのでスクロールする(アイテムの一覧と同じ動き)。
+	visibleRows := battleListVisibleRows(len(cmds))
+	s.commandScroll.showRow(row, visibleRows, len(cmds))
+	scroll := s.commandScroll.update(dt, battleListScrollArea(&s.commandScroll, len(cmds)))
+	if scroll.moved {
+		row = s.commandScroll.visibleRow(row, visibleRows, len(cmds))
 	}
-	if command >= 0 {
-		if command != s.commandIndex || s.rewindButtonArmed || s.itemButtonArmed {
-			s.game.Audio.PlaySEByKey("cursor")
-		}
-		s.commandIndex = command
-		s.rewindButtonArmed = false
-		s.itemButtonArmed = false
+	if scroll.busy {
+		s.commandIndex = cmds[row]
+		return nil
 	}
-	tappedIdx, tappedOk := hitTestCommandMenu(s.game)
-	rewindTapped := s.gaugeUnlocked && isRewindButtonJustPressed(s.game)
-	// The item button's widened touch area overlaps the skill/flee tap rects;
-	// a tap inside a command icon goes to that icon only.
-	hasBattleItem := s.hasAnyBattleUsableItem()
-	if !hasBattleItem {
-		s.itemButtonArmed = false
+	tappedRow, tappedOk := -1, false
+	if scroll.tapped {
+		tappedRow, tappedOk = battleListRowAt(len(cmds), s.commandScroll.offset, scroll.tap)
 	}
-	itemTapped := !tappedOk && hasBattleItem && isItemButtonJustPressed()
-
-	if tappedOk {
-		s.rewindButtonArmed = false
-		s.itemButtonArmed = false
-	}
-	if rewindTapped {
-		s.commandTapArmed = false
-		s.itemButtonArmed = false
-	}
-	if itemTapped {
-		s.commandTapArmed = false
-		s.rewindButtonArmed = false
-	}
-
-	tapped := tapArmSelectOrConfirm(tappedIdx, tappedOk, &s.commandIndex, &s.commandTapArmed, s.game.Audio)
-	rewindConfirm := tapArmButtonConfirm(rewindTapped, &s.rewindButtonArmed, s.game.Audio)
-	itemConfirm := tapArmButtonConfirm(itemTapped, &s.itemButtonArmed, s.game.Audio)
+	tapped := tapArmSelectOrConfirm(tappedRow, tappedOk, &row, &s.commandTapArmed, s.game.Audio)
+	s.commandIndex = cmds[row]
 	confirm := isConfirmKeyPressed() || tapped
-
-	if (s.gaugeUnlocked && inpututil.IsKeyJustPressed(ebiten.KeyF)) || rewindConfirm {
-		p := s.waitingActor
-		if p >= 0 && p < partySize && s.canUseRewind(p) {
-			s.game.Audio.PlaySEByKey("decide")
-			s.executeRewind()
-			return nil
-		}
-		s.game.Audio.PlaySEByKey("error")
-	}
-
-	if hasBattleItem && (inpututil.IsKeyJustPressed(ebiten.KeyI) || itemConfirm || (s.itemButtonArmed && confirm)) {
-		p := s.waitingActor
-		if p >= 0 && p < partySize {
-			s.game.Audio.PlaySEByKey("decide")
-			s.itemIndex = s.lastItemIndex[p]
-			s.itemFirstVisible = 0
-			s.itemScroll = scrollView{}
-			s.battlePhase = phaseItemMenu
-			return nil
-		}
-		s.game.Audio.PlaySEByKey("error")
-	}
 
 	if !confirm {
 		return nil
@@ -525,17 +464,28 @@ func (s *BattleScene) updatePlayerMenu() Scene {
 		return nil
 	}
 
-	if s.commandIndex == cmdWait {
-		if !s.hasFullPartyForSynergy() {
-			s.game.Audio.PlaySEByKey("error")
-			return nil
-		}
+	cmd := s.commandIndex
+	if !s.battleCommandEnabled(cmd) {
+		s.game.Audio.PlaySEByKey("error")
+		return nil
+	}
+	s.game.Audio.PlaySEByKey("decide")
+
+	switch cmd {
+	case cmdItem:
+		s.itemIndex = s.lastItemIndex[p]
+		s.itemFirstVisible = 0
+		s.itemScroll = scrollView{}
+		s.battlePhase = phaseItemMenu
+		return nil
+	case cmdRewind:
+		s.executeRewind()
+		return nil
 	}
 
-	s.game.Audio.PlaySEByKey("decide")
-	s.lastCommandIndex[p] = s.commandIndex
+	s.lastCommandIndex[p] = cmd
 
-	switch s.commandIndex {
+	switch cmd {
 	case cmdNormalAttack:
 		s.pendingSkill = 0
 		s.pendingSynergy = false
@@ -558,6 +508,7 @@ func (s *BattleScene) updatePlayerMenu() Scene {
 		}
 		s.skillMenuOpenTimer = 0.1
 		s.battlePhase = phaseSkillMenu
+		battleListScrollTo(&s.skillScroll, s.game.SkillDisplayRow(p, s.skillIndex), s.battleSkillRowCount(p))
 		return nil
 	case cmdWait:
 		// The member completing the 4-person wait picks the synergy target.
@@ -611,7 +562,7 @@ func (s *BattleScene) playSkillLevelCursorSE(level int) {
 	}
 }
 
-func (s *BattleScene) updateSkillMenu() {
+func (s *BattleScene) updateSkillMenu(dt float64) {
 	if s.skillMenuOpenTimer > 0 {
 		s.skillMenuOpenTimer -= 1.0 / 60.0
 		menuKeys.wait()
@@ -629,12 +580,28 @@ func (s *BattleScene) updateSkillMenu() {
 		s.game.Audio.PlaySEByKey("cursor")
 	}
 
+	// 一覧は覚えているスキルだけを詰めて並べているので、行とスキルを直しながら
+	// スクロールする(アイテムの一覧と同じ動き)。
+	rowCount := s.battleSkillRowCount(p)
+	visibleRows := battleListVisibleRows(rowCount)
 	arrowTapped := s.handleSkillLevelArrowTaps(p, skills)
 	tappedIdx, tappedOk := -1, false
 	if !arrowTapped {
-		// 一覧は覚えているスキルだけを詰めて並べているので、行からスキルに直す。
-		if row, ok := s.hitTestBattleSubRows(menuLen); ok {
-			tappedIdx, tappedOk = s.game.SkillAtDisplayRow(p, row)
+		s.skillScroll.showRow(s.game.SkillDisplayRow(p, s.skillIndex), visibleRows, rowCount)
+		scroll := s.skillScroll.update(dt, battleListScrollArea(&s.skillScroll, rowCount))
+		if scroll.moved {
+			row := s.skillScroll.visibleRow(s.game.SkillDisplayRow(p, s.skillIndex), visibleRows, rowCount)
+			if idx, ok := s.game.SkillAtDisplayRow(p, row); ok {
+				s.skillIndex = idx
+			}
+		}
+		if scroll.busy {
+			return
+		}
+		if scroll.tapped {
+			if row, ok := battleListRowAt(rowCount, s.skillScroll.offset, scroll.tap); ok {
+				tappedIdx, tappedOk = s.game.SkillAtDisplayRow(p, row)
+			}
 		}
 	}
 	tapped := tapSelectOrConfirm(tappedIdx, tappedOk, &s.skillIndex, s.game.Audio)
@@ -657,14 +624,6 @@ func (s *BattleScene) updateSkillMenu() {
 		s.game.Audio.PlaySEByKey("cancel")
 		s.battlePhase = phasePlayerMenu
 		return
-	}
-
-	if inpututil.IsKeyJustPressed(ebiten.KeyF) {
-		if s.canUseRewind(p) {
-			s.game.Audio.PlaySEByKey("decide")
-			s.executeRewind()
-			return
-		}
 	}
 
 	confirm := isConfirmKeyPressed() || tapped

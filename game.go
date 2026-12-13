@@ -42,30 +42,25 @@ type Game struct {
 	fontSource   *text.GoTextFaceSource
 	currentScene Scene
 
-	PlayerHP             [4]int
-	PlayerMaxHP          [4]int
-	PlayerMP             [4]int
-	PlayerMaxMP          [4]int
-	PlayerAtk            [4]int
-	PlayerMagicAtk       [4]int
-	PlayerDef            [4]int
-	PlayerMagicDef       [4]int
-	PlayerSpd            [4]int
-	PlayerLuck           [4]int
-	PlayerSP             [4]int
-	PlayerSkillLv        [4][8]int
-	PlayerLv             [4]int
-	PlayerEXP            [4]int
-	PlayerNextEXP        [4]int
-	PlayerAttackSprites  [4]*ebiten.Image
-	CommandIcons         [4]*ebiten.Image
-	CommandIconsSelected [4]*ebiten.Image
-	RewindIconImg        *ebiten.Image
-	ItemButtonImg        *ebiten.Image
-	TimelineIcons        [4]*ebiten.Image
-	TimelineIconsLarge   [4]*ebiten.Image
-	SkillPanelImg        *ebiten.Image
-	MapNameBannerImg     *ebiten.Image
+	PlayerHP            [4]int
+	PlayerMaxHP         [4]int
+	PlayerMP            [4]int
+	PlayerMaxMP         [4]int
+	PlayerAtk           [4]int
+	PlayerMagicAtk      [4]int
+	PlayerDef           [4]int
+	PlayerMagicDef      [4]int
+	PlayerSpd           [4]int
+	PlayerLuck          [4]int
+	PlayerSP            [4]int
+	PlayerSkillLv       [4][8]int
+	PlayerLv            [4]int
+	PlayerEXP           [4]int
+	PlayerNextEXP       [4]int
+	PlayerAttackSprites [4]*ebiten.Image
+	TimelineIcons       [4]*ebiten.Image
+	TimelineIconsLarge  [4]*ebiten.Image
+	MapNameBannerImg    *ebiten.Image
 
 	BossDefeatedFlags  [4]bool
 	EnemyImgs          map[string]*ebiten.Image
@@ -251,6 +246,7 @@ type Game struct {
 type bootResult struct {
 	fontSource *text.GoTextFaceSource
 	titleLogo  image.Image
+	cursor     image.Image
 }
 
 const mouseIdleHideDelay = 2.0
@@ -407,6 +403,7 @@ func (g *Game) loadBootAssetsAsync() {
 	prefetchAssetBytes([]string{
 		gameFontPath,
 		"assets/images/title/title_logo.png",
+		selectCursorPath,
 	})
 
 	fontData, err := loadAssetBytesCached(gameFontPath)
@@ -419,8 +416,10 @@ func (g *Game) loadBootAssetsAsync() {
 	}
 
 	titleLogo, _ := decodeAssetImage("assets/images/title/title_logo.png")
+	// 選択カーソル(手の絵)はタイトルメニューから使うので、ロゴと一緒に読む。
+	cursor, _ := decodeAssetImage(selectCursorPath)
 
-	g.bootDecoded <- bootResult{fontSource: source, titleLogo: titleLogo}
+	g.bootDecoded <- bootResult{fontSource: source, titleLogo: titleLogo, cursor: cursor}
 }
 
 // pumpBootAssets はUpdate()から毎フレーム呼ばれ、起動直後のフォント・
@@ -440,6 +439,7 @@ func (g *Game) pumpBootAssets() {
 		if item.titleLogo != nil {
 			g.TitleLogoImg = ebiten.NewImageFromImage(item.titleLogo)
 		}
+		setSelectCursorImage(item.cursor)
 
 		g.currentScene = NewTitleScene(g)
 		if balanceMode {

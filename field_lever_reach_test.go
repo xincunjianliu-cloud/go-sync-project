@@ -78,31 +78,68 @@ func TestEveryChestReachableAndSolid(t *testing.T) {
 	}
 }
 
-func TestLeverReachIsOnlyTheFloorBelow(t *testing.T) {
-	// 幅3・高さ5。0〜1行目が壁、2行目から床。レバーは真ん中の列の0行目。
-	data := []int{1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0}
-	wall := TiledLayer{Type: "tilelayer", Data: data, Properties: []TiledProperty{{Name: "blocking", Value: true}}}
-	s := &FieldScene{playerCfg: DefaultFieldPlayerConfig(),
-		tileMap: TiledMap{Width: 3, Height: 5, TileWidth: 32, TileHeight: 32, Layers: []TiledLayer{wall}}}
-	lever := TiledObject{X: 32, Y: 0, Width: 32, Height: 32}
-	// 足もとの四角の真ん中を、マスの真ん中に置く。
-	at := func(col, row int) {
-		l, top, r, b := s.collisionRectAt(0, 0)
-		s.px = float64(col*32+16) - (l+r)/2
-		s.py = float64(row*32+16) - (top+b)/2
+// gamePlayerConfig は field_player.json の設定(向きごとの足もとのずれも含む)。
+func gamePlayerConfig(t *testing.T) FieldPlayerConfig {
+	t.Helper()
+	cfg, err := readFieldPlayerConfig(fieldPlayerConfigPath)
+	if err != nil {
+		t.Fatal(err)
 	}
-	for _, c := range []struct {
-		col, row int
-		want     bool
-	}{
-		{1, 2, true},  // 真下の床
-		{1, 3, false}, // もう1マス下
-		{0, 2, false}, // 左の列
-		{2, 2, false}, // 右の列
-	} {
-		at(c.col, c.row)
-		if got := s.playerCanReachLever(lever); got != c.want {
-			t.Errorf("(%d,%d)のマス: %v(%vのはず)", c.col, c.row, got, c.want)
+	return cfg
+}
+
+// standAt は、下向きのときの足もとの四角の真ん中をマス(col,row)の真ん中に置き、向きをdirにする。
+// 向きを変えるだけで立つ位置は変わらない(ゲームと同じ)。
+func standAt(s *FieldScene, col, row, dir int) {
+	l, top, r, b := s.playerCfg.CollisionRectForDirAt(0, 0, 0)
+	s.px = float64(col*32+16) - (l+r)/2
+	s.py = float64(row*32+16) - (top+b)/2
+	s.dir = dir
+}
+
+// レバーは、下の床のマスと、その斜め下(左右)のマスからどの向きでも引ける。
+func TestLeverReachIsTheFloorBelowAndDiagonals(t *testing.T) {
+	// 幅5・高さ5。0〜1行目が壁、2行目から床。レバーは真ん中の列の0行目。
+	data := []int{
+		1, 1, 1, 1, 1,
+		1, 1, 1, 1, 1,
+		0, 0, 0, 0, 0,
+		0, 0, 0, 0, 0,
+		0, 0, 0, 0, 0,
+	}
+	wall := TiledLayer{Type: "tilelayer", Data: data, Properties: []TiledProperty{{Name: "blocking", Value: true}}}
+	s := &FieldScene{playerCfg: gamePlayerConfig(t),
+		tileMap: TiledMap{Width: 5, Height: 5, TileWidth: 32, TileHeight: 32, Layers: []TiledLayer{wall}}}
+	lever := TiledObject{X: 64, Y: 0, Width: 32, Height: 32}
+	for dir := range 4 {
+		for row := 2; row <= 4; row++ {
+			for col := 0; col <= 4; col++ {
+				standAt(s, col, row, dir)
+				want := row == 2 && col >= 1 && col <= 3
+				if got := s.playerCanReachLever(lever); got != want {
+					t.Errorf("向き%d (%d,%d)のマス: %v(%vのはず)", dir, col, row, got, want)
+				}
+			}
+		}
+	}
+}
+
+// 宝箱は、まわりの8マスの真ん中からはどの向きでも開けられ、2マス離れると開けられない。
+func TestChestReachIsTheEightNeighbors(t *testing.T) {
+	s := &FieldScene{playerCfg: gamePlayerConfig(t)}
+	chest := TiledObject{X: 64, Y: 64, Width: 32, Height: 32} // (2,2)のマス
+	for dir := range 4 {
+		for row := 0; row <= 4; row++ {
+			for col := 0; col <= 4; col++ {
+				if col == 2 && row == 2 {
+					continue
+				}
+				standAt(s, col, row, dir)
+				want := col >= 1 && col <= 3 && row >= 1 && row <= 3
+				if got := s.playerCanReachChest(chest); got != want {
+					t.Errorf("向き%d (%d,%d)のマス: %v(%vのはず)", dir, col, row, got, want)
+				}
+			}
 		}
 	}
 }

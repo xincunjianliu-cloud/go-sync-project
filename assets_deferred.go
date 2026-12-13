@@ -335,7 +335,6 @@ func deferredAssetAssignments() []deferredAssetAssign {
 	add(assetTierField, "assets/images/field/map_name_banner.png", func(g *Game, img *ebiten.Image) { g.MapNameBannerImg = img })
 	add(assetTierField, "assets/images/common/window.png", func(g *Game, img *ebiten.Image) { g.WindowImg = img })
 	add(assetTierField, "assets/images/battle/log_entry_box.png", func(g *Game, img *ebiten.Image) { g.LogEntryImg = img })
-	add(assetTierField, "assets/images/battle/skill_panel.png", func(g *Game, img *ebiten.Image) { g.SkillPanelImg = img })
 	add(assetTierField, "assets/images/field/調べる.png", func(g *Game, img *ebiten.Image) { g.ExamineIconImg = img })
 	add(assetTierField, "assets/images/field/現在地.png", func(g *Game, img *ebiten.Image) { g.MinimapPlayerIconImg = img })
 	add(assetTierField, "assets/images/field/目的地.png", func(g *Game, img *ebiten.Image) { g.MinimapObjectiveIconImg = img })
@@ -391,13 +390,6 @@ func deferredAssetAssignments() []deferredAssetAssign {
 		add(assetTierBattle, fmt.Sprintf("assets/images/battle/player_attack_%d.png", i+1), func(g *Game, img *ebiten.Image) { g.PlayerAttackSprites[i] = img })
 	}
 
-	commandIconNames := [4]string{"attack", "skill", "wait", "flee"}
-	for i, name := range commandIconNames {
-		add(assetTierBattle, fmt.Sprintf("assets/images/battle/%s.png", name), func(g *Game, img *ebiten.Image) { g.CommandIcons[i] = img })
-		add(assetTierBattle, fmt.Sprintf("assets/images/battle/%s_selected.png", name), func(g *Game, img *ebiten.Image) { g.CommandIconsSelected[i] = img })
-	}
-	add(assetTierBattle, "assets/images/battle/rewind.png", func(g *Game, img *ebiten.Image) { g.RewindIconImg = img })
-
 	for i := range 4 {
 		add(assetTierBattle, fmt.Sprintf("assets/images/battle/timeline_p%d.png", i+1), func(g *Game, img *ebiten.Image) { g.TimelineIcons[i] = img })
 		add(assetTierBattle, fmt.Sprintf("assets/images/battle/timeline_p%d_large.png", i+1), func(g *Game, img *ebiten.Image) { g.TimelineIconsLarge[i] = img })
@@ -406,7 +398,6 @@ func deferredAssetAssignments() []deferredAssetAssign {
 	add(assetTierBattle, "assets/images/battle/timeline_bar.png", func(g *Game, img *ebiten.Image) { g.TimelineBarImg = img })
 	add(assetTierBattle, "assets/images/battle/gauge.png", func(g *Game, img *ebiten.Image) { g.GaugeImg = img })
 	add(assetTierBattle, "assets/images/battle/goal.png", func(g *Game, img *ebiten.Image) { g.GoalImg = img })
-	add(assetTierBattle, "assets/images/battle/item_button.png", func(g *Game, img *ebiten.Image) { g.ItemButtonImg = img })
 	add(assetTierBattle, "assets/images/battle/timeline_bar_vertical.png", func(g *Game, img *ebiten.Image) { g.TimelineBarVertImg = img })
 	add(assetTierBattle, "assets/images/battle/battle_bg.png", func(g *Game, img *ebiten.Image) { g.BattleBgImg = img })
 

@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"image"
 	"image/color"
 	"math"
 	"slices"
@@ -11,84 +12,118 @@ import (
 )
 
 const (
-	battleSubCmdCenterX = 860.0
 	battleSubCmdCenterY = 440.0
 
-	// パネル画像の左上を (0, 0) とした配置座標。
-	// スキル名・アイテム名・MP・Lvの位置はこの値だけで調整できる。
-	battleSubTextLocalX         = 7.0
-	battleSubLabelLocalY        = 18.0
-	battleSubRowHeight          = 35.0
-	battleSubCountLocalX        = 176.0 // アイテムの個数(右端)
-	battleSubItemCountGap       = 2.0   // 名前(10文字)と個数(2桁)の間
-	battleSubItemFontSize       = 18.0
-	battleSubItemCenterY        = battleSubItemFontSize / 2 // アイテムの文字の真ん中(文字の上端から)
-	battleSubSkillFontSize      = 18.0
-	battleItemScrollBarRightGap = 6.0
-	battleItemScrollBarTrackH   = 198.5
+	// コマンド・スキル・アイテムの一覧は、どれも最大battleSubMaxRows行を見せ、
+	// それより多いとスクロールする(スクロールバーは枠の右端)。
+	// battleSubPanelTop はパネルの上端で、パネルはここから画面の下まで伸ばす。
+	// battleSubMaxRows行のとき、いちばん下の行の下端が画面の下端から
+	// battleSubBottomMarginだけ上に来る位置。行が少ない一覧も上端は同じ。
+	battleSubMaxRows      = 4
+	battleSubBottomMargin = 8.0
+	battleSubPanelTop     = gameHeight - battleSubBottomMargin - battleSubMaxRows*battleSubRowHeight - battleSubListTopPad
 
-	// スキルの1行は、左に名前とその下のMP、右に「◀Lv1▶」を置く。縦の位置は
-	// battleSubPanelTextPointのyからのずれで、3つ合わせた真ん中がCenterYになる。
-	battleSubSkillCenterY  = 10.0
-	battleSubSkillNameY    = -6.0
-	battleSubSkillMPX      = 8.0 // 名前の左端から
-	battleSubSkillMPY      = 11.0
-	battleSubMPFontSize    = 14.0
-	battleSubLevelLocalX   = 140.0
-	battleSubLevelY        = battleSubSkillCenterY - battleSubLevelFontSize/2
-	battleSubLevelFontSize = 16.0
-	battleSubLvGap         = 1.0
-	battleSubLvHitPadX     = 8.0
+	// コマンド・スキル・アイテムの箱は、全部同じ大きさ(幅battleRowBoxW、
+	// 高さbattleSubRowHeight)。幅は、アイテムのいちばん長い名前(10文字)が入る幅。
+	// スキルのレベル(◀・Lv・▶)は下の段の右に置くので、名前の幅を狭めない。
+	// 箱の右にはbattleSideColumnWの列をあけ、右端にスクロールバーを置く。
+	// 枠(パネル)は箱と列を合わせた幅で、右端は画面の右端のすぐ手前。
+	battleRowBoxW       = 150.0
+	battleSideColumnW   = 8.0
+	battleSubPanelW     = battleRowBoxW + battleSideColumnW
+	battleSubPanelRight = gameWidth - 2.0
 
-	skillLvLeftArrow  = "◀"
-	skillLvRightArrow = "▶"
+	// パネルの左上を (0, 0) とした配置座標。
+	// 1行は2段で、上の段に名前、下の段にMP(名前の下)やアイテムの個数(右)を置く。
+	battleSubTextLocalX   = 5.0  // 箱の左端から名前・MPの左端まで
+	battleSubListTopPad   = 19.0 // パネルの上端から1行目の上端まで
+	battleSubRowHeight    = 56.0
+	battleSubUpperLineY   = 18.0 // 行の上端から、上の段の文字の真ん中まで
+	battleSubLowerLineY   = 39.0 // 行の上端から、下の段の文字の真ん中まで
+	battleSubItemCountGap = 2.0  // 戦闘後の獲得アイテムで、名前と個数の間
+	// battleRowCountRightInset は、箱の右端からアイテムの個数の右端まで。
+	battleRowCountRightInset = 7.0
+	// battleListFontSize はコマンド・スキル・アイテムの名前の文字の大きさ。全部そろえる。
+	// アイテムのいちばん長い名前(10文字)が箱に入る大きさ。
+	battleListFontSize         = 18.0
+	battleSubItemFontSize      = battleListFontSize
+	battleSubItemCountFontSize = 18.0
+	battleSubSkillFontSize     = battleListFontSize
+
+	// スキルのレベルは下の段の右に、左から◀・「Lv3」・▶と並べる(◀▶は選んでいる
+	// 行だけ)。上の段は名前だけにして、名前が箱の幅いっぱいまで使えるようにする。
+	// ◀▶はスマホの指でも押しやすいよう、行の高さいっぱいで押せる。横は
+	// battleSkillLvTapLeftLocalXから箱の右端までで、「Lv3」の真ん中より左が
+	// ◀(下げる)、右が▶(上げる)。選んでいる行でそれより左を押すと決定。
+	battleSkillLvUpLocalX      = battleRowBoxW - 15.0 // ▶の真ん中
+	battleSkillLvLocalX        = battleRowBoxW - 39.0 // 「Lv3」の真ん中
+	battleSkillLvDownLocalX    = battleRowBoxW - 63.0 // ◀の真ん中
+	battleSkillLvTapLeftLocalX = battleRowBoxW - 90.0 // ◀の押せる範囲の左端(MPにはかからない)
+	battleSubLevelFontSize     = 18.0                 // 「Lv3」
+	battleSkillLvArrowSize     = 16.0                 // ◀▶
+
+	battleSubMPFontSize = 16.0
+
+	skillLvUpArrow   = "▶"
+	skillLvDownArrow = "◀"
 
 	// battleSkillPanelScale enlarges the skill submenu in the skill-upgrade
-	// tutorial's mockup only, so the level number and its ◀▶ switch arrows
-	// read more clearly there - see drawSkillSubMenuEnlarged
-	// (battle_draw_hud.go). Real battles draw the panel at normal size.
-	battleSkillPanelScale = 1.4
+	// tutorial's mockup only - see drawSkillSubMenuEnlarged
+	// (battle_draw_hud.go). The panel now fills the screen height and its
+	// level text is already large, so the mockup draws it at normal size.
+	battleSkillPanelScale = 1.0
 )
 
 func skillLvText(lv int) string {
 	return fmt.Sprintf("Lv%d", lv)
 }
 
-func battleSubPanelTextPoint(windowX, windowY float64, row int) (x, y float64) {
+// battleSubRowTopPoint はrow行目の名前の左端と、その行の上端。
+func battleSubRowTopPoint(windowX, windowY float64, row int) (x, y float64) {
 	return windowX + battleSubTextLocalX,
-		windowY + battleSubLabelLocalY + float64(row)*battleSubRowHeight
+		windowY + battleSubListTopPad + float64(row)*battleSubRowHeight
 }
 
-// battleSubPanelMPPoint はスキルのMPの左上。
-func battleSubPanelMPPoint(windowX, windowY float64, row int) (x, y float64) {
-	textX, textY := battleSubPanelTextPoint(windowX, windowY, row)
-	return textX + battleSubSkillMPX, textY + battleSubSkillMPY
+// battleListBoxAt はrow行目の箱(コマンド・スキル・アイテム共通)を描く範囲。
+// 右の列は含まない。
+func battleListBoxAt(row int) tapRect {
+	windowX, windowY, _, _ := battleSubPanelGeometry()
+	_, y := battleSubRowTopPoint(windowX, windowY, row)
+	return tapRect{x: windowX, y: y, w: battleRowBoxW, h: battleSubRowHeight}
 }
 
-// battleSubPanelLevelPoint はスキルの「◀Lv1▶」の左上。
-func battleSubPanelLevelPoint(windowX, windowY float64, row int) (x, y float64) {
-	_, textY := battleSubPanelTextPoint(windowX, windowY, row)
-	return windowX + battleSubLevelLocalX, textY + battleSubLevelY
+// battleListNamePoint は、箱rowに書く名前(コマンド・スキル・アイテム共通)の
+// 左端と縦の真ん中。3つの一覧で、名前の大きさと位置を全部そろえる。
+func battleListNamePoint(row tapRect) (x, y float64) {
+	return row.x + battleSubTextLocalX, row.y + battleSubUpperLineY
+}
+
+// battleRowCountRight は、箱の右下に置くアイテムの個数の右端。
+func battleRowCountRight(windowX float64) float64 {
+	return windowX + battleRowBoxW - battleRowCountRightInset
 }
 
 // battleSkillPanelPivot is the point drawSkillSubMenuEnlarged scales the panel
-// around: its unscaled right edge (windowX+windowW), which normally sits
-// almost flush against the screen's right edge (gameWidth=960), paired with
-// the panel's usual vertical center. Scaling around the panel's own center
-// pushed that right edge - and the MP-cost text/border right against it -
-// off-screen; anchoring here instead means the panel only grows left and
-// up/down, into the open space around it, never past the screen edge.
+// around: its right edge (windowX+windowW), which sits almost flush against
+// the screen's right edge, paired with the command menu's vertical center,
+// so a scaled panel only grows left and up/down, never past the screen edge.
 func (s *BattleScene) battleSkillPanelPivot() (px, py float64) {
 	windowX, _, windowW, _ := s.battleSubPanelOrigin()
 	return windowX + windowW, battleSubCmdCenterY
 }
 
-func (s *BattleScene) battleSubPanelOrigin() (windowX, windowY, windowW, windowH float64) {
-	windowW = float64(s.game.SkillPanelImg.Bounds().Dx())
-	windowH = float64(s.game.SkillPanelImg.Bounds().Dy())
-	windowX = battleSubCmdCenterX - windowW/2
-	windowY = battleSubCmdCenterY - windowH/2
+// battleSubPanelGeometry はスキル・アイテム・コマンドの枠の位置と大きさ。
+// 幅はbattleSubPanelW、高さはbattleSubPanelTopから画面の下まで。
+func battleSubPanelGeometry() (windowX, windowY, windowW, windowH float64) {
+	windowW = battleSubPanelW
+	windowX = battleSubPanelRight - windowW
+	windowY = battleSubPanelTop
+	windowH = float64(gameHeight) - windowY
 	return
+}
+
+func (s *BattleScene) battleSubPanelOrigin() (windowX, windowY, windowW, windowH float64) {
+	return battleSubPanelGeometry()
 }
 
 func (s *BattleScene) battleSubPanelRect() tapRect {
@@ -110,157 +145,222 @@ func (s *BattleScene) isTapOutsideBattleSubPanel() bool {
 	return false
 }
 
-// battleSubRowRect はスキル1行ぶんの押せる範囲。
-func (s *BattleScene) battleSubRowRect(row int) tapRect {
-	windowX, windowY, windowW, _ := s.battleSubPanelOrigin()
-	_, y := battleSubPanelTextPoint(windowX, windowY, row)
+// ---- コマンド・スキル・アイテムの一覧のスクロール(3つとも同じ仕組み) ----
+
+// visibleBattleItemRowCount は、一覧に見せる行の数。画面の下に丸ごと入り、
+// battleSubMaxRows行まで(最低1行)。
+func visibleBattleItemRowCount(itemCount int, panelTop, panelBottom float64) int {
+	visibleRows := max(1, min(battleSubMaxRows, int((panelBottom-panelTop-battleSubListTopPad)/battleSubRowHeight)))
+	return min(visibleRows, itemCount)
+}
+
+// battleListVisibleRows は、rowCount行の一覧で見せる行の数。
+func battleListVisibleRows(rowCount int) int {
+	_, top, _, h := battleSubPanelGeometry()
+	return visibleBattleItemRowCount(rowCount, top, min(top+h, float64(gameHeight)))
+}
+
+// battleListBoxScrolled はrow行目の箱を、スクロールのoffset行ぶん上にずらしたもの。
+func battleListBoxScrolled(row int, offset float64) tapRect {
+	r := battleListBoxAt(row)
+	r.y -= offset * battleSubRowHeight
+	return r
+}
+
+// battleListViewport は、見えている行の箱の範囲(右の列は含まない)。行を押す・
+// ドラッグでスクロールするのはここ。
+func battleListViewport(rowCount int) tapRect {
+	windowX, windowY, _, _ := battleSubPanelGeometry()
 	return tapRect{
 		x: windowX,
-		y: y + battleSubSkillCenterY - battleSubRowHeight/2,
-		w: windowW,
-		h: battleSubRowHeight,
+		y: windowY + battleSubListTopPad,
+		w: battleRowBoxW,
+		h: float64(battleListVisibleRows(rowCount)) * battleSubRowHeight,
 	}
 }
 
-func (s *BattleScene) hitTestBattleSubRows(rowCount int) (int, bool) {
-	return s.hitTestBattleSubRowsFrom(0, rowCount)
-}
-
-func (s *BattleScene) hitTestBattleSubRowsFrom(firstRow, rowCount int) (int, bool) {
-	rects := make([]tapRect, rowCount)
-	for i := range rowCount {
-		rects[i] = s.battleSubRowRect(firstRow + i)
-	}
-	if row, ok := hitTestTapRects(rects); ok {
-		return firstRow + row, true
-	}
-	return 0, false
-}
-
-func (s *BattleScene) battleItemListViewport(itemCount int) tapRect {
-	windowX, windowY, windowW, windowH := s.battleSubPanelOrigin()
-	panelBottom := min(windowY+windowH, float64(gameHeight))
-	visibleRows := visibleBattleItemRowCount(itemCount, windowY, panelBottom)
-	first, last := s.battleItemVisibleRange(itemCount)
-	barX, _, _, _, _, hasScrollBar := s.battleItemScrollBarGeometry(itemCount, first, last)
-	right := windowX + windowW
-	if hasScrollBar {
-		right = min(right, barX-itemScrollBarTouchPadX)
-	}
-	// 行の真ん中に文字が来るようにする。ずれると、スクロール中に上下の切れ方が偏る。
-	top := windowY + battleSubLabelLocalY + battleSubItemCenterY - battleSubRowHeight/2
-	height := min(float64(visibleRows)*battleSubRowHeight, panelBottom-top)
-	return tapRect{x: windowX, y: top, w: right - windowX, h: height}
-}
-
-// battleItemListClip はアイテムの文字を描く範囲。スクロールで隠れる行を切るだけなので、
-// 横は画面全体にする。押せる範囲をそのまま使うと、パネルの左に出る「▶」と、
-// スクロールバーのそばの個数が切れる。
-func (s *BattleScene) battleItemListClip(itemCount int) tapRect {
-	clip := s.battleItemListViewport(itemCount)
+// battleListClip は一覧を描く範囲。スクロールで隠れる行を切るだけなので、
+// 横は画面全体にする(箱の左に出る手と、右の列のレベルが切れないように)。
+func battleListClip(rowCount int) tapRect {
+	clip := battleListViewport(rowCount)
 	clip.x, clip.w = 0, gameWidth
 	return clip
 }
 
-func (s *BattleScene) hitTestBattleItemPoint(itemCount int, p touchPoint) (int, bool) {
-	viewport := s.battleItemListViewport(itemCount)
+// battleListRowAt は、点pにある行。見えている行の箱の上でなければok=false。
+func battleListRowAt(rowCount int, offset float64, p touchPoint) (int, bool) {
+	viewport := battleListViewport(rowCount)
 	if !viewport.contains(p) {
 		return -1, false
 	}
-	index := int(math.Floor((p.y-viewport.y)/battleSubRowHeight + s.itemScroll.offset))
-	if index < 0 || index >= itemCount {
+	row := int(math.Floor((p.y-viewport.y)/battleSubRowHeight + offset))
+	if row < 0 || row >= rowCount {
 		return -1, false
 	}
-	return index, true
+	return row, true
+}
+
+// battleListScrollBar は、スクロールバーの位置。行が全部見えていればok=false。
+// バーは枠の右端で、見えている行の上端から下端まで。
+func battleListScrollBar(rowCount int, offset float64) (barX, trackY, trackHeight, thumbY, thumbH float64, ok bool) {
+	visibleRows := battleListVisibleRows(rowCount)
+	if rowCount <= visibleRows || visibleRows <= 0 {
+		return 0, 0, 0, 0, 0, false
+	}
+	windowX, windowY, windowW, _ := battleSubPanelGeometry()
+	trackY = windowY + battleSubListTopPad
+	trackHeight = float64(visibleRows) * battleSubRowHeight
+	barX = windowX + windowW - scrollBarTrackWidth
+	thumbH = min(trackHeight, max(24.0, trackHeight*(float64(visibleRows)/float64(rowCount))))
+	thumbY = scrollBarThumbY(trackY, trackHeight, thumbH, offset, float64(rowCount-visibleRows))
+	return barX, trackY, trackHeight, thumbY, thumbH, true
+}
+
+// battleListScrollArea は、rowCount行の一覧をvでスクロールさせるときの操作範囲。
+// ホイールは右の列の上でも効く。
+func battleListScrollArea(v *scrollView, rowCount int) scrollArea {
+	viewport := battleListViewport(rowCount)
+	wheel := viewport
+	wheel.w = battleSubPanelW
+	area := scrollArea{
+		maxOffset: float64(rowCount - battleListVisibleRows(rowCount)),
+		unitPx:    battleSubRowHeight,
+		wheel:     wheel,
+		drag:      viewport,
+	}
+	if barX, trackY, trackHeight, _, thumbH, ok := battleListScrollBar(rowCount, v.offset); ok {
+		area.bar = scrollBarHitbox(barX, trackY, scrollBarCursorWidth, trackHeight, itemScrollBarTouchPadX)
+		area.thumbH = thumbH
+	}
+	return area
+}
+
+// battleListScrollTo は、一覧を開いたときにrow行目が見える位置まで、
+// なめらかに動かさずに一度でスクロールさせる。
+func battleListScrollTo(v *scrollView, row, rowCount int) {
+	*v = scrollView{}
+	v.showRow(row, battleListVisibleRows(rowCount), rowCount)
+	v.jumpTo(v.target)
+}
+
+// drawBattleList は、見えている行だけをdrawRow(row, 箱)で描き(はみ出す分は
+// 切る)、スクロールバーも描く。
+func drawBattleList(screen *ebiten.Image, rowCount int, offset float64, drawRow func(dst *ebiten.Image, row int, box tapRect)) {
+	clip := battleListClip(rowCount)
+	dst := screen.SubImage(image.Rect(int(clip.x), int(clip.y), int(clip.x+clip.w), int(clip.y+clip.h))).(*ebiten.Image)
+	first := max(0, int(math.Floor(offset)))
+	last := min(first+battleListVisibleRows(rowCount)+1, rowCount)
+	for row := first; row < last; row++ {
+		drawRow(dst, row, battleListBoxScrolled(row, offset))
+	}
+	if barX, trackY, trackHeight, thumbY, thumbH, ok := battleListScrollBar(rowCount, offset); ok {
+		fillRect(screen, barX, trackY, scrollBarTrackWidth, trackHeight, scrollBarTrackColor)
+		fillRect(screen, barX, thumbY, scrollBarCursorWidth, thumbH, scrollBarCursorColor)
+	}
+}
+
+// ---- アイテム ----
+
+func (s *BattleScene) battleItemListViewport(itemCount int) tapRect {
+	return battleListViewport(itemCount)
+}
+
+func (s *BattleScene) battleItemListClip(itemCount int) tapRect {
+	return battleListClip(itemCount)
+}
+
+func (s *BattleScene) hitTestBattleItemPoint(itemCount int, p touchPoint) (int, bool) {
+	return battleListRowAt(itemCount, s.itemScroll.offset, p)
 }
 
 func (s *BattleScene) battleItemVisibleRange(itemCount int) (start, end int) {
 	if itemCount <= 0 {
 		return 0, 0
 	}
-	_, panelTop, _, panelHeight := s.battleSubPanelOrigin()
-	panelBottom := min(panelTop+panelHeight, float64(gameHeight))
-	visibleRows := visibleBattleItemRowCount(itemCount, panelTop, panelBottom)
+	visibleRows := battleListVisibleRows(itemCount)
 	start = max(0, min(s.itemFirstVisible, itemCount-visibleRows))
 	return start, start + visibleRows
 }
 
-func visibleBattleItemRowCount(itemCount int, panelTop, panelBottom float64) int {
-	visibleRows := max(1, int((panelBottom-panelTop-battleSubLabelLocalY-battleSubRowHeight/2)/battleSubRowHeight)+1)
-	return min(visibleRows, itemCount)
+func (s *BattleScene) battleItemScrollBarGeometry(itemCount, firstVisible, _ int) (barX, trackY, trackHeight, thumbY, thumbH float64, ok bool) {
+	return battleListScrollBar(itemCount, float64(firstVisible))
 }
 
-func (s *BattleScene) battleItemScrollBarGeometry(itemCount, firstVisible, lastVisible int) (barX, trackY, trackHeight, thumbY, thumbH float64, ok bool) {
-	return s.battleItemScrollBarGeometryAtOffset(itemCount, firstVisible, lastVisible, float64(firstVisible))
-}
+// ---- スキル ----
 
-func (s *BattleScene) battleItemScrollBarGeometryAtOffset(itemCount, firstVisible, lastVisible int, scrollOffset float64) (barX, trackY, trackHeight, thumbY, thumbH float64, ok bool) {
-	visibleRows := lastVisible - firstVisible
-	if itemCount <= visibleRows || visibleRows <= 0 {
-		return 0, 0, 0, 0, 0, false
+// battleSkillRowCount は、スキルの一覧の行の数(覚えているスキルの数)。
+func (s *BattleScene) battleSkillRowCount(p int) int {
+	n := 0
+	for i := range s.game.CharacterSkills(p) {
+		if s.game.IsSkillUnlocked(p, i) {
+			n++
+		}
 	}
-
-	windowX, windowY, windowW, windowH := s.battleSubPanelOrigin()
-	panelBottom := min(windowY+windowH, float64(gameHeight))
-	panelHeight := max(panelBottom-windowY, 0)
-	trackHeight = min(battleItemScrollBarTrackH, panelHeight)
-	trackY = windowY + (panelHeight-trackHeight)/2
-	barX = windowX + windowW - battleItemScrollBarRightGap - scrollBarTrackWidth
-
-	thumbH = min(trackHeight, max(24.0, trackHeight*(float64(visibleRows)/float64(itemCount))))
-	maxStart := itemCount - visibleRows
-	thumbY = scrollBarThumbY(trackY, trackHeight, thumbH, scrollOffset, float64(maxStart))
-	return barX, trackY, trackHeight, thumbY, thumbH, true
+	return n
 }
 
-func (s *BattleScene) skillLevelArrowRects(row, lv int, face text.Face) (leftRect, rightRect tapRect, leftX, lvX, rightX, textY float64) {
-	windowX, windowY, _, _ := s.battleSubPanelOrigin()
-	leftX, textY = battleSubPanelLevelPoint(windowX, windowY, row)
-
-	lvW := text.Advance(skillLvText(lv), face)
-	leftArrowW := text.Advance(skillLvLeftArrow, face)
-	rightArrowW := text.Advance(skillLvRightArrow, face)
-
-	lvX = leftX + leftArrowW + battleSubLvGap
-	rightX = lvX + lvW + battleSubLvGap
-
-	rowTopY := s.battleSubRowRect(row).y
-	leftRect = tapRect{x: leftX - battleSubLvHitPadX, y: rowTopY, w: leftArrowW + battleSubLvHitPadX*2, h: battleSubRowHeight}
-	rightRect = tapRect{x: rightX - battleSubLvHitPadX, y: rowTopY, w: rightArrowW + battleSubLvHitPadX*2, h: battleSubRowHeight}
-	return
+// skillLevelLayout は、スキルの行の下の段の右に並べる◀・「Lv3」・▶の位置。
+type skillLevelLayout struct {
+	downRect, upRect tapRect // ◀(下げる)・▶(上げる)を押せる範囲
+	downX, lvX, upX  float64 // ◀・「Lv3」・▶の横の真ん中
+	y                float64 // 縦の真ん中(下の段)
 }
 
+// skillLevelControl はrow行目(スクロールした位置)の◀・「Lv3」・▶。
+// ◀▶は行の高さいっぱいで押せて、「Lv3」の真ん中より左が◀、右が▶。
+func (s *BattleScene) skillLevelControl(row int) skillLevelLayout {
+	windowX, _, _, _ := s.battleSubPanelOrigin()
+	rowTop := battleListBoxScrolled(row, s.skillScroll.offset).y
+	l := skillLevelLayout{
+		downX: windowX + battleSkillLvDownLocalX,
+		lvX:   windowX + battleSkillLvLocalX,
+		upX:   windowX + battleSkillLvUpLocalX,
+		y:     rowTop + battleSubLowerLineY,
+	}
+	left := windowX + battleSkillLvTapLeftLocalX
+	right := windowX + battleRowBoxW
+	l.downRect = tapRect{x: left, y: rowTop, w: l.lvX - left, h: battleSubRowHeight}
+	l.upRect = tapRect{x: l.lvX, y: rowTop, w: right - l.lvX, h: battleSubRowHeight}
+	return l
+}
+
+// handleSkillLevelArrowTaps は、選んでいるスキルの◀▶が押されたらレベルを変えて
+// trueを返す。◀▶は選んでいる行にだけあり、ほかの行の右側を押したときは
+// ふつうにその行が選ばれる(falseを返す)。
 func (s *BattleScene) handleSkillLevelArrowTaps(p int, skills []SkillDef) bool {
 	pts := justPressedTouchPoints()
 	if len(pts) == 0 {
 		return false
 	}
-	face := s.game.FontFace(battleSubLevelFontSize)
-	for i, sk := range skills {
-		if !s.game.IsSkillUnlocked(p, i) {
+	i := s.skillIndex
+	if i < 0 || i >= len(skills) || !s.game.IsSkillUnlocked(p, i) {
+		return false
+	}
+	curLv := min(max(s.game.PlayerSkillLv[p][i], 1), len(skills[i].Levels))
+	if curLv <= 1 {
+		return false
+	}
+	lv := min(max(s.skillLevelCursors[p][i], 1), curLv)
+	ctl := s.skillLevelControl(s.game.SkillDisplayRow(p, i))
+	// スクロールで隠れている所の◀▶は押せない。
+	visible := battleListViewport(s.battleSkillRowCount(p))
+	for _, pt := range pts {
+		if pt.y < visible.y || pt.y >= visible.y+visible.h {
 			continue
 		}
-		curLv := min(max(s.game.PlayerSkillLv[p][i], 1), len(sk.Levels))
-		if curLv <= 1 {
-			continue
+		if ctl.downRect.contains(pt) {
+			if lv > 1 {
+				s.skillLevelCursors[p][i] = lv - 1
+				s.playSkillLevelCursorSE(lv - 1)
+			}
+			return true
 		}
-		lv := min(max(s.skillLevelCursors[p][i], 1), curLv)
-		leftRect, rightRect, _, _, _, _ := s.skillLevelArrowRects(s.game.SkillDisplayRow(p, i), lv, face)
-		for _, pt := range pts {
-			if leftRect.contains(pt) {
-				if lv > 1 {
-					s.skillLevelCursors[p][i] = lv - 1
-					s.playSkillLevelCursorSE(lv - 1)
-				}
-				return true
+		if ctl.upRect.contains(pt) {
+			if lv < curLv {
+				s.skillLevelCursors[p][i] = lv + 1
+				s.playSkillLevelCursorSE(lv + 1)
 			}
-			if rightRect.contains(pt) {
-				if lv < curLv {
-					s.skillLevelCursors[p][i] = lv + 1
-					s.playSkillLevelCursorSE(lv + 1)
-				}
-				return true
-			}
+			return true
 		}
 	}
 	return false
@@ -333,7 +433,7 @@ func (s *BattleScene) drawAllTargetBox(screen *ebiten.Image, r tapRect, selected
 		labelW := text.Advance(label, face)
 		arrowX := centerX - labelW/2 - text.Advance("▶ ", face)
 		arrowY := centerY - textInkCenterY("▶", face)
-		drawBattleTargetCursor(screen, arrowX, arrowY, face)
+		drawSelectCursor(screen, face, arrowX, arrowY, uiColorSelect)
 	}
 
 	drawTextAligned(screen, label, face, centerX, centerY-textInkCenterY(label, face), col, text.AlignCenter, text.AlignStart)

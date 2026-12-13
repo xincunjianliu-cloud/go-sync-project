@@ -93,7 +93,7 @@ func (m *MenuScene) drawCommandList(screen *ebiten.Image) {
 		col := uiColorText
 		if i == m.menuIndex {
 			col = uiColorSelect
-			drawText(screen, "▶", cmdFace, baseX, baseY, col)
+			drawSelectCursor(screen, cmdFace, baseX, baseY, col)
 		}
 		drawText(screen, cmdName, cmdFace, baseX+cmdArrowGap, baseY, col)
 	}
@@ -176,7 +176,7 @@ func (m *MenuScene) drawAllTargetRow(screen *ebiten.Image, statusX float64) {
 		strokeRectInside(screen, box, bw, col)
 
 		nameW := text.Advance("全体", nameFace)
-		drawTextAligned(screen, "▶", nameFace, textCenterX-nameW/2-6, y, col, text.AlignEnd, text.AlignCenter)
+		drawSelectCursorAligned(screen, nameFace, textCenterX-nameW/2-6, y, col, text.AlignEnd, text.AlignCenter)
 	}
 
 	drawTextAligned(screen, "全体", nameFace, textCenterX, y, col, text.AlignCenter, text.AlignCenter)
@@ -318,18 +318,11 @@ func (m *MenuScene) drawContent(screen *ebiten.Image) {
 		}
 		screen.DrawImage(img, iconOp)
 
-		prefix := "  "
-		if m.menuState == menuStateSkillCharSel && m.skillCharIndex == i {
-			prefix = "▶ "
-		}
-		if m.menuState == menuStateHealTarget &&
-			(m.healTargetIndex == i || m.healTargetIndex == partySize) {
-			prefix = "▶ "
-		}
-		if m.menuState == menuStateItemTarget &&
-			(m.itemTargetIndex == i || m.itemTargetIndex == partySize) {
-			prefix = "▶ "
-		}
+		cursorOn := (m.menuState == menuStateSkillCharSel && m.skillCharIndex == i) ||
+			(m.menuState == menuStateHealTarget &&
+				(m.healTargetIndex == i || m.healTargetIndex == partySize)) ||
+			(m.menuState == menuStateItemTarget &&
+				(m.itemTargetIndex == i || m.itemTargetIndex == partySize))
 		// 名前・カーソル・レベルはすべて同じフォント(partyNameFontSize、
 		// battle_types.go)と同じ基準（partyNameOffsetX/Y、常に0、縦方向の
 		// アラインも指定しない＝バトルの名前と同じ既定値）
@@ -338,7 +331,9 @@ func (m *MenuScene) drawContent(screen *ebiten.Image) {
 		nameX := statusX + partyNameOffsetX
 		nameY := itemY + partyNameOffsetY
 
-		drawText(screen, prefix, nameFace, nameX-text.Advance(prefix, nameFace), nameY, textColor)
+		if cursorOn {
+			drawSelectCursor(screen, nameFace, nameX-text.Advance("▶ ", nameFace), nameY, textColor)
+		}
 
 		drawText(screen, PlayerNames[i], nameFace, nameX, nameY, textColor)
 
@@ -517,7 +512,7 @@ func (m *MenuScene) drawSkillSubMenu(screen *ebiten.Image) {
 			}
 
 			if selected {
-				drawTextAligned(screen, "▶", m.game.FontFace(skillNameFontSize), numX-skillLevelArrowOffsetX, numCenterY, shade(uiColorSelect, chosen), text.AlignStart, text.AlignCenter)
+				drawSelectCursorAligned(screen, m.game.FontFace(skillNameFontSize), numX-skillLevelArrowOffsetX, numCenterY, shade(uiColorSelect, chosen), text.AlignStart, text.AlignCenter)
 			}
 		}
 	}

@@ -300,7 +300,7 @@ func (m *MenuScene) drawOptionLabel(screen *ebiten.Image, rowY float64, label st
 	col := uiColorText
 	if selected {
 		col = uiColorSelect
-		drawTextAligned(screen, "▶", face, x-text.Advance("▶ ", face), rowY, col, text.AlignStart, text.AlignCenter)
+		drawSelectCursorAligned(screen, face, x-text.Advance("▶ ", face), rowY, col, text.AlignStart, text.AlignCenter)
 	}
 	drawTextAligned(screen, label, face, x, rowY, col, text.AlignStart, text.AlignCenter)
 }
@@ -449,7 +449,7 @@ func (m *MenuScene) drawVolumePanel(screen *ebiten.Image) {
 	resetCenterX := m.optionLayoutX(optionBoxCenterX)
 	if onResetRow {
 		labelW := text.Advance(resetLabel, resetFace)
-		drawText(screen, "▶", resetFace, resetCenterX-labelW/2-text.Advance("▶ ", resetFace), resetY, resetCol)
+		drawSelectCursor(screen, resetFace, resetCenterX-labelW/2-text.Advance("▶ ", resetFace), resetY, resetCol)
 	}
 	drawTextAligned(screen, resetLabel, resetFace, resetCenterX, resetY, resetCol, text.AlignCenter, text.AlignStart)
 

@@ -13,7 +13,7 @@ const (
 	itemRowStartY     = 75.0
 	itemRowGapY       = 55.0
 	itemCountFontSize = 25.0
-	itemCountX        = 915.0
+	itemCountX        = 915.0 // 個数の右端(桁が変わっても一の位が動かないよう右でそろえる)
 
 	itemScrollBarRightGap = 12.0
 	itemScrollBarMinH     = 24.0
@@ -58,13 +58,13 @@ func (m *MenuScene) drawItemListMenu(screen *ebiten.Image) {
 
 		nameFace := m.game.FontFace(skillNameFontSize)
 		if selected {
-			drawTextAligned(dst, "▶", nameFace, skillNameX, rowCenterY, nameCol, text.AlignStart, text.AlignCenter)
+			drawSelectCursorAligned(dst, nameFace, skillNameX, rowCenterY, nameCol, text.AlignStart, text.AlignCenter)
 		}
 		drawTextAligned(dst, def.Name, nameFace, skillNameX+text.Advance("▶ ", nameFace), rowCenterY, nameCol, text.AlignStart, text.AlignCenter)
 
 		count := fmt.Sprintf("x%d", slot.Count)
 		countFace := m.game.FontFace(itemCountFontSize)
-		drawTextAligned(dst, count, countFace, itemCountX-itemCountOffsetX(count, countFace), rowCenterY, nameCol, text.AlignStart, text.AlignCenter)
+		drawTextAligned(dst, count, countFace, itemCountX, rowCenterY, nameCol, text.AlignEnd, text.AlignCenter)
 	}
 
 	barX, trackY, trackHeight, thumbY, thumbH, ok := menuItemScrollBarGeometryAtOffset(len(items), firstVisible, min(firstVisible+visibleRows, len(items)), scrollOffset)

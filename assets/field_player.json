@@ -26,6 +26,6 @@
     "offsetY": -14
   },
   "animFramesPerStep": 10,
-  "moveSpeed": 300,
-  "dashSpeedMultiplier": 1.4
+  "moveSpeed": 210,
+  "dashSpeedMultiplier": 1.5
 }

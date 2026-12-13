@@ -48,7 +48,7 @@ func skillUpgradeTutorialBody(page int) string {
 			"それに伴ってキャラクターの攻撃ステータスも\n" +
 			"上昇します。"
 	default:
-		return "強化したスキルはレベル表示の横にある◀▶で\n" +
+		return "強化したスキルはレベル表示の左右にある◀▶で\n" +
 			"切り替えて使うことができます。"
 	}
 }
@@ -180,9 +180,6 @@ func (s *FieldScene) drawBattleLevelSwitchMockup(scene *ebiten.Image) {
 	mockBattle.drawBackground(scene)
 	mockBattle.drawPartySprites(scene)
 
-	if s.game.SkillPanelImg == nil {
-		return
-	}
 	s.withMockSkillLevel(func() {
 		mockBattle.skillLevelCursors[skillUpgradeTutorialCharIdx][skillUpgradeTutorialSkillIdx] = skillUpgradeTutorialMockLevel
 		mockBattle.drawSkillSubMenuEnlarged(scene)
@@ -229,20 +226,14 @@ func (s *FieldScene) skillUpgradeTutorialBox(page int) *battleTutorialBox {
 		return &battleTutorialBox{left, top, right - left, bottom - top}
 
 	case skillUpgradeTutorialPageLevelSwitch:
-		if s.game.SkillPanelImg == nil {
-			return nil
-		}
-		windowW := float64(s.game.SkillPanelImg.Bounds().Dx())
-		windowX := battleSubCmdCenterX - windowW/2
-		windowY := battleSubCmdCenterY - float64(s.game.SkillPanelImg.Bounds().Dy())/2
-		lvFace := s.game.FontFace(battleSubLevelFontSize)
-		lvW := text.Advance(skillLvText(skillUpgradeTutorialMockLevel), lvFace)
-		leftArrowW := text.Advance(skillLvLeftArrow, lvFace)
-		rightArrowW := text.Advance(skillLvRightArrow, lvFace)
-		leftX, textY := battleSubPanelLevelPoint(windowX, windowY, 0)
-		lvX := leftX + leftArrowW + battleSubLvGap
-		blockRightX := lvX + lvW + battleSubLvGap + rightArrowW
-		rowH := lvFace.Metrics().HAscent + lvFace.Metrics().HDescent
+		mock := s.skillUpgradeTutorialMockBattleScene()
+		// ◀・数字・▶の並び全体を囲む。
+		arrowFace := s.game.FontFace(battleSkillLvArrowSize)
+		ctl := mock.skillLevelControl(0)
+		leftX := ctl.downX - text.Advance(skillLvDownArrow, arrowFace)/2
+		blockRightX := ctl.upX + text.Advance(skillLvUpArrow, arrowFace)/2
+		rowH := max(battleSubLevelFontSize, battleSkillLvArrowSize)
+		textY := ctl.y - rowH/2
 
 		// drawBattleLevelSwitchMockup draws this panel through
 		// BattleScene.drawSkillSubMenuEnlarged, which scales the whole panel up
@@ -251,13 +242,14 @@ func (s *FieldScene) skillUpgradeTutorialBox(page int) *battleTutorialBox {
 		// still in that function's unscaled local space, so the highlight
 		// box has to go through the same scale-about-pivot transform or it
 		// frames empty space next to the real (bigger, shifted) arrows.
-		pivotX, pivotY := s.skillUpgradeTutorialMockBattleScene().battleSkillPanelPivot()
+		pivotX, pivotY := mock.battleSkillPanelPivot()
 		scaledLeftX := pivotX + (leftX-pivotX)*battleSkillPanelScale
 		scaledBlockRightX := pivotX + (blockRightX-pivotX)*battleSkillPanelScale
 		scaledTextY := pivotY + (textY-pivotY)*battleSkillPanelScale
 		scaledRowH := rowH * battleSkillPanelScale
 
-		const padX, padY = 14.0, 10.0
+		// 列は画面の右端の近くにあるので、横の余白は少なめにする。
+		const padX, padY = 8.0, 8.0
 		return &battleTutorialBox{scaledLeftX - padX, scaledTextY - padY, (scaledBlockRightX - scaledLeftX) + padX*2, scaledRowH + padY*2}
 
 	default:

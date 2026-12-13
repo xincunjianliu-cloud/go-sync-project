@@ -69,7 +69,7 @@ func setFontLineHeight(data []byte, ascent, descent int) error {
 
 var multiFaceCache = map[float64]*text.MultiFace{}
 
-// FontFace は1行の高さがほぼsizeになる文字を返す。「▶」「◀」「▼」だけは、フォントでは
+// FontFace は1行の高さがほぼsizeになる文字を返す。「▶」「◀」「▼」「▲」だけは、フォントでは
 // なくarrow_glyph.goの形で描く(MultiFaceは先に書いた方を優先する)。
 func (g *Game) FontFace(size float64) text.Face {
 	if f, ok := multiFaceCache[size]; ok {

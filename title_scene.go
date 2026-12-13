@@ -148,20 +148,33 @@ func (s *TitleScene) hasExitOption() bool {
 	return runtime.GOOS != "js"
 }
 
+// タイトル画面のメニュー(はじめから など)の文字の大きさと並び。
+const (
+	titleMenuFontSize   = 28.0
+	titleMenuStepY      = 50.0
+	titleMenuTapHeight  = 38.0
+	titleMenuStartY     = 345.0 // 「ゲームを終了する」が無いとき(ブラウザ版)
+	titleMenuStartYExit = 300.0 // 「ゲームを終了する」があるとき
+)
+
+func (s *TitleScene) menuStartY() float64 {
+	if s.hasExitOption() {
+		return titleMenuStartYExit
+	}
+	return titleMenuStartY
+}
+
 func (s *TitleScene) hitTestMainMenu() (int, bool) {
-	face := s.game.FontFace(22)
+	face := s.game.FontFace(titleMenuFontSize)
 	centerX := float64(gameWidth) / 2
-	startY := 355.0
-	if s.hasExitOption() {
-		startY = 310
-	}
+	startY := s.menuStartY()
 	rects := []tapRect{
-		centeredTextRect(centerX, startY, "はじめから", face, 30),
-		centeredTextRect(centerX, startY+45, "つづきから", face, 30),
-		centeredTextRect(centerX, startY+90, "オプション", face, 30),
+		centeredTextRect(centerX, startY, "はじめから", face, titleMenuTapHeight),
+		centeredTextRect(centerX, startY+titleMenuStepY, "つづきから", face, titleMenuTapHeight),
+		centeredTextRect(centerX, startY+titleMenuStepY*2, "オプション", face, titleMenuTapHeight),
 	}
 	if s.hasExitOption() {
-		rects = append(rects, centeredTextRect(centerX, startY+135, "ゲームを終了する", face, 30))
+		rects = append(rects, centeredTextRect(centerX, startY+titleMenuStepY*3, "ゲームを終了する", face, titleMenuTapHeight))
 	}
 	return hitTestTapRects(rects)
 }
@@ -200,27 +213,24 @@ func (s *TitleScene) Draw(screen *ebiten.Image) {
 	screen.Fill(titleBackgroundColor)
 	drawTitleLogo(screen, s.game.TitleLogoImg, titleLogoOffsetY, 1)
 
-	titleMenuFace := s.game.FontFace(22)
-	startY := 355.0
-	if s.hasExitOption() {
-		startY = 310
-	}
+	titleMenuFace := s.game.FontFace(titleMenuFontSize)
+	startY := s.menuStartY()
 	drawTitleMenuOption := func(label string, y float64, selected bool) {
 		centerX := float64(gameWidth) / 2
 		col := uiColorText
 		if selected {
 			col = uiColorSelect
 			labelW := text.Advance(label, titleMenuFace)
-			drawText(screen, "▶", titleMenuFace, centerX-labelW/2-text.Advance("▶ ", titleMenuFace), y, col)
+			drawSelectCursor(screen, titleMenuFace, centerX-labelW/2-text.Advance("▶ ", titleMenuFace), y, col)
 		}
 		drawTextAligned(screen, label, titleMenuFace, centerX, y, col, text.AlignCenter, text.AlignStart)
 	}
 
 	drawTitleMenuOption("はじめから", startY, s.menuIndex == 0)
-	drawTitleMenuOption("つづきから", startY+45, s.hasSaveFile && s.menuIndex == 1)
-	drawTitleMenuOption("オプション", startY+90, s.menuIndex == 2)
+	drawTitleMenuOption("つづきから", startY+titleMenuStepY, s.hasSaveFile && s.menuIndex == 1)
+	drawTitleMenuOption("オプション", startY+titleMenuStepY*2, s.menuIndex == 2)
 	if s.hasExitOption() {
-		drawTitleMenuOption("ゲームを終了する", startY+135, s.menuIndex == 3)
+		drawTitleMenuOption("ゲームを終了する", startY+titleMenuStepY*3, s.menuIndex == 3)
 	}
 
 	if s.game.showInstallHint() {

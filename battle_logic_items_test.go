@@ -1,9 +1,8 @@
 package main
 
 import (
+	"math"
 	"testing"
-
-	"github.com/hajimehoshi/ebiten/v2"
 )
 
 func TestFirstValidTarget(t *testing.T) {
@@ -16,21 +15,22 @@ func TestFirstValidTarget(t *testing.T) {
 	}
 }
 
-func TestBattleItemScrollBarTrackCenteredInVisiblePanel(t *testing.T) {
-	panel := ebiten.NewImage(190, 253)
-	defer panel.Deallocate()
-	scene := &BattleScene{game: &Game{SkillPanelImg: panel}}
+// スクロールバーは、見えている行の上端から下端までで、画面の中に収まる。
+func TestBattleItemScrollBarTrackMatchesVisibleRows(t *testing.T) {
+	scene := &BattleScene{game: &Game{}}
 
-	_, panelTop, _, panelHeight := scene.battleSubPanelOrigin()
-	panelBottom := min(panelTop+panelHeight, float64(gameHeight))
-	panelCenter := (panelTop + panelBottom) / 2
-	_, trackY, trackHeight, _, _, ok := scene.battleItemScrollBarGeometry(10, 0, 6)
+	rows := scene.battleItemVisibleRows(10)
+	_, trackY, trackHeight, _, _, ok := scene.battleItemScrollBarGeometry(10, 0, rows)
 	if !ok {
 		t.Fatal("scrollbar hidden when items overflow")
 	}
-	if trackHeight != battleItemScrollBarTrackH || trackY+trackHeight/2 != panelCenter {
-		t.Errorf("battle scrollbar track = y %.1f h %.1f, want height %.1f centered at y %.1f",
-			trackY, trackHeight, battleItemScrollBarTrackH, panelCenter)
+	first, last := battleListBoxAt(0), battleListBoxAt(rows-1)
+	if trackY != first.y || trackY+trackHeight != last.y+last.h {
+		t.Errorf("battle scrollbar track = y %.1f〜%.1f, want %.1f〜%.1f",
+			trackY, trackY+trackHeight, first.y, last.y+last.h)
+	}
+	if trackY+trackHeight > gameHeight {
+		t.Errorf("スクロールバーの下端%.1fが画面の外に出る", trackY+trackHeight)
 	}
 }
 
@@ -176,16 +176,17 @@ func TestBattleItemRemainsSelectedOnNextPlayerMenu(t *testing.T) {
 	scene.finishUsingBattleItem(potion, -1)
 
 	scene.openPlayerMenu(0)
-	if !scene.itemButtonArmed {
-		t.Fatal("item button was not selected after using an item")
+	if scene.commandIndex != cmdItem {
+		t.Fatal("アイテムを使った次のターンで、アイテムが選ばれていない")
 	}
 }
 
 func TestBattleItemListOnlyCountsRowsVisibleOnScreen(t *testing.T) {
-	const panelTop, panelBottom = 297.0, float64(gameHeight)
+	const panelTop, panelBottom = battleSubPanelTop, float64(gameHeight)
 	rows := visibleBattleItemRowCount(len(ItemDatabase), panelTop, panelBottom)
-	if rows != 6 {
-		t.Fatalf("visible battle item rows = %d, want 6", rows)
+	// 画面の下に丸ごと入る行の数。
+	if want := int(math.Floor((panelBottom - panelTop - battleSubListTopPad) / battleSubRowHeight)); rows != want {
+		t.Fatalf("visible battle item rows = %d, want %d", rows, want)
 	}
 	lastItemIndex := len(ItemDatabase) - 1
 	start := max(0, lastItemIndex-rows+1)
@@ -195,10 +196,8 @@ func TestBattleItemListOnlyCountsRowsVisibleOnScreen(t *testing.T) {
 }
 
 func TestBattleItemVisibleRangeHonorsScrollbarPosition(t *testing.T) {
-	panel := ebiten.NewImage(190, 253)
-	defer panel.Deallocate()
-	scene := &BattleScene{game: &Game{SkillPanelImg: panel}}
-	rows := visibleBattleItemRowCount(12, 313.5, float64(gameHeight))
+	scene := &BattleScene{game: &Game{}}
+	rows := visibleBattleItemRowCount(12, battleSubPanelTop, float64(gameHeight))
 	scene.itemFirstVisible = 3
 	scene.itemIndex = scene.itemFirstVisible + rows/2
 
@@ -210,17 +209,15 @@ func TestBattleItemVisibleRangeHonorsScrollbarPosition(t *testing.T) {
 }
 
 func TestBattleItemPointHitTestMatchesFractionalScroll(t *testing.T) {
-	panel := ebiten.NewImage(190, 253)
-	defer panel.Deallocate()
 	scene := &BattleScene{
-		game:       &Game{SkillPanelImg: panel},
+		game:       &Game{},
 		itemScroll: scrollView{offset: 1.5},
 	}
-	_, windowY, _, _ := scene.battleSubPanelOrigin()
 	viewport := scene.battleItemListViewport(12)
+	// 1.5行ぶんスクロールしているので、一覧の上端から0.6行の所は2番目(0.6+1.5=2.1)。
 	point := touchPoint{
 		x: viewport.x + 10,
-		y: windowY + battleSubLabelLocalY + 2*battleSubRowHeight - 1.5*battleSubRowHeight,
+		y: viewport.y + 0.6*battleSubRowHeight,
 	}
 	if got, ok := scene.hitTestBattleItemPoint(12, point); !ok || got != 2 {
 		t.Fatalf("fractional-scroll hit = (%d, %t), want (2, true)", got, ok)

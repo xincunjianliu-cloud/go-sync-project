@@ -5,7 +5,6 @@ import (
 	"math"
 
 	"github.com/hajimehoshi/ebiten/v2"
-	"github.com/hajimehoshi/ebiten/v2/text/v2"
 )
 
 const (
@@ -31,7 +30,11 @@ const (
 	msgArrowYRatio = 521.0 / float64(gameHeight)
 
 	msgLineSpacingExtra = 10.0
-	msgArrowFontSize    = 10.0
+	// msgArrowFontSize は文字送りの「▼」の大きさ。大きさを変えても、▼の真ん中は
+	// 大きさ10で(msgArrowXRatio, msgArrowYRatio)に描いていたときの位置のまま。
+	msgArrowFontSize = 26.0
+	// msgArrowBaseFontSize は▼の位置を決めたときの大きさ(位置の基準にだけ使う)。
+	msgArrowBaseFontSize = 10.0
 
 	// msgFontSize は会話の本文の大きさ。
 	msgFontSize = 23.0
@@ -322,13 +325,13 @@ func (m *MessageSystem) Draw(screen *ebiten.Image, cmd EventCommand, g *Game, si
 
 	if count >= len(runes) && len(runes) > 0 {
 		if (m.ticks/30)%2 == 0 {
-			arrowFace := g.FontFace(msgArrowFontSize)
-			arrowOp := &text.DrawOptions{}
+			// 大きさ10で(arrowX, arrowY)に描いた▼と、真ん中が同じ所に来るように描く。
 			arrowX := float64(gameWidth) * msgArrowXRatio
 			arrowY := float64(gameHeight) * msgArrowYRatio
-			arrowOp.GeoM.Translate(arrowX, arrowY)
-			arrowOp.ColorScale.ScaleWithColor(uiColorText)
-			text.Draw(screen, "▼", arrowFace, arrowOp)
+			baseCX, baseCY := glyphInkCenter("▼", g.FontFace(msgArrowBaseFontSize))
+			arrowFace := g.FontFace(msgArrowFontSize)
+			cx, cy := glyphInkCenter("▼", arrowFace)
+			drawText(screen, "▼", arrowFace, arrowX+baseCX-cx, arrowY+baseCY-cy, uiColorText)
 		}
 	}
 }

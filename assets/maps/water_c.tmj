@@ -1863,7 +1863,7 @@
                  "type":"\u5b9d\u7bb1",
                  "visible":true,
                  "width":32,
-                 "x":512,
+                 "x":480,
                  "y":192
                 }, 
                 {
@@ -1882,7 +1882,7 @@
                  "type":"\u5b9d\u7bb1",
                  "visible":true,
                  "width":32,
-                 "x":704,
+                 "x":736,
                  "y":192
                 }, 
                 {

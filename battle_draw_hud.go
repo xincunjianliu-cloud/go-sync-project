@@ -324,46 +324,6 @@ func (s *BattleScene) drawGaugeTriangle(screen *ebiten.Image) {
 	screen.DrawImage(s.game.GaugeImg, op)
 }
 
-func commandIconPositions() [4][2]float64 {
-	centerX := 860.0
-	centerY := 440.0
-	spacing := 48.0
-
-	attackX, attackY := attackIconCenter()
-
-	return [4][2]float64{
-		{attackX, attackY},
-		{centerX - spacing, centerY},
-		{centerX + spacing, centerY},
-		{centerX, centerY + spacing},
-	}
-}
-
-// drawCommandMenu brightens the icon at highlight; pass -1 to dim all four
-// (e.g. while the item menu, which isn't one of these commands, is open).
-func (s *BattleScene) drawCommandMenu(screen *ebiten.Image, highlight int) {
-	positions := commandIconPositions()
-
-	for i, pos := range positions {
-		icon := s.game.CommandIcons[i]
-		if highlight == i && s.game.CommandIconsSelected[i] != nil {
-			icon = s.game.CommandIconsSelected[i]
-		}
-
-		iw := icon.Bounds().Dx()
-		ih := icon.Bounds().Dy()
-
-		op := &ebiten.DrawImageOptions{}
-		op.GeoM.Translate(pos[0]-float64(iw)/2, pos[1]-float64(ih)/2)
-
-		if highlight != i {
-			op.ColorScale.Scale(commandDimScale, commandDimScale, commandDimScale, 1.0)
-		}
-
-		screen.DrawImage(icon, op)
-	}
-}
-
 // drawSkillSubMenuEnlarged is used only by the skill-upgrade tutorial's
 // mockup (field_tutorial.go): it renders the normal skill submenu into a
 // scratch buffer, then composites that buffer back onto screen scaled up by
@@ -388,73 +348,62 @@ func (s *BattleScene) drawSkillSubMenuEnlarged(screen *ebiten.Image) {
 }
 
 func (s *BattleScene) drawSkillSubMenu(screen *ebiten.Image) {
-	windowX, windowY, _, _ := s.battleSubPanelOrigin()
-
-	op := &ebiten.DrawImageOptions{}
-	op.GeoM.Translate(windowX, windowY)
-	screen.DrawImage(s.game.SkillPanelImg, op)
-
 	p := s.waitingActor
 	skills := s.game.CharacterSkills(p)
 
 	skillListFace := s.game.FontFace(battleSubSkillFontSize)
-	skillListArrowGap := text.Advance("▶ ", skillListFace)
 	lvFace := s.game.FontFace(battleSubLevelFontSize)
+	arrowFace := s.game.FontFace(battleSkillLvArrowSize)
+	mpFace := s.game.FontFace(battleSubMPFontSize)
 
-	for i, sk := range skills {
-		if !s.game.IsSkillUnlocked(p, i) {
-			continue
+	// 一覧は覚えているスキルだけを詰めて並べている。
+	drawBattleList(screen, s.battleSkillRowCount(p), s.skillScroll.offset, func(dst *ebiten.Image, row int, rowRect tapRect) {
+		i, ok := s.game.SkillAtDisplayRow(p, row)
+		if !ok {
+			return
 		}
+		sk := skills[i]
 		curLv := min(max(s.game.PlayerSkillLv[p][i], 1), len(sk.Levels))
 
 		lv := min(max(s.skillLevelCursors[p][i], 1), curLv)
 
 		data := sk.Levels[lv-1]
-		label := sk.Name
 		costText := fmt.Sprintf("MP%d", s.effectiveMPCost(data.MPCost))
 		insufficient := s.game.PlayerMP[p] < s.effectiveMPCost(data.MPCost)
 
 		selected := i == s.skillIndex
 
-		arrowCol := uiColorText
+		textCol := uiColorText
 		if selected {
-			arrowCol = uiColorSelect
+			textCol = uiColorSelect
 		}
-
-		textCol := arrowCol
 		if insufficient {
 			textCol = uiColorDisabled
 		}
 
-		row := s.game.SkillDisplayRow(p, i)
-		baseX, baseY := battleSubPanelTextPoint(windowX, windowY, row)
-		baseY += battleSubSkillNameY
-		if selected {
-			drawText(screen, "▶", skillListFace, baseX-skillListArrowGap, baseY, arrowCol)
-		}
-		drawText(screen, label, skillListFace, baseX, baseY, textCol)
+		s.drawBattleRowBox(dst, rowRect, selected, skillListFace)
+		nameX, nameY := battleListNamePoint(rowRect)
+		drawTextAligned(dst, sk.Name, skillListFace, nameX, nameY, textCol, text.AlignStart, text.AlignCenter)
 
-		_, _, leftX, lvX, rightX, textY := s.skillLevelArrowRects(row, lv, lvFace)
-
-		drawText(screen, skillLvText(lv), lvFace, lvX, textY, textCol)
-
-		if curLv > 1 {
-			leftCol := textCol
+		// 下の段。左にMP、右にレベル。選んでいる行だけ、レベルの左に◀(下げる)、
+		// 右に▶(上げる)。
+		ctl := s.skillLevelControl(row)
+		drawTextAligned(dst, costText, mpFace, nameX, ctl.y, textCol, text.AlignStart, text.AlignCenter)
+		drawTextAligned(dst, skillLvText(lv), lvFace, ctl.lvX, ctl.y, textCol, text.AlignCenter, text.AlignCenter)
+		if selected && curLv > 1 {
+			downCol := textCol
 			if lv <= 1 {
-				leftCol = uiColorDisabled
+				downCol = uiColorDisabled
 			}
-			drawText(screen, skillLvLeftArrow, lvFace, leftX, textY, leftCol)
+			drawTextAligned(dst, skillLvDownArrow, arrowFace, ctl.downX, ctl.y, downCol, text.AlignCenter, text.AlignCenter)
 
-			rightCol := textCol
+			upCol := textCol
 			if lv >= curLv {
-				rightCol = uiColorDisabled
+				upCol = uiColorDisabled
 			}
-			drawText(screen, skillLvRightArrow, lvFace, rightX, textY, rightCol)
+			drawTextAligned(dst, skillLvUpArrow, arrowFace, ctl.upX, ctl.y, upCol, text.AlignCenter, text.AlignCenter)
 		}
-
-		mpX, mpY := battleSubPanelMPPoint(windowX, windowY, row)
-		drawText(screen, costText, s.game.FontFace(battleSubMPFontSize), mpX, mpY, textCol)
-	}
+	})
 }
 
 func (s *BattleScene) drawLogWindowBackground(screen *ebiten.Image) {
@@ -505,7 +454,7 @@ func (s *BattleScene) drawDirectMessages(screen *ebiten.Image) {
 		retrySelected := s.gameOverIdx == 0
 		if retrySelected {
 			retryCol = uiColorSelect
-			drawText(screen, "▶", gameOverFace, winX+24, winY+22, retryCol)
+			drawSelectCursor(screen, gameOverFace, winX+24, winY+22, retryCol)
 		}
 		drawText(screen, "リトライ", gameOverFace, winX+24+gameOverArrowGap, winY+22, retryCol)
 
@@ -513,7 +462,7 @@ func (s *BattleScene) drawDirectMessages(screen *ebiten.Image) {
 		titleSelected := s.gameOverIdx == 1
 		if titleSelected {
 			titleCol = uiColorSelect
-			drawText(screen, "▶", gameOverFace, winX+24, winY+50, titleCol)
+			drawSelectCursor(screen, gameOverFace, winX+24, winY+50, titleCol)
 		}
 		drawText(screen, "タイトルへ戻る", gameOverFace, winX+24+gameOverArrowGap, winY+50, titleCol)
 	}

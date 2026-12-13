@@ -15,7 +15,6 @@ import (
 	"testing"
 	"unicode/utf8"
 
-	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/text/v2"
 	"golang.org/x/image/font/sfnt"
 
@@ -172,45 +171,45 @@ func TestSaveSlotTextFits(t *testing.T) {
 	}
 }
 
-// 戦闘のアイテム一覧で、個数がスクロールバーに重ならず、名前が個数に重ならない。
+// 戦闘のアイテム一覧で、名前も個数も箱に収まり、スクロールバーに重ならない。
 func TestBattleItemRowsFit(t *testing.T) {
 	g := gameWithFont(t)
-	face := g.FontFace(18)
-	const panelW = 190
-	if battleSubCountLocalX > panelW-battleItemScrollBarRightGap-scrollBarTrackWidth-4 {
-		t.Error("個数がスクロールバーに近すぎる")
+	face := g.FontFace(battleSubItemFontSize)
+	countFace := g.FontFace(battleSubItemCountFontSize)
+	boxLocalRight := battleRowBoxW
+	if battleRowBoxW-battleRowCountRightInset > boxLocalRight-battleRowBoxBorderSel-3 {
+		t.Error("個数が箱の右端に近すぎる")
 	}
 	// スクロールバーが出る数でも、「▶」と個数が描画範囲の外に切れない。
-	g.SkillPanelImg = ebiten.NewImage(panelW, 253)
 	s := &BattleScene{game: g}
 	windowX, windowY, _, _ := s.battleSubPanelOrigin()
-	nameX, _ := battleSubPanelTextPoint(windowX, windowY, 0)
+	nameX, _ := battleSubRowTopPoint(windowX, windowY, 0)
 	for _, itemCount := range []int{1, 20} {
 		clip := s.battleItemListClip(itemCount)
 		if clip.x > nameX-text.Advance("▶ ", face) {
 			t.Errorf("アイテム%d種類で「▶」が切れる", itemCount)
 		}
-		if clip.x+clip.w < windowX+battleSubCountLocalX {
+		if clip.x+clip.w < battleRowCountRight(windowX) {
 			t.Errorf("アイテム%d種類で個数が切れる", itemCount)
 		}
 	}
-	// スクロールで切れる位置は、最初の行の上と最後の行の下で同じだけ空ける。
+	// スクロールで切れる位置は、最初の行の上端と最後の行の下端にそろう。
 	clip := s.battleItemListClip(20)
-	_, firstY := battleSubPanelTextPoint(windowX, windowY, 0)
-	_, lastY := battleSubPanelTextPoint(windowX, windowY, s.battleItemVisibleRows(20)-1)
-	above, below := firstY-clip.y, clip.y+clip.h-(lastY+battleSubItemFontSize)
-	if math.Abs(above-below) > 1 {
-		t.Errorf("アイテム一覧の切れる位置が偏っている(上の余白%.1f、下の余白%.1f)", above, below)
+	_, firstTop := battleSubRowTopPoint(windowX, windowY, 0)
+	_, lastTop := battleSubRowTopPoint(windowX, windowY, s.battleItemVisibleRows(20)-1)
+	above, below := firstTop-clip.y, clip.y+clip.h-(lastTop+battleSubRowHeight)
+	if math.Abs(above) > 1 || math.Abs(below) > 1 {
+		t.Errorf("アイテム一覧の切れる位置が行とずれている(上%.1f、下%.1f)", above, below)
 	}
-	// 1桁でも2桁でも「x」の位置がそろう。
-	if one, two := itemCountOffsetX("x1", face), itemCountOffsetX("x88", face); one != two {
-		t.Errorf("「x」の位置がそろわない(1桁%.1f、2桁%.1f)", one, two)
+	// 個数は右端をそろえて描く。3桁でも、MPと同じ名前の左端より右に収まる。
+	if left := battleRowBoxW - battleRowCountRightInset - text.Advance("x999", countFace); left < battleSubTextLocalX {
+		t.Errorf("3桁の個数の左端%.1fが箱の左に出る", left)
 	}
-	// 名前は縮めずに描くので、全角でItemNameMaxLen文字の名前が、2桁の個数に
-	// 重ならずに入る(戦闘のアイテム一覧と、戦闘後の獲得アイテム)。
+	// 名前は縮めずに描くので、全角でItemNameMaxLen文字の名前が、箱の中に
+	// 入る(個数は下の段)。戦闘後の獲得アイテムでは、2桁の個数に重ならない。
 	longest := strings.Repeat("絆", statsheet.ItemNameMaxLen)
-	if right := battleSubTextLocalX + text.Advance(longest, face); right > battleSubCountLocalX-itemCountOffsetX("x99", face)-battleSubItemCountGap {
-		t.Errorf("アイテム一覧で%d文字の名前が個数に重なる(名前の右端%.1f)", statsheet.ItemNameMaxLen, right)
+	if right := battleSubTextLocalX + text.Advance(longest, face); right > boxLocalRight-4 {
+		t.Errorf("アイテム一覧で%d文字の名前が箱からはみ出す(名前の右端%.1f)", statsheet.ItemNameMaxLen, right)
 	}
 	result := g.FontFace(resultItemsFontSize)
 	if right := resultItemsNameX + text.Advance(longest, result); right > resultItemsCountX-text.Advance("x99", result)-battleSubItemCountGap {

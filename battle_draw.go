@@ -275,18 +275,9 @@ func (s *BattleScene) drawUI(screen *ebiten.Image) {
 
 	switch s.battlePhase {
 	case phasePlayerMenu:
-		// An armed shortcut button is the selection, so the command icon
-		// under the cursor dims with the rest instead of staying lit too.
-		highlight := s.commandIndex
-		if s.rewindButtonArmed || s.itemButtonArmed {
-			highlight = -1
-		}
-		s.drawCommandMenu(screen, highlight)
-		s.drawBattleShortcutButtons(screen, s.rewindButtonArmed, s.itemButtonArmed)
+		s.drawCommandPanel(screen)
 		s.drawBottomDescription(screen, s.playerMenuDescription())
 	case phaseSkillMenu:
-		s.drawCommandMenu(screen, s.commandIndex)
-		s.drawBattleShortcutButtons(screen, false, false)
 		s.drawSkillSubMenu(screen)
 		s.drawBottomDescription(screen, s.currentSkillDescription())
 	case phaseTargetSelect:
@@ -300,8 +291,6 @@ func (s *BattleScene) drawUI(screen *ebiten.Image) {
 		}
 		s.drawBottomDescription(screen, healDesc)
 	case phaseItemMenu:
-		s.drawCommandMenu(screen, -1)
-		s.drawBattleShortcutButtons(screen, false, true)
 		s.drawItemSubMenu(screen)
 		s.drawBottomDescription(screen, s.currentItemDescription())
 	case phaseItemTarget:
@@ -310,16 +299,17 @@ func (s *BattleScene) drawUI(screen *ebiten.Image) {
 	}
 }
 
-// playerMenuDescription returns the bottom description for the command menu.
-// A shortcut button (item / rewind) that has been tapped once (armed) shows
-// its own description instead of the highlighted command's, since the first
-// tap only selects it and the second tap confirms.
+// playerMenuDescription returns the bottom description for the command
+// under the cursor in the command panel.
 func (s *BattleScene) playerMenuDescription() string {
-	switch {
-	case s.itemButtonArmed:
+	switch s.commandIndex {
+	case cmdItem:
 		return itemButtonDescription
-	case s.rewindButtonArmed:
+	case cmdRewind:
 		return rewindDescription
+	}
+	if s.commandIndex < 0 || s.commandIndex >= len(commandDescriptions) {
+		return ""
 	}
 	return commandDescriptions[s.commandIndex]
 }

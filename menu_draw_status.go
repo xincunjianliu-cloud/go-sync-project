@@ -349,7 +349,7 @@ func drawConfirmDialog(screen *ebiten.Image, game *Game, message string, selecte
 			if j == selectedIndex {
 				col = uiColorSelect
 				labelW := text.Advance(choice, choiceFace)
-				drawText(screen, "▶", choiceFace, centerX-labelW/2-text.Advance("▶ ", choiceFace), centerY, col)
+				drawSelectCursor(screen, choiceFace, centerX-labelW/2-text.Advance("▶ ", choiceFace), centerY, col)
 			}
 			drawTextAligned(screen, choice, choiceFace, centerX, centerY, col, text.AlignCenter, text.AlignStart)
 		}
