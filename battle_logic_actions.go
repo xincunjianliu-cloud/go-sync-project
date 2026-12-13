@@ -619,18 +619,20 @@ func (s *BattleScene) enemyTargetsForAttack(isAll bool) []int {
 func (s *BattleScene) updateTargetSelect() {
 	p := s.waitingActor
 
-	// Up/down moves through the alive enemies and, for skills that can hit
-	// everyone (and only while more than one enemy is alive), a trailing
-	// "全体" row (targetIndex == maxEnemies) - the same way heal/item target
-	// selection offers its "全員" row. Forced-all skills stay on that row.
-	if alive := s.aliveEnemyIndices(); len(alive) > 0 && !s.currentTargetIsForcedAll() {
-		options := alive
-		if s.currentTargetAllowsAll() {
-			options = append(append([]int(nil), alive...), maxEnemies)
-		}
-		if moveAmongOptions(&s.targetIndex, menuStepY(), options) {
-			s.game.Audio.PlaySEByKey("cursor")
-		}
+	// Up/down moves through the alive enemies only. For skills that can hit
+	// everyone (and only while more than one enemy is alive), the shortcut
+	// key switches to the "全体" box (targetIndex == maxEnemies) - the same
+	// way heal/item target selection does. Forced-all skills stay on it.
+	singles := s.aliveEnemyIndices()
+	if s.currentTargetIsForcedAll() {
+		singles = nil
+	}
+	allIdx := -1
+	if s.currentTargetAllowsAll() {
+		allIdx = maxEnemies
+	}
+	if moveTargetCursor(&s.targetIndex, menuStepY(), isAllTargetTogglePressed(), singles, allIdx) {
+		s.game.Audio.PlaySEByKey("cursor")
 	}
 
 	tappedIdx, tappedOk := s.hitTestEnemyTarget()
@@ -809,7 +811,7 @@ func (s *BattleScene) updateHealTargetSelect() {
 		return
 	}
 
-	if moveAmongOptions(&s.healTargetIndex, menuStepY(), s.allyTargetOptions(data)) {
+	if singles, all := splitAllTarget(s.allyTargetOptions(data), partySize); moveTargetCursor(&s.healTargetIndex, menuStepY(), isAllTargetTogglePressed(), singles, all) {
 		s.game.Audio.PlaySEByKey("cursor")
 	}
 

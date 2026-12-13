@@ -48,8 +48,8 @@ func skillUpgradeTutorialBody(page int) string {
 			"それに伴ってキャラクターの攻撃ステータスも\n" +
 			"上昇します。"
 	default:
-		return "強化したスキルはレベル表示の左右にある◀▶で\n" +
-			"切り替えて使うことができます。"
+		return "強化したスキルはレベル表示の右にある▼を押すと\n" +
+			"レベルを切り替えて使うことができます。"
 	}
 }
 
@@ -72,7 +72,7 @@ func skillUpgradeTutorialSkillName() string {
 
 // skillUpgradeTutorialMockLevel is the skill level briefly forced onto the
 // example above while its mockup pages render, so the "next level" gauge,
-// cost and ◀▶ switch it's meant to illustrate are actually visible even
+// cost and ▼ switch it's meant to illustrate are actually visible even
 // though the player has (realistically) never upgraded anything yet at the
 // point this tutorial fires.
 const skillUpgradeTutorialMockLevel = 2
@@ -227,11 +227,11 @@ func (s *FieldScene) skillUpgradeTutorialBox(page int) *battleTutorialBox {
 
 	case skillUpgradeTutorialPageLevelSwitch:
 		mock := s.skillUpgradeTutorialMockBattleScene()
-		// ◀・数字・▶の並び全体を囲む。
+		// 「Lv2▼」を囲む。
 		arrowFace := s.game.FontFace(battleSkillLvArrowSize)
 		ctl := mock.skillLevelControl(0)
-		leftX := ctl.downX - text.Advance(skillLvDownArrow, arrowFace)/2
-		blockRightX := ctl.upX + text.Advance(skillLvUpArrow, arrowFace)/2
+		leftX := ctl.lvRight - text.Advance(skillLvText(skillUpgradeTutorialMockLevel), s.game.FontFace(battleSubLevelFontSize))
+		blockRightX := ctl.arrowX + text.Advance(skillLvDropdownArrow, arrowFace)/2
 		rowH := max(battleSubLevelFontSize, battleSkillLvArrowSize)
 		textY := ctl.y - rowH/2
 

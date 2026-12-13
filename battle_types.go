@@ -560,7 +560,10 @@ type BattleScene struct {
 	itemTargetIndex  int
 
 	skillLevelCursors [partySize][8]int
-	healTargetIndex   int
+	// skillLvDropdownOpen は、選んでいるスキルの「Lv3▼」から開くレベルの一覧が
+	// 開いているか。
+	skillLvDropdownOpen bool
+	healTargetIndex     int
 
 	skillMenuOpenTimer float64
 	skillSECues        []SkillSoundCue

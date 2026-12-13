@@ -25,11 +25,12 @@ const (
 
 	// コマンド・スキル・アイテムの箱は、全部同じ大きさ(幅battleRowBoxW、
 	// 高さbattleSubRowHeight)。幅は、アイテムのいちばん長い名前(10文字)が入る幅。
-	// スキルのレベル(◀・Lv・▶)は下の段の右に置くので、名前の幅を狭めない。
-	// 箱の右にはbattleSideColumnWの列をあけ、右端にスクロールバーを置く。
+	// スキルのレベル(「Lv3▼」)は下の段の右に置くので、名前の幅を狭めない。
+	// 箱の右にはbattleSideColumnWの列をあけ、右端にスクロールバーを置く
+	// (箱の右端の「Lv3▼」とスクロールバーがくっつかないよう、間を広めにとる)。
 	// 枠(パネル)は箱と列を合わせた幅で、右端は画面の右端のすぐ手前。
 	battleRowBoxW       = 150.0
-	battleSideColumnW   = 8.0
+	battleSideColumnW   = 14.0
 	battleSubPanelW     = battleRowBoxW + battleSideColumnW
 	battleSubPanelRight = gameWidth - 2.0
 
@@ -50,22 +51,29 @@ const (
 	battleSubItemCountFontSize = 18.0
 	battleSubSkillFontSize     = battleListFontSize
 
-	// スキルのレベルは下の段の右に、左から◀・「Lv3」・▶と並べる(◀▶は選んでいる
-	// 行だけ)。上の段は名前だけにして、名前が箱の幅いっぱいまで使えるようにする。
-	// ◀▶はスマホの指でも押しやすいよう、行の高さいっぱいで押せる。横は
-	// battleSkillLvTapLeftLocalXから箱の右端までで、「Lv3」の真ん中より左が
-	// ◀(下げる)、右が▶(上げる)。選んでいる行でそれより左を押すと決定。
-	battleSkillLvUpLocalX      = battleRowBoxW - 15.0 // ▶の真ん中
-	battleSkillLvLocalX        = battleRowBoxW - 39.0 // 「Lv3」の真ん中
-	battleSkillLvDownLocalX    = battleRowBoxW - 63.0 // ◀の真ん中
-	battleSkillLvTapLeftLocalX = battleRowBoxW - 90.0 // ◀の押せる範囲の左端(MPにはかからない)
-	battleSubLevelFontSize     = 18.0                 // 「Lv3」
-	battleSkillLvArrowSize     = 16.0                 // ◀▶
+	// スキルのレベルは下の段の右に「Lv3」と置き、その右に▼(選んでいる行で、
+	// 強化してあるスキルだけ)。上の段は名前だけにして、名前が箱の幅いっぱいまで
+	// 使えるようにする。▼の右端は、アイテムの個数の右端(battleRowCountRightInset)
+	// にそろえる。選んでいる行の「Lv3▼」はスマホの指でも押しやすいよう、
+	// battleSkillLvTapLocalXから箱の右端まで、行の高さいっぱいで押せる
+	// (それより左を押すと決定)。押すとLv1から今のレベルまでの一覧が開き、
+	// 押したレベルになる(skillLevelDropdownRects)。
+	battleSkillLvArrowGap  = 3.0                  // 「Lv3」の右端から▼の左端まで
+	battleSkillLvTapLocalX = battleRowBoxW - 80.0 // 「Lv3▼」を押せる範囲の左端(MPにはかからない)
+	battleSubLevelFontSize = 18.0                 // 「Lv3」
+	battleSkillLvArrowSize = 16.0                 // ▼
+
+	// 開いた一覧の幅。右端は▼の右端にそろえる。
+	battleSkillLvDropdownW = 48.0
+
+	// 一覧の1行の高さ。指で押せる高さにする。
+	battleSkillLvDropdownRowH = 32.0
+	// 一覧は「Lv3▼」のすぐ下に開く(画面の下に入らなければすぐ上)。
+	battleSkillLvDropdownGap = 12.0 // 「Lv3」の縦の真ん中から一覧の端まで
 
 	battleSubMPFontSize = 16.0
 
-	skillLvUpArrow   = "▶"
-	skillLvDownArrow = "◀"
+	skillLvDropdownArrow = "▼"
 
 	// battleSkillPanelScale enlarges the skill submenu in the skill-upgrade
 	// tutorial's mockup only - see drawSkillSubMenuEnlarged
@@ -299,67 +307,131 @@ func (s *BattleScene) battleSkillRowCount(p int) int {
 	return n
 }
 
-// skillLevelLayout は、スキルの行の下の段の右に並べる◀・「Lv3」・▶の位置。
+// skillLevelLayout は、スキルの行の下の段の右に並べる「Lv3」・▼の位置。
 type skillLevelLayout struct {
-	downRect, upRect tapRect // ◀(下げる)・▶(上げる)を押せる範囲
-	downX, lvX, upX  float64 // ◀・「Lv3」・▶の横の真ん中
-	y                float64 // 縦の真ん中(下の段)
+	tap          tapRect // 選んでいる行で「Lv3▼」を押せる範囲(行の高さいっぱい)
+	lvRight      float64 // 「Lv3」の右端
+	arrowX       float64 // ▼の横の真ん中
+	y            float64 // 縦の真ん中(下の段)
+	dropdownLeft float64 // 開いた一覧の左端
 }
 
-// skillLevelControl はrow行目(スクロールした位置)の◀・「Lv3」・▶。
-// ◀▶は行の高さいっぱいで押せて、「Lv3」の真ん中より左が◀、右が▶。
+// skillLevelControl はrow行目(スクロールした位置)の「Lv3」・▼。
+// 「Lv3」の右端は、▼が無い行も▼がある行と同じ位置にそろえる。
 func (s *BattleScene) skillLevelControl(row int) skillLevelLayout {
-	windowX, _, _, _ := s.battleSubPanelOrigin()
-	rowTop := battleListBoxScrolled(row, s.skillScroll.offset).y
+	box := battleListBoxScrolled(row, s.skillScroll.offset)
+	boxRight := box.x + box.w
+	arrowW := text.Advance(skillLvDropdownArrow, s.game.FontFace(battleSkillLvArrowSize))
+	arrowRight := boxRight - battleRowCountRightInset
 	l := skillLevelLayout{
-		downX: windowX + battleSkillLvDownLocalX,
-		lvX:   windowX + battleSkillLvLocalX,
-		upX:   windowX + battleSkillLvUpLocalX,
-		y:     rowTop + battleSubLowerLineY,
+		tap:          tapRect{x: box.x + battleSkillLvTapLocalX, y: box.y, w: boxRight - (box.x + battleSkillLvTapLocalX), h: battleSubRowHeight},
+		arrowX:       arrowRight - arrowW/2,
+		lvRight:      arrowRight - arrowW - battleSkillLvArrowGap,
+		y:            box.y + battleSubLowerLineY,
+		dropdownLeft: arrowRight - battleSkillLvDropdownW,
 	}
-	left := windowX + battleSkillLvTapLeftLocalX
-	right := windowX + battleRowBoxW
-	l.downRect = tapRect{x: left, y: rowTop, w: l.lvX - left, h: battleSubRowHeight}
-	l.upRect = tapRect{x: l.lvX, y: rowTop, w: right - l.lvX, h: battleSubRowHeight}
 	return l
 }
 
-// handleSkillLevelArrowTaps は、選んでいるスキルの◀▶が押されたらレベルを変えて
-// trueを返す。◀▶は選んでいる行にだけあり、ほかの行の右側を押したときは
-// ふつうにその行が選ばれる(falseを返す)。
-func (s *BattleScene) handleSkillLevelArrowTaps(p int, skills []SkillDef) bool {
+// skillLevelDropdownRects は、row行目の「Lv3▼」から開くLv1〜levelsの一覧の
+// 各行。上からLv1・Lv2…。「Lv3▼」のすぐ下に開き、画面の下に入らなければ
+// すぐ上に開く。
+func (s *BattleScene) skillLevelDropdownRects(row, levels int) []tapRect {
+	ctl := s.skillLevelControl(row)
+	h := float64(levels) * battleSkillLvDropdownRowH
+	top := ctl.y + battleSkillLvDropdownGap
+	if top+h > gameHeight-2 {
+		top = ctl.y - battleSkillLvDropdownGap - h
+	}
+	rects := make([]tapRect, levels)
+	for i := range rects {
+		rects[i] = tapRect{x: ctl.dropdownLeft, y: top + float64(i)*battleSkillLvDropdownRowH, w: battleSkillLvDropdownW, h: battleSkillLvDropdownRowH}
+	}
+	return rects
+}
+
+// skillCurrentLevel は味方pのi番目のスキルの、強化してあるレベル(1以上)。
+func (s *BattleScene) skillCurrentLevel(p, i int, skills []SkillDef) int {
+	return min(max(s.game.PlayerSkillLv[p][i], 1), len(skills[i].Levels))
+}
+
+// setSkillLevelCursor は、選んでいるスキルを使うレベルをlvにする(変わったら音を出す)。
+func (s *BattleScene) setSkillLevelCursor(p, lv int) {
+	if s.skillLevelCursors[p][s.skillIndex] == lv {
+		return
+	}
+	s.skillLevelCursors[p][s.skillIndex] = lv
+	s.playSkillLevelCursorSE(lv)
+}
+
+// updateSkillLevelDropdown は、レベルの一覧が開いているときの操作。開いている
+// 間はほかの操作を受けないのでtrueを返す。一覧のレベルを押すとそのレベルにして
+// 閉じる。ほかの所を押すと、何もせずに閉じる。キーでは上下でレベルを変え、
+// 決定・キャンセルで閉じる。
+func (s *BattleScene) updateSkillLevelDropdown(p int, skills []SkillDef) bool {
+	if !s.skillLvDropdownOpen {
+		return false
+	}
+	i := s.skillIndex
+	if i < 0 || i >= len(skills) || s.skillCurrentLevel(p, i, skills) <= 1 {
+		s.skillLvDropdownOpen = false
+		return false
+	}
+	curLv := s.skillCurrentLevel(p, i, skills)
+	levelIdx := min(max(s.skillLevelCursors[p][i], 1), curLv) - 1
+	if moveListIndex(&levelIdx, menuStepY(), curLv) {
+		s.setSkillLevelCursor(p, levelIdx+1)
+	}
+	if isConfirmKeyPressed() {
+		s.game.Audio.PlaySEByKey("cursor")
+		s.skillLvDropdownOpen = false
+		return true
+	}
+	if isEscapePressed() {
+		s.game.Audio.PlaySEByKey("cancel")
+		s.skillLvDropdownOpen = false
+		return true
+	}
+	pts := justPressedTouchPoints()
+	if len(pts) == 0 {
+		return true
+	}
+	rects := s.skillLevelDropdownRects(s.game.SkillDisplayRow(p, i), curLv)
+	for _, pt := range pts {
+		for k, r := range rects {
+			if r.contains(pt) {
+				s.setSkillLevelCursor(p, k+1)
+				s.skillLvDropdownOpen = false
+				return true
+			}
+		}
+	}
+	s.skillLvDropdownOpen = false
+	return true
+}
+
+// handleSkillLevelColumnTap は、選んでいる行の「Lv3▼」が押されたら、レベルの
+// 一覧を開いてtrueを返す。▼は選んでいて強化してある行にだけあり、ほかの行の
+// 右側を押したときは、ふつうにその行が選ばれる(falseを返す)。
+func (s *BattleScene) handleSkillLevelColumnTap(p int, skills []SkillDef) bool {
 	pts := justPressedTouchPoints()
 	if len(pts) == 0 {
 		return false
 	}
 	i := s.skillIndex
-	if i < 0 || i >= len(skills) || !s.game.IsSkillUnlocked(p, i) {
+	if i < 0 || i >= len(skills) || !s.game.IsSkillUnlocked(p, i) || s.skillCurrentLevel(p, i, skills) <= 1 {
 		return false
 	}
-	curLv := min(max(s.game.PlayerSkillLv[p][i], 1), len(skills[i].Levels))
-	if curLv <= 1 {
-		return false
-	}
-	lv := min(max(s.skillLevelCursors[p][i], 1), curLv)
 	ctl := s.skillLevelControl(s.game.SkillDisplayRow(p, i))
-	// スクロールで隠れている所の◀▶は押せない。
+	// スクロールで隠れている所の「Lv3▼」は押せない。
 	visible := battleListViewport(s.battleSkillRowCount(p))
 	for _, pt := range pts {
 		if pt.y < visible.y || pt.y >= visible.y+visible.h {
 			continue
 		}
-		if ctl.downRect.contains(pt) {
-			if lv > 1 {
-				s.skillLevelCursors[p][i] = lv - 1
-				s.playSkillLevelCursorSE(lv - 1)
-			}
-			return true
-		}
-		if ctl.upRect.contains(pt) {
-			if lv < curLv {
-				s.skillLevelCursors[p][i] = lv + 1
-				s.playSkillLevelCursorSE(lv + 1)
-			}
+		if ctl.tap.contains(pt) {
+			s.skillLvDropdownOpen = true
+			s.game.Audio.PlaySEByKey("cursor")
 			return true
 		}
 	}
@@ -367,20 +439,15 @@ func (s *BattleScene) handleSkillLevelArrowTaps(p int, skills []SkillDef) bool {
 }
 
 const (
-	// The "全体" boxes share a fixed size. The ally box sits at a fixed
-	// position just under the party (allyAllTargetRowY is its top edge). The
-	// enemy box keeps a fixed horizontal center, but its top edge sits
-	// enemyAllTargetRowGapY below the lowest enemy of the battle's initial
-	// formation (dead enemies included), so the gap looks the same for 2-4
-	// enemies and the box never moves mid-battle.
+	// The "全体" boxes share a fixed size, and both sit at the top-right of the
+	// group they target: the box's top edge lines up with the top of the group
+	// and its left edge is allTargetGapX right of the group's right edge. The
+	// ally box uses the party's fixed layout (not the sliding sprites); the
+	// enemy box uses the battle's initial formation (dead enemies included),
+	// so neither box moves mid-battle.
 	allTargetRowW = 108.0
 	allTargetRowH = 36.0
-	// Slightly nudge the "全体" target row upward so it sits just under the
-	// party/enemy portraits instead of feeling too low.
-	allyAllTargetRowY        = 383.0
-	allyAllTargetRowCenterX  = 720.0
-	enemyAllTargetRowCenterX = 240.0
-	enemyAllTargetRowGapY    = 6.0
+	allTargetGapX = 16.0
 
 	// allTargetLabelFontSize sizes the "全体" label drawn inside the box by
 	// drawAllTargetBox (shared by the ally and enemy rows).
@@ -400,13 +467,15 @@ func textInkCenterY(str string, face text.Face) float64 {
 	return (top + bottom) / 2
 }
 
+// allTargetBoxTopRight は、右端right・上端topの集まりの右上に置く「全体」の箱。
+func allTargetBoxTopRight(right, top float64) tapRect {
+	return tapRect{x: right + allTargetGapX, y: top, w: allTargetRowW, h: allTargetRowH}
+}
+
+// allTargetRowRect は味方の「全体」の箱。いちばん上の人の右に、その人と同じ高さで
+// 置く(敵の箱も、いちばん上の敵のすぐ右に来る)。
 func (s *BattleScene) allTargetRowRect() tapRect {
-	return tapRect{
-		x: allyAllTargetRowCenterX - allTargetRowW/2,
-		y: allyAllTargetRowY,
-		w: allTargetRowW,
-		h: allTargetRowH,
-	}
+	return allTargetBoxTopRight(partyBaseX+spriteFrameW, partyBaseY)
 }
 
 // drawAllTargetBox renders the "全体" selection box at rect r. Both the ally
@@ -568,19 +637,19 @@ func (s *BattleScene) enemyTargetRect(slot int) (tapRect, bool) {
 func (s *BattleScene) enemyAllTargetRowRect() tapRect {
 	// enemyDrawRect lays slots out by the total enemy count, so every slot
 	// (alive or not) keeps its spot for the whole battle.
-	bottom := 0.0
+	right, top := 0.0, math.Inf(1)
 	for i := range s.enemies {
-		_, y, _, h := s.enemyDrawRect(i)
-		if y+h > bottom {
-			bottom = y + h
-		}
+		x, y, w, _ := s.enemyDrawRect(i)
+		right = max(right, x+w)
+		top = min(top, y)
 	}
-	return tapRect{
-		x: enemyAllTargetRowCenterX - allTargetRowW/2,
-		y: bottom + enemyAllTargetRowGapY,
-		w: allTargetRowW,
-		h: allTargetRowH,
+	if math.IsInf(top, 1) {
+		top = partyBaseY
 	}
+	r := allTargetBoxTopRight(right, top)
+	// 大きいボスでも、味方にはかからないようにする。
+	r.x = min(r.x, partyBaseX-allTargetGapX-r.w)
+	return r
 }
 
 func (s *BattleScene) drawEnemyAllTargetRow(screen *ebiten.Image, selected bool) {

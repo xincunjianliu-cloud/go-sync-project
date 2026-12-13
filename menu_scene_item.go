@@ -213,7 +213,7 @@ func (m *MenuScene) updateItemTarget(dt float64) {
 		m.itemTargetIndex = firstValidItemTarget(m.game, def, m.itemTargetIndex)
 	}
 	m.itemTargetIndex = clampMenuItemTargetIndex(m.itemTargetIndex, partySize, allowSingle, allowAll)
-	if moveAmongOptions(&m.itemTargetIndex, menuStepY(), itemTargetOptions(m.game, def)) {
+	if singles, all := splitAllTarget(itemTargetOptions(m.game, def), partySize); moveTargetCursor(&m.itemTargetIndex, menuStepY(), isAllTargetTogglePressed(), singles, all) {
 		m.game.Audio.PlaySEByKey("cursor")
 	}
 

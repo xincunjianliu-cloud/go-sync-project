@@ -507,6 +507,7 @@ func (s *BattleScene) updatePlayerMenu(dt float64) Scene {
 			}
 		}
 		s.skillMenuOpenTimer = 0.1
+		s.skillLvDropdownOpen = false
 		s.battlePhase = phaseSkillMenu
 		battleListScrollTo(&s.skillScroll, s.game.SkillDisplayRow(p, s.skillIndex), s.battleSkillRowCount(p))
 		return nil
@@ -575,6 +576,11 @@ func (s *BattleScene) updateSkillMenu(dt float64) {
 	skills := s.game.CharacterSkills(p)
 	menuLen := len(skills)
 
+	// レベルの一覧が開いている間は、一覧の操作だけを受ける。
+	if s.updateSkillLevelDropdown(p, skills) {
+		return
+	}
+
 	if next := nextUnlockedSkillIndex(s.game, p, s.skillIndex, menuStepY(), menuLen); next != s.skillIndex {
 		s.skillIndex = next
 		s.game.Audio.PlaySEByKey("cursor")
@@ -584,7 +590,7 @@ func (s *BattleScene) updateSkillMenu(dt float64) {
 	// スクロールする(アイテムの一覧と同じ動き)。
 	rowCount := s.battleSkillRowCount(p)
 	visibleRows := battleListVisibleRows(rowCount)
-	arrowTapped := s.handleSkillLevelArrowTaps(p, skills)
+	arrowTapped := s.handleSkillLevelColumnTap(p, skills)
 	tappedIdx, tappedOk := -1, false
 	if !arrowTapped {
 		s.skillScroll.showRow(s.game.SkillDisplayRow(p, s.skillIndex), visibleRows, rowCount)

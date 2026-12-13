@@ -342,7 +342,7 @@ func (m *MenuScene) updateHealTarget() {
 	if !slices.Contains(options, m.healTargetIndex) {
 		m.healTargetIndex = options[0]
 	}
-	if moveAmongOptions(&m.healTargetIndex, menuStepY(), options) {
+	if singles, all := splitAllTarget(options, partySize); moveTargetCursor(&m.healTargetIndex, menuStepY(), isAllTargetTogglePressed(), singles, all) {
 		m.game.Audio.PlaySEByKey("cursor")
 	}
 	tappedIdx, tappedOk := m.hitTestPartyRows(data.Target == TargetAll || data.Target == TargetBoth)

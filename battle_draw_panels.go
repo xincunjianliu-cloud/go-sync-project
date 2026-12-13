@@ -69,6 +69,9 @@ func (s *BattleScene) drawTargetSelectUI(screen *ebiten.Image) {
 
 	if s.currentTargetAllowsAll() {
 		s.drawEnemyAllTargetRow(screen, isAll)
+		if !s.currentTargetIsForcedAll() {
+			drawAllTargetKeyHint(screen, s.game, s.enemyAllTargetRowRect())
+		}
 	}
 
 	for i := range s.enemies {
@@ -105,6 +108,9 @@ func (s *BattleScene) drawHealTargetUI(screen *ebiten.Image) {
 
 	if data.Target == TargetAll || data.Target == TargetBoth {
 		s.drawAllTargetRow(screen, isAll)
+	}
+	if data.Target == TargetBoth {
+		drawAllTargetKeyHint(screen, s.game, s.allTargetRowRect())
 	}
 
 	for i := range partySize {

@@ -708,12 +708,19 @@ const (
 	enemyBaseX = 170.0
 	partyBaseY = 127.0
 
-	partyLikeSpacingY = 52.0
+	// 味方は左上から右下へ斜めに並ぶ。partyBaseX/Yがいちばん上の人の枠の左上で、
+	// 1人ごとにpartyStepX・partyStepYずつずらす。いちばん下の人の足元は、
+	// 前に「全体」の箱があった所(下端419)まで下げてある。
+	partyBaseX = 640.0
+	partyStepX = 32.0
+	partyStepY = 65.0
 
 	enemyZigzagSpacingX = 45.0
 
 	enemyCenterRefX = enemyBaseX
-	enemyCenterRefY = partyBaseY + float64(maxEnemies-1)/2.0*partyLikeSpacingY + spriteFrameH
+	// 敵の縦の並びは味方と同じ間隔(partyStepY)。4体なら足元が味方4人の足元と
+	// それぞれ同じ高さになり、3体以下はその4段の真ん中に寄せる。
+	enemyCenterRefY = partyBaseY + float64(maxEnemies-1)/2.0*partyStepY + spriteFrameH
 )
 
 func (s *BattleScene) enemyDrawRect(slot int) (x, y, w, h float64) {
@@ -728,11 +735,11 @@ func (s *BattleScene) enemyDrawRect(slot int) (x, y, w, h float64) {
 	var groundY float64
 	if n == 1 && strings.HasPrefix(s.enemyType, "boss_") {
 		// ボス単体の時は縦位置を一番下の味方の足元に合わせる。
-		groundY = partyBaseY + float64(partySize-1)*partyLikeSpacingY + spriteFrameH
+		groundY = partyBaseY + float64(partySize-1)*partyStepY + spriteFrameH
 	} else {
 		// Vertical position still follows the party's diagonal spacing reference.
 		offsetY := float64(slot) - float64(n-1)/2.0
-		groundY = enemyCenterRefY + offsetY*partyLikeSpacingY
+		groundY = enemyCenterRefY + offsetY*partyStepY
 	}
 	y = groundY - h
 

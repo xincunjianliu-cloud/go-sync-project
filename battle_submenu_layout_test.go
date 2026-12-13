@@ -16,9 +16,9 @@ func TestBattleSubRowTopPoint(t *testing.T) {
 	}
 }
 
-// 戦闘のスキル一覧では、上の段に名前、下の段の左にMP、右に◀・「Lv3」・▶が並ぶ。
-// いちばん長い技の名前は上の段の箱の中に収まり、MPはレベルの並びに重ならず、
-// ◀▶は行の右側の高さいっぱいで押せて、どの文字もその行に収まる。
+// 戦闘のスキル一覧では、上の段に名前、下の段の左にMP、右に「Lv3」と▼が並ぶ。
+// いちばん長い技の名前は上の段の箱の中に収まり、MPは「Lv3▼」に重ならず、
+// 選んでいる行の「Lv3▼」は行の右側の高さいっぱいで押せて、どの文字もその行に収まる。
 func TestBattleSkillRowsFit(t *testing.T) {
 	g := gameWithFont(t)
 	s := &BattleScene{game: g}
@@ -37,34 +37,24 @@ func TestBattleSkillRowsFit(t *testing.T) {
 		}
 	}
 
-	// 下の段。◀・「Lv3」・▶が左から重ならずに並び、箱の中に収まる。
+	// 下の段。MP・「Lv3」・▼が左から重ならずに並び、箱の中に収まる。
 	ctl := s.skillLevelControl(0)
-	lvFace := g.FontFace(battleSubLevelFontSize)
-	arrowFace := g.FontFace(battleSkillLvArrowSize)
-	parts := []struct {
-		str  string
-		face text.Face
-		x    float64
-		size float64
-	}{
-		{skillLvDownArrow, arrowFace, ctl.downX, battleSkillLvArrowSize},
-		{skillLvText(maxSkillLevel), lvFace, ctl.lvX, battleSubLevelFontSize},
-		{skillLvUpArrow, arrowFace, ctl.upX, battleSkillLvArrowSize},
+	mpRight := nameX + text.Advance("MP999", g.FontFace(battleSubMPFontSize))
+	lvLeft := ctl.lvRight - text.Advance(skillLvText(maxSkillLevel), g.FontFace(battleSubLevelFontSize))
+	arrowHalf := text.Advance(skillLvDropdownArrow, g.FontFace(battleSkillLvArrowSize)) / 2
+	if lvLeft < mpRight+4 {
+		t.Errorf("「Lv」(左端%.0f)が「MP999」(右端%.0f)に重なる", lvLeft, mpRight)
 	}
-	prevRight := nameX + text.Advance("MP999", g.FontFace(battleSubMPFontSize))
-	prevName := "MP999"
-	for _, c := range parts {
-		half := text.Advance(c.str, c.face) / 2
-		if c.x-half < prevRight+2 {
-			t.Errorf("「%s」(左端%.0f)が「%s」(右端%.0f)に重なる", c.str, c.x-half, prevName, prevRight)
-		}
-		prevRight, prevName = c.x+half, c.str
-		if top, bottom := ctl.y-c.size/2, ctl.y+c.size/2; top < row.y || bottom > row.y+row.h {
-			t.Errorf("「%s」(%.0f〜%.0f)が行(%.0f〜%.0f)から出る", c.str, top, bottom, row.y, row.y+row.h)
-		}
+	if ctl.arrowX-arrowHalf < ctl.lvRight+2 {
+		t.Errorf("▼(左端%.0f)が「Lv」(右端%.0f)に重なる", ctl.arrowX-arrowHalf, ctl.lvRight)
 	}
-	if prevRight > inner {
-		t.Errorf("▶の右端%.0fが箱(%.0f)からはみ出す", prevRight, inner)
+	if right := ctl.arrowX + arrowHalf; right > inner {
+		t.Errorf("▼の右端%.0fが箱(%.0f)からはみ出す", right, inner)
+	}
+	for _, size := range []float64{battleSubLevelFontSize, battleSkillLvArrowSize, battleSubMPFontSize} {
+		if top, bottom := ctl.y-size/2, ctl.y+size/2; top < row.y || bottom > row.y+row.h {
+			t.Errorf("下の段(%.0f〜%.0f)が行(%.0f〜%.0f)から出る", top, bottom, row.y, row.y+row.h)
+		}
 	}
 
 	// 名前の段と下の段が重ならない。
@@ -75,33 +65,63 @@ func TestBattleSkillRowsFit(t *testing.T) {
 		t.Errorf("名前の上端%.0fが行(%.0f)から出る", top, row.y)
 	}
 
-	// ◀は左、▶は右で押せる。スマホの指でも押せるよう、どちらも行の高さいっぱいで
-	// 幅も広い。箱の中に収まり、お互いに重ならず、MPより右にある
-	// (MPのあたりを押すと決定になるよう、左に決定の場所を残す)。
-	if !ctl.downRect.contains(touchPoint{ctl.downX, ctl.y}) || !ctl.upRect.contains(touchPoint{ctl.upX, ctl.y}) {
-		t.Error("◀・▶の上を押しても切り替わらない")
+	// 「Lv3▼」は、スマホの指でも押せるよう行の高さいっぱいで幅も広い。箱の中に
+	// 収まり、MPより右にある(MPのあたりを押すと決定になるよう、左に決定の場所を残す)。
+	if !ctl.tap.contains(touchPoint{ctl.arrowX, ctl.y}) || !ctl.tap.contains(touchPoint{lvLeft + 1, ctl.y}) || !ctl.tap.contains(touchPoint{ctl.arrowX, nameY}) {
+		t.Error("「Lv3▼」やその少し上を押しても開かない")
 	}
-	if !ctl.downRect.contains(touchPoint{ctl.downX, nameY}) || !ctl.upRect.contains(touchPoint{ctl.upX, nameY}) {
-		t.Error("◀・▶の少し上(名前の段)を押しても切り替わらない")
+	if ctl.tap.y != row.y || ctl.tap.h != row.h || ctl.tap.w < 48 {
+		t.Errorf("「Lv3▼」の押せる範囲%vが行の高さいっぱいでないか、狭い", ctl.tap)
 	}
-	for name, r := range map[string]tapRect{"◀": ctl.downRect, "▶": ctl.upRect} {
-		if r.y != row.y || r.h != row.h {
-			t.Errorf("%sの押せる範囲(%.0f〜%.0f)が行の高さ(%.0f〜%.0f)いっぱいでない", name, r.y, r.y+r.h, row.y, row.y+row.h)
-		}
-		if r.w < 36 {
-			t.Errorf("%sの押せる範囲の幅%.0fが狭い", name, r.w)
-		}
+	if ctl.tap.x+ctl.tap.w > box.x+box.w {
+		t.Error("「Lv3▼」の押せる範囲が箱からはみ出す")
 	}
-	if ctl.upRect.x+ctl.upRect.w > box.x+box.w || ctl.downRect.x+ctl.downRect.w > ctl.upRect.x {
-		t.Error("◀・▶の押せる範囲が、箱からはみ出すか、お互いに重なる")
-	}
-	mpRight := nameX + text.Advance("MP999", g.FontFace(battleSubMPFontSize))
-	if ctl.downRect.x < mpRight+4 {
-		t.Errorf("◀の押せる範囲の左端%.0fが、MPの右端%.0fにかかる", ctl.downRect.x, mpRight)
+	if ctl.tap.x < mpRight+4 {
+		t.Errorf("「Lv3▼」の押せる範囲の左端%.0fが、MPの右端%.0fにかかる", ctl.tap.x, mpRight)
 	}
 
 	if last := battleListBoxAt(battleSubMaxRows - 1); last.y+last.h > gameHeight {
 		t.Errorf("見えるいちばん下の行の下端%.0fが画面の外に出る", last.y+last.h)
+	}
+}
+
+// 「Lv3▼」から開くレベルの一覧は、どの行から開いても画面の中に収まり、
+// 「Lv3▼」に重ならず、「Lv3」が入る大きさがある。
+func TestBattleSkillLevelDropdownFits(t *testing.T) {
+	g := gameWithFont(t)
+	s := &BattleScene{game: g}
+	lvW := text.Advance(skillLvText(maxSkillLevel), g.FontFace(battleSubLevelFontSize))
+	for row := range battleSubMaxRows {
+		ctl := s.skillLevelControl(row)
+		rects := s.skillLevelDropdownRects(row, maxSkillLevel)
+		first, last := rects[0], rects[len(rects)-1]
+		if first.y < 0 || last.y+last.h > gameHeight || first.x < 0 || first.x+first.w > gameWidth {
+			t.Errorf("%d行目の一覧(%.0f〜%.0f)が画面から出る", row, first.y, last.y+last.h)
+		}
+		if first.y < ctl.y+battleSubLevelFontSize/2 && last.y+last.h > ctl.y-battleSubLevelFontSize/2 {
+			t.Errorf("%d行目の一覧が「Lv3▼」に重なる", row)
+		}
+		if first.w < lvW+8 || first.h < 28 {
+			t.Errorf("一覧の1行%.0fx%.0fが小さい", first.w, first.h)
+		}
+	}
+}
+
+// 箱の右端の「Lv3▼」とスクロールバーは、くっつかずに間があく。
+func TestBattleSkillLevelAwayFromScrollBar(t *testing.T) {
+	g := gameWithFont(t)
+	s := &BattleScene{game: g}
+	barX, _, _, _, _, ok := battleListScrollBar(battleSubMaxRows+2, 0)
+	if !ok {
+		t.Fatal("スクロールバーが出ない")
+	}
+	ctl := s.skillLevelControl(0)
+	arrowRight := ctl.arrowX + text.Advance(skillLvDropdownArrow, g.FontFace(battleSkillLvArrowSize))/2
+	if gap := barX - arrowRight; gap < 16 {
+		t.Errorf("▼の右端%.0fとスクロールバー%.0fの間%.0fが狭い", arrowRight, barX, gap)
+	}
+	if box := battleListBoxAt(0); barX-(box.x+box.w) < 10 {
+		t.Errorf("箱の右端%.0fとスクロールバー%.0fの間が狭い", box.x+box.w, barX)
 	}
 }
 

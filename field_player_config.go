@@ -78,8 +78,8 @@ func DefaultFieldPlayerConfig() FieldPlayerConfig {
 		Draw:                FieldDrawConfig{FootOffsetX: 16, FootOffsetY: 10},
 		Collision:           FieldCollisionConfig{Width: 20, Height: 12, OffsetX: 0, OffsetY: -4},
 		Camera:              FieldCameraConfig{OffsetX: 0, OffsetY: -14},
-		AnimFramesPerStep:   10,
-		MoveSpeed:           210,
+		AnimFramesPerStep:   12,
+		MoveSpeed:           180,
 		DashSpeedMultiplier: 1.5,
 	}
 }
@@ -135,10 +135,10 @@ func readFieldPlayerConfig(path string) (FieldPlayerConfig, error) {
 		}
 	}
 	if cfg.AnimFramesPerStep <= 0 {
-		cfg.AnimFramesPerStep = 10
+		cfg.AnimFramesPerStep = 12
 	}
 	if cfg.MoveSpeed <= 0 {
-		cfg.MoveSpeed = 210
+		cfg.MoveSpeed = 180
 	}
 
 	if cfg.DashSpeedMultiplier <= 0 {

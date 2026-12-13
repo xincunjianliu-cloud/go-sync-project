@@ -328,7 +328,7 @@ func (s *BattleScene) drawGaugeTriangle(screen *ebiten.Image) {
 // mockup (field_tutorial.go): it renders the normal skill submenu into a
 // scratch buffer, then composites that buffer back onto screen scaled up by
 // battleSkillPanelScale around battleSkillPanelPivot (the panel's own right
-// edge) so the level number and its ◀▶ switch read more clearly while being
+// edge) so the level number and its ▼ switch read more clearly while being
 // explained, without pushing anything off the right edge of the screen.
 // Real battles keep drawing drawSkillSubMenu at normal size.
 func (s *BattleScene) drawSkillSubMenuEnlarged(screen *ebiten.Image) {
@@ -385,25 +385,44 @@ func (s *BattleScene) drawSkillSubMenu(screen *ebiten.Image) {
 		nameX, nameY := battleListNamePoint(rowRect)
 		drawTextAligned(dst, sk.Name, skillListFace, nameX, nameY, textCol, text.AlignStart, text.AlignCenter)
 
-		// 下の段。左にMP、右にレベル。選んでいる行だけ、レベルの左に◀(下げる)、
-		// 右に▶(上げる)。
+		// 下の段。左にMP、右に「Lv3」。選んでいる行で強化してあるスキルだけ、
+		// その右に▼(押すとレベルの一覧が開く)。
 		ctl := s.skillLevelControl(row)
 		drawTextAligned(dst, costText, mpFace, nameX, ctl.y, textCol, text.AlignStart, text.AlignCenter)
-		drawTextAligned(dst, skillLvText(lv), lvFace, ctl.lvX, ctl.y, textCol, text.AlignCenter, text.AlignCenter)
+		drawTextAligned(dst, skillLvText(lv), lvFace, ctl.lvRight, ctl.y, textCol, text.AlignEnd, text.AlignCenter)
 		if selected && curLv > 1 {
-			downCol := textCol
-			if lv <= 1 {
-				downCol = uiColorDisabled
-			}
-			drawTextAligned(dst, skillLvDownArrow, arrowFace, ctl.downX, ctl.y, downCol, text.AlignCenter, text.AlignCenter)
-
-			upCol := textCol
-			if lv >= curLv {
-				upCol = uiColorDisabled
-			}
-			drawTextAligned(dst, skillLvUpArrow, arrowFace, ctl.upX, ctl.y, upCol, text.AlignCenter, text.AlignCenter)
+			drawTextAligned(dst, skillLvDropdownArrow, arrowFace, ctl.arrowX, ctl.y, textCol, text.AlignCenter, text.AlignCenter)
 		}
 	})
+	s.drawSkillLevelDropdown(screen, p, skills)
+}
+
+// drawSkillLevelDropdown は、開いているレベルの一覧(Lv1〜今のレベル)を描く。
+// 使うレベルの行を、選んでいる箱と同じ色で示す。
+func (s *BattleScene) drawSkillLevelDropdown(screen *ebiten.Image, p int, skills []SkillDef) {
+	i := s.skillIndex
+	if !s.skillLvDropdownOpen || i < 0 || i >= len(skills) {
+		return
+	}
+	curLv := s.skillCurrentLevel(p, i, skills)
+	if curLv <= 1 {
+		return
+	}
+	lv := min(max(s.skillLevelCursors[p][i], 1), curLv)
+	lvFace := s.game.FontFace(battleSubLevelFontSize)
+	rects := s.skillLevelDropdownRects(s.game.SkillDisplayRow(p, i), curLv)
+	all := tapRect{x: rects[0].x, y: rects[0].y, w: rects[0].w, h: rects[len(rects)-1].y + rects[len(rects)-1].h - rects[0].y}
+	fillRect(screen, all.x, all.y, all.w, all.h, battleRowBoxFill)
+	for k, r := range rects {
+		col := uiColorText
+		if k+1 == lv {
+			col = uiColorSelect
+			fillRect(screen, r.x, r.y, r.w, r.h, battleRowBoxFillSel)
+			strokeRectInside(screen, r, battleRowBoxBorder, battleRowBoxLineSel)
+		}
+		drawTextAligned(screen, skillLvText(k+1), lvFace, r.x+r.w/2, r.y+r.h/2, col, text.AlignCenter, text.AlignCenter)
+	}
+	strokeRectInside(screen, all, battleRowBoxBorder, battleRowBoxLine)
 }
 
 func (s *BattleScene) drawLogWindowBackground(screen *ebiten.Image) {

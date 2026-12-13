@@ -180,6 +180,35 @@ func (m *MenuScene) drawAllTargetRow(screen *ebiten.Image, statusX float64) {
 	}
 
 	drawTextAligned(screen, "全体", nameFace, textCenterX, y, col, text.AlignCenter, text.AlignCenter)
+	if m.allTargetKeyUsable() {
+		drawAllTargetKeyHint(screen, m.game, box)
+	}
+}
+
+// allTargetKeyUsable は、いまの対象選択で、ショートカットキーで「全体」と
+// 1人を切り替えられるか(1人も全体も選べるとき)。
+func (m *MenuScene) allTargetKeyUsable() bool {
+	var options []int
+	switch m.menuState {
+	case menuStateHealTarget:
+		skills := m.game.CharacterSkills(m.skillCharIndex)
+		skillIdx := m.pendingSkill - 1
+		if skillIdx < 0 || skillIdx >= len(skills) {
+			return false
+		}
+		lv := min(max(m.pendingSkillLevel, 1), len(skills[skillIdx].Levels))
+		options = menuHealTargetOptions(m.game, skills[skillIdx].Levels[lv-1])
+	case menuStateItemTarget:
+		def, ok := GetItemDef(m.pendingItemID)
+		if !ok {
+			return false
+		}
+		options = itemTargetOptions(m.game, def)
+	default:
+		return false
+	}
+	singles, all := splitAllTarget(options, partySize)
+	return all >= 0 && len(singles) > 0
 }
 
 // drawOptionScreen はオプション画面と、初期設定に戻すときの確認を描く。

@@ -168,10 +168,10 @@ func (s *BattleScene) drawPartySprites(screen *ebiten.Image) {
 		frameImg := spriteSheet.SubImage(srcRect).(*ebiten.Image)
 
 		op := &ebiten.DrawImageOptions{}
-		baseX := 640.0
+		baseX := partyBaseX
 		baseY := partyBaseY
-		centerX := baseX + float64(i)*32.0
-		centerY := baseY + float64(i)*52.0
+		centerX := baseX + float64(i)*partyStepX
+		centerY := baseY + float64(i)*partyStepY
 
 		centerX += s.readySlideX[i]
 		centerX += s.introCharOffsetX

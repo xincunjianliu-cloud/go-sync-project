@@ -113,7 +113,7 @@ func (s *BattleScene) updateItemTargetSelect() {
 	if !allowSingle {
 		s.itemTargetIndex = partySize
 	}
-	if moveAmongOptions(&s.itemTargetIndex, menuStepY(), itemTargetOptions(s.game, def)) {
+	if singles, all := splitAllTarget(itemTargetOptions(s.game, def), partySize); moveTargetCursor(&s.itemTargetIndex, menuStepY(), isAllTargetTogglePressed(), singles, all) {
 		s.game.Audio.PlaySEByKey("cursor")
 	}
 

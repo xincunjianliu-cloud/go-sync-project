@@ -59,6 +59,9 @@ func (s *BattleScene) drawItemTargetUI(screen *ebiten.Image) {
 	if allowAll {
 		s.drawAllTargetRow(screen, isAll)
 	}
+	if ok && def.Target == TargetBoth {
+		drawAllTargetKeyHint(screen, s.game, s.allTargetRowRect())
+	}
 
 	for i := range partySize {
 		showArrow := isAll || s.itemTargetIndex == i

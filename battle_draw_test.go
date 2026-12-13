@@ -27,28 +27,47 @@ func TestDamagePopRecoveryColors(t *testing.T) {
 	}
 }
 
-func TestAllTargetRowsGrowUpward(t *testing.T) {
+// 「全体」の箱は、味方も敵も、その集まりの右上に置く(上端を集まりの上端に、
+// 左端を集まりの右端から少し右に)。味方の箱は、パネルや右上のアイコンにかからない。
+func TestAllTargetRowsTopRight(t *testing.T) {
 	scene := &BattleScene{}
 
 	allyRect := scene.allTargetRowRect()
-	if allyRect.h != 36 || allyRect.y+allyRect.h != 419 {
-		t.Errorf("ally all-target row = y:%v h:%v bottom:%v, want h:36 bottom:419", allyRect.y, allyRect.h, allyRect.y+allyRect.h)
+	partyRight := partyBaseX + spriteFrameW // いちばん上の人の右端
+	if allyRect.y != partyBaseY || allyRect.x != partyRight+allTargetGapX || allyRect.h != allTargetRowH {
+		t.Errorf("味方の「全体」%vが、味方の右上(上端%v・右端%v)にない", allyRect, partyBaseY, partyRight)
+	}
+	panelX, panelY, _, _ := battleSubPanelGeometry()
+	if allyRect.y+allyRect.h > panelY && allyRect.x+allyRect.w > panelX {
+		t.Errorf("味方の「全体」%vがコマンドの枠にかかる", allyRect)
+	}
+	if allyRect.x+allyRect.w > gameWidth {
+		t.Errorf("味方の「全体」%vが画面から出る", allyRect)
+	}
+	for i := range partySize {
+		fx, fy := partyBaseX+float64(i)*partyStepX, partyBaseY+float64(i)*partyStepY
+		if allyRect.x < fx+spriteFrameW && fx < allyRect.x+allyRect.w && allyRect.y < fy+spriteFrameH && fy < allyRect.y+allyRect.h {
+			t.Errorf("味方の「全体」%vが%d人目の枠に重なる", allyRect, i+1)
+		}
 	}
 
 	for range maxEnemies {
 		scene.enemies = append(scene.enemies, EnemyUnit{Image: ebiten.NewImage(20, 30)})
 	}
 	enemyRect := scene.enemyAllTargetRowRect()
-	lowestEnemyBottom := 0.0
+	right, top := 0.0, 1e9
 	for i := range scene.enemies {
-		_, y, _, h := scene.enemyDrawRect(i)
-		if y+h > lowestEnemyBottom {
-			lowestEnemyBottom = y + h
-		}
+		x, y, w, _ := scene.enemyDrawRect(i)
+		right, top = max(right, x+w), min(top, y)
 	}
-	wantEnemyBottom := lowestEnemyBottom + enemyAllTargetRowGapY + allTargetRowH
-	if enemyRect.h != 36 || enemyRect.y+enemyRect.h != wantEnemyBottom {
-		t.Errorf("enemy all-target row = y:%v h:%v bottom:%v, want h:36 bottom:%v", enemyRect.y, enemyRect.h, enemyRect.y+enemyRect.h, wantEnemyBottom)
+	if enemyRect.y != top || enemyRect.x != right+allTargetGapX || enemyRect.h != allTargetRowH {
+		t.Errorf("敵の「全体」%vが、敵の右上(上端%v・右端%v)にない", enemyRect, top, right)
+	}
+
+	// 大きい敵1体でも、味方にはかからない。
+	scene.enemies = []EnemyUnit{{Image: ebiten.NewImage(600, 300)}}
+	if r := scene.enemyAllTargetRowRect(); r.x+r.w > partyBaseX {
+		t.Errorf("大きい敵の「全体」%vが味方にかかる", r)
 	}
 }
 
@@ -62,5 +81,26 @@ func TestAllTargetLabelFits(t *testing.T) {
 	top, bottom, _ := glyphsInkY(text.AppendGlyphs(nil, "全体", face, nil))
 	if margin := (allTargetRowH - (bottom - top)) / 2; margin < 6 {
 		t.Errorf("「全体」の上下の余白が%.1fしかない", margin)
+	}
+}
+
+// 敵の縦の並びは味方と同じ間隔。4体なら、敵の足元が味方4人の足元と
+// 上からそれぞれ同じ高さになる。3体以下は、その4段の真ん中に寄せる。
+func TestEnemyRowsMatchParty(t *testing.T) {
+	scene := &BattleScene{}
+	for range maxEnemies {
+		scene.enemies = append(scene.enemies, EnemyUnit{Image: ebiten.NewImage(20, 30)})
+	}
+	for i := range maxEnemies {
+		_, y, _, h := scene.enemyDrawRect(i)
+		if want := partyBaseY + float64(i)*partyStepY + spriteFrameH; y+h != want {
+			t.Errorf("4体の%d体目の足元%v、want 味方%d人目の足元%v", i+1, y+h, i+1, want)
+		}
+	}
+	scene.enemies = scene.enemies[:2]
+	_, y0, _, h0 := scene.enemyDrawRect(0)
+	_, y1, _, h1 := scene.enemyDrawRect(1)
+	if mid := partyBaseY + 1.5*partyStepY + spriteFrameH; (y0+h0+y1+h1)/2 != mid || (y1+h1)-(y0+h0) != partyStepY {
+		t.Errorf("2体の足元%v・%vが、4段の真ん中%vに味方の間隔で寄っていない", y0+h0, y1+h1, mid)
 	}
 }
