@@ -325,6 +325,11 @@ func (s *BattleScene) Update(dt float64) Scene {
 		return s
 	}
 
+	// オートのボタン・キー。押したフレームは、ほかの操作に入力を回さない。
+	if s.updateAutoBattleToggle() {
+		return s
+	}
+
 	if s.shakeTimer > 0 {
 		s.shakeTimer -= dt
 		if s.shakeTimer <= 0 {

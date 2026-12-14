@@ -726,6 +726,12 @@ func (s *BattleScene) updateTargetSelect() {
 		return
 	}
 
+	s.executeNormalAttack(p)
+}
+
+// executeNormalAttack は、pの「たたかう」をs.targetIndexの敵に出す
+// (その敵が倒れていれば、いちばん前の敵に)。
+func (s *BattleScene) executeNormalAttack(p int) {
 	s.attackAnimType = animNormal
 	s.pendingDrainDivisor = 0
 	targets := s.enemyTargetsForAttack(false)

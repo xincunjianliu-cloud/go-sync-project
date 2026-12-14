@@ -190,19 +190,15 @@ func (s *BattleScene) battleTutorialBox(kind, page int) *battleTutorialBox {
 		sx, sy := partyNamePosition(0)
 		const padTop, padSide, padBottom = 14.0, 18.0, 12.0
 		top := sy - padTop
-		bottom := sy + statusMPBarY + statusBarH + padBottom
-		return &battleTutorialBox{sx - padSide, top, statusBlockW + padSide*2, bottom - top}
+		bottom := sy + battleStatusMPBarY + battleStatusBarH + padBottom
+		return &battleTutorialBox{sx - padSide, top, battleStatusBlockW + padSide*2, bottom - top}
 
 	case battleTutorialPageCommands:
-		// 見えているコマンドの行全部とスクロールバー(スクロールは一番上で描く)。
-		// 選んでいる箱の左に出る手の分も含める。
-		first := battleCommandRowAt(0)
-		last := battleCommandRowAt(battleListVisibleRows(len(s.battleCommandList())) - 1)
-		windowX, _, windowW, _ := s.battleSubPanelOrigin()
-		const pad = 8.0
-		const cursorRoom = 16.0
-		x := first.x - cursorRoom
-		return &battleTutorialBox{x - pad, first.y - pad, windowX + windowW - x + pad*2, last.y + last.h - first.y + pad*2}
+		// コマンドのマス全部(画面の右と下の端からははみ出さない)。
+		vp := battleCommandGrid.viewport(len(s.battleCommandList()))
+		const pad = 4.0
+		x, y := vp.x-pad, vp.y-pad
+		return &battleTutorialBox{x, y, min(vp.x+vp.w+pad, gameWidth) - x, min(vp.y+vp.h+pad, gameHeight) - y}
 
 	case battleTutorialPageItems:
 		r, ok := s.battleCommandRowRect(cmdItem)

@@ -5,12 +5,11 @@ import (
 	"strconv"
 
 	"github.com/hajimehoshi/ebiten/v2"
-	"github.com/hajimehoshi/ebiten/v2/text/v2"
 )
 
 // コマンドの枠。たたかう・スキル・アイテム・たいき・巻き戻し・にげるを、
-// スキルやアイテムの一覧と同じ枠(battleSubPanelGeometry)に1行ずつ並べる。
-// スキルやアイテムを選ぶと、同じ枠の中身がその一覧に変わる。
+// 画面の右下の枠に3列×2段で並べる(battleCommandGrid)。スキルやアイテムを
+// 選ぶと、その上に別の窓が開いて一覧(2列×3段)が出る(battleSubGrid)。
 
 // cmdRewind は巻き戻し。cmdItemと同じく、十字のアイコンの番号(0〜3)の外に置く。
 const cmdRewind = -2
@@ -57,7 +56,7 @@ func (s *BattleScene) battleCommandEnabled(cmd int) bool {
 	return true
 }
 
-// battleCommandRow は、cmdsの中でのcommandIndexの行。見つからなければ0行目。
+// battleCommandRow は、cmdsの中でのcommandIndexの番号。見つからなければ0番目。
 func (s *BattleScene) battleCommandRow(cmds []int) int {
 	for row, cmd := range cmds {
 		if cmd == s.commandIndex {
@@ -67,30 +66,29 @@ func (s *BattleScene) battleCommandRow(cmds []int) int {
 	return 0
 }
 
-// battleCommandRowAt はrow行目のコマンドの箱(スクロールする前の位置)。
-// 箱の大きさはスキル・アイテムと同じ(battleListBoxAt)。
-func battleCommandRowAt(row int) tapRect {
-	return battleListBoxAt(row)
+// battleCommandCell はrow番目のコマンドのマス。コマンドはスクロールしない。
+func (s *BattleScene) battleCommandCell(row int) tapRect {
+	return battleCommandGrid.cellAt(len(s.battleCommandList()), row, 0)
 }
 
-// battleCommandRowRect はcmdの行の箱の、スクロールが一番上のときの位置
-// (チュートリアルはスクロールを一番上にして描く)。
-// cmdが並んでいなければok=false。
+// battleCommandRowRect はcmdのマス。cmdが並んでいなければok=false。
 func (s *BattleScene) battleCommandRowRect(cmd int) (r tapRect, ok bool) {
 	for row, c := range s.battleCommandList() {
 		if c == cmd {
-			return battleCommandRowAt(row), true
+			return s.battleCommandCell(row), true
 		}
 	}
 	return tapRect{}, false
 }
 
-// 1行ずつの四角い箱。選んでいる行の箱も大きさは同じで、色と縁と左の手で示す。
+// 1マスごとの四角い箱。選んでいるマスの箱も大きさは同じで、色と縁で示す
+// (マスの間は狭いので、箱の外に手は出さない)。
 const (
-	battleRowBoxInsetY    = 4.0 // 行の上下の端から箱までの隙間
 	battleRowBoxBorder    = 2.0
 	battleRowBoxBorderSel = 3.0
-	battleCommandFontSize = battleListFontSize
+	// battleCommandFontSize はコマンドの名前の大きさ。ボタンは1段なので、
+	// スマホでも読みやすいよう、スキル・アイテムの名前より大きくする。
+	battleCommandFontSize = 22.0
 )
 
 var (
@@ -100,51 +98,58 @@ var (
 	battleRowBoxLineSel = uiColorSelect
 )
 
-// battleRowBoxRect は、rowの押せる範囲の中に描く箱の四角。選んでいてもいなくても同じ。
-func battleRowBoxRect(row tapRect) tapRect {
-	return tapRect{x: row.x, y: row.y + battleRowBoxInsetY, w: row.w, h: row.h - battleRowBoxInsetY*2}
+// battleRowBoxRect は、マスcellの中に描く箱の四角。選んでいてもいなくても同じ。
+func battleRowBoxRect(cell tapRect) tapRect {
+	return tapRect{x: cell.x + battleCellInset, y: cell.y + battleCellInset, w: cell.w - battleCellInset*2, h: cell.h - battleCellInset*2}
 }
 
-// drawBattleRowBox はrowの箱を描き、その四角を返す。選んでいる箱には、
-// 左に手を添える(手の指先が箱の左の縁に来る)。
-func (s *BattleScene) drawBattleRowBox(dst *ebiten.Image, row tapRect, selected bool, cursorFace text.Face) tapRect {
-	box := battleRowBoxRect(row)
+// drawBattleRowBox はマスcellの箱を描き、その四角を返す。
+func drawBattleRowBox(dst *ebiten.Image, cell tapRect, selected bool) tapRect {
+	box := battleRowBoxRect(cell)
 	fill, line, border := battleRowBoxFill, battleRowBoxLine, battleRowBoxBorder
 	if selected {
 		fill, line, border = battleRowBoxFillSel, battleRowBoxLineSel, battleRowBoxBorderSel
 	}
 	fillRect(dst, box.x, box.y, box.w, box.h, fill)
 	strokeRectInside(dst, box, border, line)
-	if selected {
-		drawSelectCursorAligned(dst, cursorFace, box.x+4, box.y+box.h/2, uiColorSelect, text.AlignEnd, text.AlignCenter)
-	}
 	return box
 }
 
 func (s *BattleScene) drawCommandPanel(screen *ebiten.Image) {
 	cmds := s.battleCommandList()
-	face := s.game.FontFace(battleCommandFontSize)
-	drawBattleList(screen, len(cmds), s.commandScroll.offset, func(dst *ebiten.Image, row int, rowRect tapRect) {
+	battleCommandGrid.draw(screen, len(cmds), 0, func(dst *ebiten.Image, row int, cell tapRect) {
 		cmd := cmds[row]
 		selected := cmd == s.commandIndex
-		s.drawBattleRowBox(dst, rowRect, selected, face)
+		box := drawBattleRowBox(dst, cell, selected)
 		col := keyHintColor(selected, s.battleCommandEnabled(cmd))
-		// 名前はスキル・アイテムと同じ大きさ・同じ高さ。
-		x, y := battleListNamePoint(rowRect)
-		// PCでは、そのコマンドを選ぶ数字キーを名前の左に出し、名前はその分右に
-		// ずらす(スマホはキーが無いので、スキル・アイテムと同じ位置)。大きさは
-		// スキル名と、色は名前と同じ(keyHintColorのルール)。
-		if !s.game.MobileMode {
-			key := drawKeyCap(dst, s.game, strconv.Itoa(row+1), battleCommandKeyFontSize, x, y, col, text.AlignStart, text.AlignCenter)
-			x = key.x + key.w + battleCommandKeyGapX
+		// PCでは、そのコマンドを選ぶ数字キーを名前の左に出す。キーはどの箱でも
+		// 左端からbattleCommandKeyInsetX(キーの縦の列がそろう)。スマホは名前だけを
+		// 箱の真ん中に置く。キーの色は名前と同じ(keyHintColorのルール)。
+		key, label := strconv.Itoa(row+1), battleCommandLabel(cmd)
+		left := box.x + battleCommandKeyInsetX
+		if s.game.MobileMode {
+			left = box.x + (box.w-keyedLabelWidth(s.game, key, battleCommandKeyFontSize, label, battleCommandFontSize, true))/2
 		}
-		drawTextAligned(dst, battleCommandLabel(cmd), face, x, y, col, text.AlignStart, text.AlignCenter)
+		drawKeyedLabel(dst, s.game, key, battleCommandKeyFontSize, label, battleCommandFontSize, left, box.y+box.h/2, col, true)
 	})
 }
 
-// battleCommandKeyGapX は、コマンドの数字キーの右端から名前の左端まで。
-const battleCommandKeyGapX = keyLabelGapX
+const (
+	// battleCommandKeyFontSize は、コマンドの名前の左に出す数字キーの文字の大きさ。
+	battleCommandKeyFontSize = 18.0
+	// battleCommandKeyInsetX は、箱の左端から数字キーの左端まで(スキル・アイテムの
+	// 名前の左の余白とそろえる)。
+	battleCommandKeyInsetX = battleSubTextLocalX - battleCellInset
+)
 
-// battleCommandKeyFontSize は、コマンドの名前の左に出す数字キーの文字の大きさ。
-// スキル名と同じ大きさ。
-const battleCommandKeyFontSize = battleSubSkillFontSize
+var (
+	battleSubWindowFill = color.RGBA{8, 10, 20, 225}
+	battleSubWindowLine = color.RGBA{190, 196, 215, 255}
+)
+
+// drawBattleSubWindow は、スキル・アイテムの窓の枠と地を描く。
+func drawBattleSubWindow(dst *ebiten.Image) {
+	r := battleSubWindowRect()
+	fillRect(dst, r.x, r.y, r.w, r.h, battleSubWindowFill)
+	strokeRectInside(dst, r, battleRowBoxBorder, battleSubWindowLine)
+}

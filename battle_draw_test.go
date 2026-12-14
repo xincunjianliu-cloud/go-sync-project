@@ -41,9 +41,10 @@ func TestAllTargetRowsTopRight(t *testing.T) {
 	if allyRect.y != partyBaseY || allyRect.x != partyRight+allTargetGapX || allyRect.h != allTargetRowH {
 		t.Errorf("味方の「全体」%vが、味方の右上(上端%v・右端%v)にない", allyRect, partyBaseY, partyRight)
 	}
-	panelX, panelY, _, _ := battleSubPanelGeometry()
-	if allyRect.y+allyRect.h > panelY && allyRect.x+allyRect.w > panelX {
-		t.Errorf("味方の「全体」%vがコマンドの枠にかかる", allyRect)
+	for _, panel := range []tapRect{battleCommandGrid.panel()} {
+		if allyRect.y+allyRect.h > panel.y && allyRect.x+allyRect.w > panel.x {
+			t.Errorf("味方の「全体」%vがコマンドの枠%vにかかる", allyRect, panel)
+		}
 	}
 	if allyRect.x+allyRect.w > gameWidth {
 		t.Errorf("味方の「全体」%vが画面から出る", allyRect)
@@ -75,9 +76,9 @@ func TestAllTargetRowsTopRight(t *testing.T) {
 	}
 }
 
-// 「全体」の箱には、左から選択中の手・→キー・「全体」が、どれも箱から
-// はみ出さずに収まる(戦闘の箱もメニューの箱も、→キーがあってもなくても。
-// 中身は→キーも含めたまとまりで箱の真ん中)。
+// 「全体」の箱には、→キーと「全体」が箱からはみ出さずに収まる(→キーがあっても
+// なくても。中身は→キーも含めたまとまりで箱の真ん中)。選択中の手は、メニューの
+// 箱では箱の中の左、戦闘の箱では箱の左の外のすき間に収まる。
 // 手は本物の画像(cursor_hand.png)の大きさで確かめる。
 func TestAllTargetBoxContentsFit(t *testing.T) {
 	g := gameWithFont(t)
@@ -104,9 +105,6 @@ func TestAllTargetBoxContentsFit(t *testing.T) {
 			cursorX     func(left float64, face text.Face) float64
 			cursorAlign text.Align
 		}{
-			{"戦闘", allTargetRowW, allTargetLabelFontSize,
-				func(w float64) float64 { return allTargetRowW/2 - w/2 },
-				func(l float64, face text.Face) float64 { return l - text.Advance("▶ ", face) }, text.AlignStart},
 			{"メニュー", drawAllTargetRowBoxW, partyNameFontSize,
 				func(w float64) float64 { return drawAllTargetRowBoxW/2 - w/2 },
 				func(l float64, _ text.Face) float64 { return l - 6 }, text.AlignEnd},
@@ -125,6 +123,26 @@ func TestAllTargetBoxContentsFit(t *testing.T) {
 			if m := c.boxW - (left + contentW); m < 6 {
 				t.Errorf("%sの箱(→キー%v)で、「全体」の右の余白が%.1fしかない", c.name, showKey, m)
 			}
+		}
+
+		// 戦闘の箱: 中身は左右に余白を残して収まり、選択中の手は箱の左の外、
+		// 集まりとの間のすき間(allTargetGapX)のあたりに出る。
+		face := g.FontFace(allTargetLabelFontSize)
+		contentW := allTargetContentsWidth(g, allTargetLabelFontSize, showKey)
+		if m := (allTargetRowW - contentW) / 2; m < 8 {
+			t.Errorf("戦闘の箱(→キー%v)で、中身の左右の余白が%.1fしかない", showKey, m)
+		}
+		tipX, _, triH, ok := selectCursorAnchor(face, -allTargetHandGapX, 0, text.AlignEnd, text.AlignStart)
+		if !ok {
+			t.Fatal("「▶」の形が取れない")
+		}
+		handW := selectCursorImageForHeight(int(math.Round(triH * selectCursorHeightRatio))).Bounds().Dx()
+		if tipX > -2 {
+			t.Errorf("戦闘の箱の手の指先%.1fが箱(左端0)にかかる", tipX)
+		}
+		// 手の左側は、集まりの絵の枠の右の透明な余白に少しかかってよい。
+		if left := tipX - float64(handW); left < -allTargetGapX-12 {
+			t.Errorf("戦闘の箱の手(左端%.1f)が、すき間(%v)から大きくはみ出して集まりにかかる", left, -allTargetGapX)
 		}
 	}
 }

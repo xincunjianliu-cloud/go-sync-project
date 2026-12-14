@@ -706,14 +706,15 @@ func (s *FieldScene) drawPrompt(screen *ebiten.Image, label string) {
 
 const (
 	enemyBaseX = 170.0
-	partyBaseY = 127.0
+	partyBaseY = 115.0
 
 	// 味方は左上から右下へ斜めに並ぶ。partyBaseX/Yがいちばん上の人の枠の左上で、
-	// 1人ごとにpartyStepX・partyStepYずつずらす。いちばん下の人の足元は、
-	// 前に「全体」の箱があった所(下端419)まで下げてある。
+	// 1人ごとにpartyStepX・partyStepYずつずらす。いちばん下の人の足元(400)は、
+	// 右下のコマンドの箱の上端(battleCommandGrid、400)と同じ高さ(かからない)。
+	// それより下には下げられないので、全体を下げるときは縦の間隔を詰める。
 	partyBaseX = 640.0
 	partyStepX = 32.0
-	partyStepY = 65.0
+	partyStepY = 63.0
 
 	enemyZigzagSpacingX = 45.0
 

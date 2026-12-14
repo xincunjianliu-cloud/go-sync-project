@@ -7,6 +7,7 @@ import (
 
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/text/v2"
+	"github.com/hajimehoshi/ebiten/v2/vector"
 )
 
 // キーボードのショートカットの表示(コマンドの数字、「全体」の→、「全快」のH、
@@ -21,13 +22,16 @@ const (
 	// (両側の合計)を文字の大きさの何倍にするか。1文字のキー(M・H・数字・→)は、
 	// 高さと同じ幅の正方形にする。
 	keyCapPadRatio = 0.6
-	// keyCapBottomLine は下の線の太さ。ほかの3辺(1ピクセル)より太くして、
-	// キーが浮き出ているように見せる。
-	keyCapBottomLine = 2.0
+	// keyCapBorder は左・上・右の枠の太さ、keyCapBottomLine は下の枠の太さ。
+	// 下を太くして、キーが浮き出ているように見せる。
+	keyCapBorder     = 1.5
+	keyCapBottomLine = 3.0
+	// keyCapRadiusRatio は、角の丸みの半径をキーの高さの何倍にするか。
+	keyCapRadiusRatio = 0.28
 )
 
 // keyCapFill はキーの中の色。どんな背景の上でも枠と文字が読めるよう、少し暗くする。
-var keyCapFill = color.RGBA{0, 0, 0, 110}
+var keyCapFill = color.RGBA{0, 0, 0, 120}
 
 // keyCapSize は、大きさsizeの文字でlabelを入れたキーの幅と高さ。
 func keyCapSize(game *Game, label string, size float64) (w, h float64) {
@@ -67,16 +71,73 @@ func drawKeyCap(dst *ebiten.Image, game *Game, label string, size, x, y float64,
 	w, h := keyCapSize(game, label, size)
 	x, y = math.Round(alignedStart(x, w, primary)), math.Round(alignedStart(y, h, secondary))
 
-	fillRect(dst, x+1, y+1, w-2, h-1-keyCapBottomLine, keyCapFill)
-	// 角は1ピクセル落として、少し丸く見せる。
-	fillRect(dst, x+1, y, w-2, 1, col)
-	fillRect(dst, x+1, y+h-keyCapBottomLine, w-2, keyCapBottomLine, col)
-	fillRect(dst, x, y+1, 1, h-1-keyCapBottomLine, col)
-	fillRect(dst, x+w-1, y+1, 1, h-1-keyCapBottomLine, col)
+	op := &ebiten.DrawImageOptions{}
+	op.GeoM.Translate(x, y)
+	dst.DrawImage(keyCapImage(w, h, col), op)
 
-	centerY := y + (h-keyCapBottomLine+1)/2
+	centerY := y + (keyCapBorder+h-keyCapBottomLine)/2
 	drawTextAligned(dst, label, game.FontFace(size), x+w/2, centerY-keyCapInkCenter(game, label, size), col, text.AlignCenter, text.AlignStart)
 	return tapRect{x: x, y: y, w: w, h: h}
+}
+
+// keyCapImageKey は keyCapImage のキャッシュのキー。
+type keyCapImageKey struct {
+	w, h int
+	col  color.RGBA
+}
+
+// keyCapImageCache は、大きさと色ごとに一度だけ描いたキーの形(文字は無し)。
+// 角を丸くするのに描画先を切り替える(vector.FillPath)ので、毎フレーム描かずに
+// 画像として覚えておき、ほかの絵とまとめて描けるようにする。
+var keyCapImageCache = map[keyCapImageKey]*ebiten.Image{}
+
+// keyCapImage は、幅w・高さhで、枠の色がcolのキーの形。角の丸い枠(下だけ太い)の
+// 内側を keyCapFill で塗る。
+func keyCapImage(w, h float64, col color.Color) *ebiten.Image {
+	k := keyCapImageKey{int(w), int(h), color.RGBAModel.Convert(col).(color.RGBA)}
+	if img, ok := keyCapImageCache[k]; ok {
+		return img
+	}
+	img := ebiten.NewImage(k.w, k.h)
+	fw, fh := float32(k.w), float32(k.h)
+	r := float32(math.Round(h * keyCapRadiusRatio))
+	b, bottom := float32(keyCapBorder), float32(keyCapBottomLine)
+	inner := roundRect{x: b, y: b, w: fw - b*2, h: fh - b - bottom, r: max(r-b, 1)}
+
+	// 枠は外側の形から内側の形をくりぬいた輪。
+	var ring vector.Path
+	roundRect{w: fw, h: fh, r: r}.appendTo(&ring)
+	inner.appendTo(&ring)
+	var cs ebiten.ColorScale
+	cs.ScaleWithColor(col)
+	vector.FillPath(img, &ring, &vector.FillOptions{FillRule: vector.FillRuleEvenOdd}, &vector.DrawPathOptions{AntiAlias: true, ColorScale: cs})
+
+	var face vector.Path
+	inner.appendTo(&face)
+	var fs ebiten.ColorScale
+	fs.ScaleWithColor(keyCapFill)
+	vector.FillPath(img, &face, &vector.FillOptions{}, &vector.DrawPathOptions{AntiAlias: true, ColorScale: fs})
+
+	keyCapImageCache[k] = img
+	return img
+}
+
+// roundRect は角の丸い四角(左上(x, y)、幅w・高さh、角の半径r)。
+type roundRect struct{ x, y, w, h, r float32 }
+
+// appendTo は、この形をpに足す(閉じた線1本)。
+func (q roundRect) appendTo(p *vector.Path) {
+	x, y, w, h, r := q.x, q.y, q.w, q.h, min(q.r, q.w/2, q.h/2)
+	p.MoveTo(x+r, y)
+	p.LineTo(x+w-r, y)
+	p.ArcTo(x+w, y, x+w, y+r, r)
+	p.LineTo(x+w, y+h-r)
+	p.ArcTo(x+w, y+h, x+w-r, y+h, r)
+	p.LineTo(x+r, y+h)
+	p.ArcTo(x, y+h, x, y+h-r, r)
+	p.LineTo(x, y+r)
+	p.ArcTo(x, y, x+r, y, r)
+	p.Close()
 }
 
 // alignedStart は、長さlengthのものの、alignでposに合わせたときの始まりの位置。

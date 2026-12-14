@@ -48,7 +48,7 @@ func skillUpgradeTutorialBody(page int) string {
 			"それに伴ってキャラクターの攻撃ステータスも\n" +
 			"上昇します。"
 	default:
-		return "強化したスキルはレベル表示の右にある▼を押すと\n" +
+		return "強化したスキルはレベルのボタンを押すと\n" +
 			"レベルを切り替えて使うことができます。"
 	}
 }
@@ -72,7 +72,7 @@ func skillUpgradeTutorialSkillName() string {
 
 // skillUpgradeTutorialMockLevel is the skill level briefly forced onto the
 // example above while its mockup pages render, so the "next level" gauge,
-// cost and ▼ switch it's meant to illustrate are actually visible even
+// cost and level buttons it's meant to illustrate are actually visible even
 // though the player has (realistically) never upgraded anything yet at the
 // point this tutorial fires.
 const skillUpgradeTutorialMockLevel = 2
@@ -227,13 +227,13 @@ func (s *FieldScene) skillUpgradeTutorialBox(page int) *battleTutorialBox {
 
 	case skillUpgradeTutorialPageLevelSwitch:
 		mock := s.skillUpgradeTutorialMockBattleScene()
-		// 「Lv2▼」を囲む。
-		arrowFace := s.game.FontFace(battleSkillLvArrowSize)
-		ctl := mock.skillLevelControl(0)
-		leftX := ctl.lvRight - text.Advance(skillLvText(skillUpgradeTutorialMockLevel), s.game.FontFace(battleSubLevelFontSize))
-		blockRightX := ctl.arrowX + text.Advance(skillLvDropdownArrow, arrowFace)/2
-		rowH := max(battleSubLevelFontSize, battleSkillLvArrowSize)
-		textY := ctl.y - rowH/2
+		// 「Lv1」「Lv2」のボタンを囲む。
+		boxes, _ := mock.skillLevelButtons(0, skillUpgradeTutorialMockLevel)
+		first, last := boxes[0], boxes[len(boxes)-1]
+		leftX := first.x
+		blockRightX := last.x + last.w
+		rowH := first.h
+		textY := first.y
 
 		// drawBattleLevelSwitchMockup draws this panel through
 		// BattleScene.drawSkillSubMenuEnlarged, which scales the whole panel up
@@ -241,7 +241,7 @@ func (s *FieldScene) skillUpgradeTutorialBox(page int) *battleTutorialBox {
 		// battle_submenu_touch.go) - leftX/blockRightX/textY/rowH above are
 		// still in that function's unscaled local space, so the highlight
 		// box has to go through the same scale-about-pivot transform or it
-		// frames empty space next to the real (bigger, shifted) arrows.
+		// frames empty space next to the real (bigger, shifted) buttons.
 		pivotX, pivotY := mock.battleSkillPanelPivot()
 		scaledLeftX := pivotX + (leftX-pivotX)*battleSkillPanelScale
 		scaledBlockRightX := pivotX + (blockRightX-pivotX)*battleSkillPanelScale

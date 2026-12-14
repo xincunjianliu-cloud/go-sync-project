@@ -20,16 +20,15 @@ func (s *BattleScene) currentItemDescription() string {
 }
 
 func (s *BattleScene) drawItemSubMenu(screen *ebiten.Image) {
-	windowX, _, _, _ := s.battleSubPanelOrigin()
-
 	items := s.battleUsableItems()
 	if len(items) == 0 {
 		return
 	}
 
+	drawBattleSubWindow(screen)
 	itemFace := s.game.FontFace(battleSubItemFontSize)
 	countFace := s.game.FontFace(battleSubItemCountFontSize)
-	drawBattleList(screen, len(items), s.itemScroll.offset, func(dst *ebiten.Image, i int, rowRect tapRect) {
+	battleSubGrid.draw(screen, len(items), s.itemScroll.offset, func(dst *ebiten.Image, i int, rowRect tapRect) {
 		slot := items[i]
 		def, ok := GetItemDef(slot.ItemID)
 		if !ok {
@@ -41,13 +40,13 @@ func (s *BattleScene) drawItemSubMenu(screen *ebiten.Image) {
 			labelCol = uiColorSelect
 		}
 
-		// 1行は2段で、上の段に名前、下の段の右に個数を置く。
-		s.drawBattleRowBox(dst, rowRect, selected, itemFace)
+		// 1マスは2段で、上の段に名前、下の段の右に個数を置く。
+		drawBattleRowBox(dst, rowRect, selected)
 		nameX, nameY := battleListNamePoint(rowRect)
 		count := fmt.Sprintf("x%d", slot.Count)
 		drawTextAligned(dst, def.Name, itemFace, nameX, nameY, labelCol, text.AlignStart, text.AlignCenter)
 		// 個数は右端をそろえる(桁が変わっても一の位が動かない)。
-		drawTextAligned(dst, count, countFace, battleRowCountRight(windowX), rowRect.y+battleSubLowerLineY, labelCol, text.AlignEnd, text.AlignCenter)
+		drawTextAligned(dst, count, countFace, battleRowCountRight(rowRect), rowRect.y+battleSubLowerLineY, labelCol, text.AlignEnd, text.AlignCenter)
 	})
 }
 

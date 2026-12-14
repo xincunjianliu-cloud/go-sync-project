@@ -263,9 +263,19 @@ func (s *BattleScene) drawResultPanel(screen *ebiten.Image) {
 	}
 }
 
+// drawBottomDescription は左下の説明の文を描く。仲間の名前やHP・MPの数字と
+// 同じく黒い縁取りを付けて、どんな背景の上でも読めるようにする。文字の下端は
+// コマンドの箱の下端にそろえる。
 func (s *BattleScene) drawBottomDescription(screen *ebiten.Image, desc string) {
-	drawText(screen, desc, s.game.FontFace(descFontSize), descX, descY, uiColorText)
+	if desc == "" {
+		return
+	}
+	descGlyphs = text.AppendGlyphs(descGlyphs[:0], desc, s.game.FontFace(descFontSize), &text.LayoutOptions{SecondaryAlign: text.AlignEnd})
+	drawOutlinedGlyphs(screen, descGlyphs, descX, descBottomY, 1, uiColorText, color.RGBA{0, 0, 0, 255})
 }
+
+// descGlyphs はdrawBottomDescriptionが使い回す文字の並び。
+var descGlyphs []text.Glyph
 
 func scaleAlpha(c color.RGBA, factor float64) color.RGBA {
 	c.A = uint8(float64(c.A) * factor)
@@ -274,13 +284,13 @@ func scaleAlpha(c color.RGBA, factor float64) color.RGBA {
 
 // drawStatusValue はHPやMPの「今の値 / 最大値」を縁取り付きで描く。数字の下端が
 // inkBottomの1ピクセル上に来るようにする。
-func drawStatusValue(screen *ebiten.Image, g *Game, x, inkBottom float64, current, maximum int, alpha float64, textColor color.RGBA) {
-	const restOffsetY = 2.5
+func drawStatusValue(screen *ebiten.Image, g *Game, layout statusLayout, x, inkBottom float64, current, maximum int, alpha float64, textColor color.RGBA) {
+	restOffsetY := 2.5 * layout.valueSmall / statusValueFontSizeSmall
 	curStr := strconv.Itoa(current)
-	faceLarge := g.FontFace(statusValueFontSizeLarge)
+	faceLarge := g.FontFace(layout.valueLarge)
 	statusGlyphs = text.AppendGlyphs(statusGlyphs[:0], curStr, faceLarge, nil)
 	split := len(statusGlyphs)
-	statusGlyphs = text.AppendGlyphs(statusGlyphs, fmt.Sprintf(" / %d", maximum), g.FontFace(statusValueFontSizeSmall), nil)
+	statusGlyphs = text.AppendGlyphs(statusGlyphs, fmt.Sprintf(" / %d", maximum), g.FontFace(layout.valueSmall), nil)
 	cur, rest := statusGlyphs[:split], statusGlyphs[split:]
 
 	_, curBottom, _ := glyphsInkY(cur)
@@ -319,15 +329,34 @@ func drawSlantedStatusBar(screen *ebiten.Image, x, y, w, h, slant, ratio float64
 // plain fade multiplier (intro fade-in in battle, dead-row dimming in the
 // menu); isDead switches the bar palette to gray and the value text to
 // valueColor, matching the original battle behavior.
-func drawStatusBox(screen *ebiten.Image, g *Game, sx, sy float64, hp, maxHP, mp, maxMP int, alpha float64, valueColor color.RGBA, isDead bool) {
+// statusLayout は、HP・MPの数字の大きさ、バーの太さ、名前の位置からバーまでの
+// ずれ。メニュー(menuStatusLayout)と戦闘(battleStatusLayout)で違う。
+type statusLayout struct {
+	valueLarge, valueSmall float64 // 今の値と「 / 最大値」の文字の大きさ
+	barH                   float64
+	hpBarY, mpBarY         float64
+}
+
+var (
+	menuStatusLayout = statusLayout{
+		valueLarge: statusValueFontSizeLarge, valueSmall: statusValueFontSizeSmall,
+		barH: statusBarH, hpBarY: statusHPBarY, mpBarY: statusMPBarY,
+	}
+	battleStatusLayout = statusLayout{
+		valueLarge: battleStatusValueFontSizeLarge, valueSmall: battleStatusValueFontSizeSmall,
+		barH: battleStatusBarH, hpBarY: battleStatusHPBarY, mpBarY: battleStatusMPBarY,
+	}
+)
+
+func drawStatusBox(screen *ebiten.Image, g *Game, layout statusLayout, sx, sy, w float64, hp, maxHP, mp, maxMP int, alpha float64, valueColor color.RGBA, isDead bool) {
 	hpPalette := statusBarPalette{fill: color.RGBA{75, 171, 120, 255}, empty: color.RGBA{20, 50, 30, 255}}
 	mpPalette := statusBarPalette{fill: color.RGBA{75, 105, 171, 255}, empty: color.RGBA{20, 30, 55, 255}}
 	if isDead {
 		hpPalette = deadStatusBarPalette
 		mpPalette = deadStatusBarPalette
 	}
-	drawStatusGaugeRow(screen, g, sx, sy+statusHPBarY, hp, maxHP, alpha, valueColor, hpPalette)
-	drawStatusGaugeRow(screen, g, sx, sy+statusMPBarY, mp, maxMP, alpha, valueColor, mpPalette)
+	drawStatusGaugeRow(screen, g, layout, sx, sy+layout.hpBarY, w, hp, maxHP, alpha, valueColor, hpPalette)
+	drawStatusGaugeRow(screen, g, layout, sx, sy+layout.mpBarY, w, mp, maxMP, alpha, valueColor, mpPalette)
 }
 
 type statusBarPalette struct{ fill, empty color.RGBA }
@@ -335,13 +364,13 @@ type statusBarPalette struct{ fill, empty color.RGBA }
 var deadStatusBarPalette = statusBarPalette{fill: color.RGBA{90, 90, 90, 255}, empty: color.RGBA{30, 30, 30, 255}}
 
 // drawStatusGaugeRow はHPまたはMPの「数値＋斜めバー」1行ぶんを描く。
-func drawStatusGaugeRow(screen *ebiten.Image, g *Game, sx, barY float64, cur, maxVal int, alpha float64, valueColor color.RGBA, pal statusBarPalette) {
+func drawStatusGaugeRow(screen *ebiten.Image, g *Game, layout statusLayout, sx, barY, w float64, cur, maxVal int, alpha float64, valueColor color.RGBA, pal statusBarPalette) {
 	ratio := 0.0
 	if maxVal > 0 {
 		ratio = min(float64(cur)/float64(maxVal), 1.0)
 	}
-	drawStatusValue(screen, g, sx+statusValueOffsetX, barY-statusValueGapAboveBar, cur, maxVal, alpha, valueColor)
-	drawSlantedStatusBar(screen, sx, barY, statusBlockW, statusBarH, statusBarSlant, ratio,
+	drawStatusValue(screen, g, layout, sx+statusValueOffsetX, barY-statusValueGapAboveBar, cur, maxVal, alpha, valueColor)
+	drawSlantedStatusBar(screen, sx, barY, w, layout.barH, statusBarSlant, ratio,
 		scaleAlpha(pal.fill, alpha), scaleAlpha(pal.empty, alpha))
 }
 
@@ -354,7 +383,7 @@ func drawStatusGaugeRow(screen *ebiten.Image, g *Game, sx, barY float64, cur, ma
 // reuses these same constants directly instead of defining its own
 // equivalents, so this must not be computed ad hoc elsewhere.
 func partyNamePosition(i int) (float64, float64) {
-	return partyNameBaseX + float64(i)*(statusBlockW+statusBlockGap), partyNameBaseY
+	return partyNameBaseX + float64(i)*(battleStatusBlockW+battleStatusBlockGap), partyNameBaseY
 }
 
 // Everything below is an individual offset relative to the name's draw
@@ -375,6 +404,9 @@ const (
 	namePlateMyTurnOffsetY = -70.0
 )
 
+// battleNamePlateScaleX は、戦闘で名前の下の線と自分の番の光を横に縮める倍率。
+const battleNamePlateScaleX = battleStatusBlockW / statusBlockW
+
 func (s *BattleScene) drawPartyName(screen *ebiten.Image, i int, xPos, winY, alpha float64) {
 	baseX := xPos
 	baseY := winY
@@ -391,13 +423,16 @@ func (s *BattleScene) drawPartyName(screen *ebiten.Image, i int, xPos, winY, alp
 		lineImg = s.game.NameDeadImg
 	}
 
+	// 名前の下の線の絵は、メニューの幅(statusBlockW)に合わせて描いてあるので、
+	// 戦闘の細いステータスに合わせて横だけ縮める。
 	op := &ebiten.DrawImageOptions{}
-	op.GeoM.Translate(baseX+namePlateLineOffsetX, baseY+namePlateLineOffsetY)
+	op.GeoM.Scale(battleNamePlateScaleX, 1)
+	op.GeoM.Translate(baseX+namePlateLineOffsetX*battleNamePlateScaleX, baseY+namePlateLineOffsetY)
 	op.ColorScale.ScaleAlpha(float32(alpha))
 	screen.DrawImage(lineImg, op)
 
 	nameCol.A = uint8(float64(nameCol.A) * alpha)
-	glyphs := text.AppendGlyphs(nil, PlayerNames[i], s.game.FontFace(partyNameFontSize), nil)
+	glyphs := text.AppendGlyphs(nil, PlayerNames[i], s.game.FontFace(battlePartyNameFontSize), nil)
 	drawOutlinedGlyphs(screen, glyphs, baseX+partyNameOffsetX, baseY+partyNameOffsetY, 1, nameCol, color.RGBA{0, 0, 0, uint8(255 * alpha)})
 
 	s.drawPartyStatIcons(screen, i, baseX+partyNameOffsetX+statIconOffsetX, baseY+partyNameOffsetY, alpha)
@@ -418,7 +453,8 @@ func (s *BattleScene) drawMyTurnOverlay(screen *ebiten.Image) {
 
 	xPos, winY := partyNamePosition(i)
 	op := &ebiten.DrawImageOptions{}
-	op.GeoM.Translate(xPos+namePlateMyTurnOffsetX, winY+namePlateMyTurnOffsetY)
+	op.GeoM.Scale(battleNamePlateScaleX, 1)
+	op.GeoM.Translate(xPos+namePlateMyTurnOffsetX*battleNamePlateScaleX, winY+namePlateMyTurnOffsetY)
 	op.ColorScale.ScaleAlpha(float32(s.statusBarAlpha()))
 	screen.DrawImage(s.game.NameMyTurnImg, op)
 }

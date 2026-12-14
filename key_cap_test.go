@@ -71,16 +71,21 @@ func TestKeyCapsStayInPlace(t *testing.T) {
 		t.Errorf("Mのキー%vが画面から出るか、メニューボタンに重なる", m)
 	}
 
-	// 戦闘のコマンドの数字(名前の左): コマンドの箱の中に、選択中の枠線(2px)に
-	// かからず、間を1px以上あけて収まる。
+	// 戦闘のコマンドの数字(箱の左端からbattleCommandKeyInsetX、その右に名前):
+	// コマンドの箱の中に、選択中の枠線(3px)にかからず、間を1px以上あけて収まり、
+	// いちばん長い名前も箱の中に収まる。
 	s := &BattleScene{game: g, gaugeUnlocked: true}
-	for row := range s.battleCommandList() {
-		rowRect := battleCommandRowAt(row)
-		nx, ny := battleListNamePoint(rowRect)
-		r := drawKeyCap(dst, g, strconv.Itoa(row+1), battleCommandKeyFontSize, nx, ny, uiColorText, text.AlignStart, text.AlignCenter)
-		box := battleRowBoxRect(rowRect)
-		if inner := (tapRect{x: box.x + 3, y: box.y + 3, w: box.w - 6, h: box.h - 6}); !rectInside(r, inner) {
+	for row, cmd := range s.battleCommandList() {
+		box := battleRowBoxRect(s.battleCommandCell(row))
+		key := strconv.Itoa(row + 1)
+		inner := tapRect{x: box.x + 4, y: box.y + 4, w: box.w - 8, h: box.h - 8}
+		r := drawKeyCap(dst, g, key, battleCommandKeyFontSize, box.x+battleCommandKeyInsetX, box.y+box.h/2, uiColorText, text.AlignStart, text.AlignCenter)
+		if !rectInside(r, inner) {
 			t.Errorf("%d番目のコマンドの数字キー%vが箱%vの枠線にかかるか、はみ出す", row+1, r, box)
+		}
+		w := keyedLabelWidth(g, key, battleCommandKeyFontSize, battleCommandLabel(cmd), battleCommandFontSize, true)
+		if right := box.x + battleCommandKeyInsetX + w; right > inner.x+inner.w {
+			t.Errorf("%d番目のコマンド「%s」の右端%.0fが箱%vからはみ出す", row+1, battleCommandLabel(cmd), right, box)
 		}
 	}
 

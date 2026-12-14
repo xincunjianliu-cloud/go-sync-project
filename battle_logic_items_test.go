@@ -1,9 +1,6 @@
 package main
 
-import (
-	"math"
-	"testing"
-)
+import "testing"
 
 func TestFirstValidTarget(t *testing.T) {
 	valid := func(i int) bool { return i == 1 || i == 3 }
@@ -15,16 +12,15 @@ func TestFirstValidTarget(t *testing.T) {
 	}
 }
 
-// スクロールバーは、見えている行の上端から下端までで、画面の中に収まる。
+// スクロールバーは、見えている段の上端から下端までで、画面の中に収まる。
 func TestBattleItemScrollBarTrackMatchesVisibleRows(t *testing.T) {
-	scene := &BattleScene{game: &Game{}}
-
-	rows := scene.battleItemVisibleRows(10)
-	_, trackY, trackHeight, _, _, ok := scene.battleItemScrollBarGeometry(10, 0, rows)
+	const count = 10
+	_, trackY, trackHeight, _, _, ok := battleSubGrid.scrollBar(count, 0)
 	if !ok {
 		t.Fatal("scrollbar hidden when items overflow")
 	}
-	first, last := battleListBoxAt(0), battleListBoxAt(rows-1)
+	first := battleSubGrid.cellAt(count, 0, 0)
+	last := battleSubGrid.cellAt(count, battleSubGrid.visibleLines(count)*battleSubGrid.cols-1, 0)
 	if trackY != first.y || trackY+trackHeight != last.y+last.h {
 		t.Errorf("battle scrollbar track = y %.1f〜%.1f, want %.1f〜%.1f",
 			trackY, trackY+trackHeight, first.y, last.y+last.h)
@@ -181,46 +177,16 @@ func TestBattleItemRemainsSelectedOnNextPlayerMenu(t *testing.T) {
 	}
 }
 
-func TestBattleItemListOnlyCountsRowsVisibleOnScreen(t *testing.T) {
-	const panelTop, panelBottom = battleSubPanelTop, float64(gameHeight)
-	rows := visibleBattleItemRowCount(len(ItemDatabase), panelTop, panelBottom)
-	// 画面の下に丸ごと入る行の数。
-	if want := int(math.Floor((panelBottom - panelTop - battleSubListTopPad) / battleSubRowHeight)); rows != want {
-		t.Fatalf("visible battle item rows = %d, want %d", rows, want)
-	}
-	lastItemIndex := len(ItemDatabase) - 1
-	start := max(0, lastItemIndex-rows+1)
-	if start+rows != len(ItemDatabase) {
-		t.Fatalf("visible range [%d, %d) does not include last item", start, start+rows)
-	}
-}
-
-func TestBattleItemVisibleRangeHonorsScrollbarPosition(t *testing.T) {
-	scene := &BattleScene{game: &Game{}}
-	rows := visibleBattleItemRowCount(12, battleSubPanelTop, float64(gameHeight))
-	scene.itemFirstVisible = 3
-	scene.itemIndex = scene.itemFirstVisible + rows/2
-
-	first, last := scene.battleItemVisibleRange(12)
-	if first != scene.itemFirstVisible || last != scene.itemFirstVisible+rows {
-		t.Errorf("visible range after scrollbar move = [%d, %d), want [%d, %d)",
-			first, last, scene.itemFirstVisible, scene.itemFirstVisible+rows)
-	}
-}
-
 func TestBattleItemPointHitTestMatchesFractionalScroll(t *testing.T) {
-	scene := &BattleScene{
-		game:       &Game{},
-		itemScroll: scrollView{offset: 1.5},
+	// 1.5段ぶんスクロールしているので、一覧の上端から0.6段の所は2段目(0.6+1.5=2.1)。
+	// 左の列なら4番目、右の列なら5番目。
+	vp := battleSubGrid.viewport(12)
+	y := vp.y + 0.6*battleSubRowHeight
+	if got, ok := battleSubGrid.indexAt(12, 1.5, touchPoint{vp.x + 10, y}); !ok || got != 4 {
+		t.Fatalf("fractional-scroll hit (left) = (%d, %t), want (4, true)", got, ok)
 	}
-	viewport := scene.battleItemListViewport(12)
-	// 1.5行ぶんスクロールしているので、一覧の上端から0.6行の所は2番目(0.6+1.5=2.1)。
-	point := touchPoint{
-		x: viewport.x + 10,
-		y: viewport.y + 0.6*battleSubRowHeight,
-	}
-	if got, ok := scene.hitTestBattleItemPoint(12, point); !ok || got != 2 {
-		t.Fatalf("fractional-scroll hit = (%d, %t), want (2, true)", got, ok)
+	if got, ok := battleSubGrid.indexAt(12, 1.5, touchPoint{vp.x + vp.w - 10, y}); !ok || got != 5 {
+		t.Fatalf("fractional-scroll hit (right) = (%d, %t), want (5, true)", got, ok)
 	}
 }
 

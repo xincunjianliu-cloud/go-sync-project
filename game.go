@@ -188,6 +188,10 @@ type Game struct {
 
 	IsDashing bool
 
+	// BattleAuto は雑魚戦のオート(battle_auto.go)のON/OFF。ゲームを閉じるまで
+	// 次の戦闘にも引き継ぐ(セーブはしない)。
+	BattleAuto bool
+
 	MobileMode bool
 
 	Inventory     []InventorySlot

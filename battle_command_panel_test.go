@@ -4,8 +4,6 @@ import (
 	"slices"
 	"strconv"
 	"testing"
-
-	"github.com/hajimehoshi/ebiten/v2/text/v2"
 )
 
 // 巻き戻しは、ゲージの仕組みが解禁されてからコマンドの枠に並ぶ。
@@ -21,69 +19,88 @@ func TestBattleCommandListRewindOnlyWhenUnlocked(t *testing.T) {
 	}
 }
 
-// 全部のコマンドが枠の中に収まり、いちばん下の行も画面から出ない。
-func TestBattleCommandRowsFit(t *testing.T) {
+// コマンドは3列×2段で、6つ全部がスクロールせずに見える。どのマスも画面の中で、
+// PCで名前の左に出す数字キー(キーの形)と名前が、箱の中に収まる。
+func TestBattleCommandCellsFit(t *testing.T) {
 	g := gameWithFont(t)
-	s := &BattleScene{game: g, gaugeUnlocked: true}
-	cmds := s.battleCommandList()
-	for row, cmd := range cmds {
-		box := battleRowBoxRect(battleCommandRowAt(row))
-		x, _ := battleListNamePoint(battleCommandRowAt(row))
-		// PCでは名前の左に数字キー(キーの形)が入り、名前はその分右にずれる。
-		keyW, _ := keyCapSize(g, strconv.Itoa(row+1), battleCommandKeyFontSize)
-		x += keyW + battleCommandKeyGapX
-		if right := x + text.Advance(battleCommandLabel(cmd), g.FontFace(battleCommandFontSize)); right > box.x+box.w-battleRowCountRightInset {
-			t.Errorf("「%s」の右端%.0fが箱からはみ出す", battleCommandLabel(cmd), right)
+	for _, unlocked := range []bool{false, true} {
+		s := &BattleScene{game: g, gaugeUnlocked: unlocked}
+		cmds := s.battleCommandList()
+		if lines := battleCommandGrid.lines(len(cmds)); lines != 2 || battleCommandGrid.visibleLines(len(cmds)) != lines {
+			t.Errorf("コマンド%d個が%d段で、全部見えていない", len(cmds), lines)
+		}
+		if _, _, _, _, _, ok := battleCommandGrid.scrollBar(len(cmds), 0); ok {
+			t.Error("コマンドにスクロールバーが出る")
+		}
+		for row, cmd := range cmds {
+			cell := s.battleCommandCell(row)
+			if cell.x < 0 || cell.y < 0 || cell.x+cell.w > gameWidth || cell.y+cell.h > gameHeight {
+				t.Errorf("「%s」のマス%vが画面から出る", battleCommandLabel(cmd), cell)
+			}
+			box := battleRowBoxRect(cell)
+			w := keyedLabelWidth(g, strconv.Itoa(row+1), battleCommandKeyFontSize, battleCommandLabel(cmd), battleCommandFontSize, true)
+			if w > box.w-battleRowBoxBorderSel*2-8 {
+				t.Errorf("「%s」の幅%.0fが箱(%.0f)に入らない", battleCommandLabel(cmd), w, box.w)
+			}
 		}
 	}
-	if last := battleCommandRowAt(battleListVisibleRows(len(cmds)) - 1); last.y+last.h > gameHeight {
-		t.Errorf("見えるいちばん下のコマンドの下端%.0fが画面の外に出る", last.y+last.h)
-	}
 }
 
-// コマンド・スキル・アイテムの名前は、全部同じ文字の大きさで、箱の中の同じ位置。
-func TestBattleListNamesSameFontSize(t *testing.T) {
-	if battleCommandFontSize != battleSubSkillFontSize || battleSubSkillFontSize != battleSubItemFontSize {
-		t.Errorf("名前の大きさがそろっていない(コマンド%v、スキル%v、アイテム%v)", battleCommandFontSize, battleSubSkillFontSize, battleSubItemFontSize)
-	}
-	row := battleListBoxAt(1)
-	x, y := battleListNamePoint(row)
-	if x-row.x != battleSubTextLocalX || y-row.y != battleSubUpperLineY {
-		t.Errorf("名前の位置(%.0f, %.0f)が、箱の左上から(%v, %v)になっていない", x-row.x, y-row.y, battleSubTextLocalX, battleSubUpperLineY)
-	}
-}
-
-// コマンド・スキル・アイテムの一覧は4行まで見せ、それより多いとスクロールバーが出る。
-func TestBattleListsShowAtMostFourRows(t *testing.T) {
-	if got := battleListVisibleRows(6); got != 4 {
-		t.Errorf("6行の一覧で見える行 = %d, want 4", got)
-	}
-	if got := battleListVisibleRows(3); got != 3 {
-		t.Errorf("3行の一覧で見える行 = %d, want 3", got)
-	}
-	if _, _, _, _, _, ok := battleListScrollBar(5, 0); !ok {
-		t.Error("5行の一覧にスクロールバーが出ない")
-	}
-	if _, _, _, _, _, ok := battleListScrollBar(4, 0); ok {
-		t.Error("4行の一覧にスクロールバーが出る")
-	}
-
-	// スクロールした一覧で、見えている一番上の行を押すと、その行が選ばれる。
-	var v scrollView
-	battleListScrollTo(&v, 5, 6)
-	if v.offset != 2 {
-		t.Fatalf("6行目を見せたときのスクロール = %v, want 2", v.offset)
-	}
-	top := battleListViewport(6)
-	if row, ok := battleListRowAt(6, v.offset, touchPoint{top.x + 10, top.y + 10}); !ok || row != 2 {
-		t.Errorf("見えている一番上を押した行 = %d(%v), want 2", row, ok)
-	}
-
-	// コマンドを開くと、選んでいるコマンド(にげる)が見える所までスクロールしている。
+// スマホでも押しやすいよう、コマンドのマスは大きい。横向きのスマホでは画面が
+// 0.72倍ほどに縮むので、高さ62以上で約44pt(押しやすいとされる大きさ)になる。
+func TestBattleCommandCellsLargeEnoughForFingers(t *testing.T) {
 	s := &BattleScene{game: &Game{}, gaugeUnlocked: true}
-	s.lastCommandIndex[0] = cmdFlee
-	s.openPlayerMenu(0)
-	if s.commandScroll.offset != 2 {
-		t.Errorf("にげるを選んで開いたときのスクロール = %v, want 2", s.commandScroll.offset)
+	cell := s.battleCommandCell(0)
+	if cell.h < 62 || cell.w < 100 {
+		t.Errorf("コマンドのマス%.0fx%.0fが小さい", cell.w, cell.h)
+	}
+}
+
+// 上下左右のキーでマス目の中を動く。端では止まり、下の段の同じ列にマスが
+// 無ければ、下の段の最後のマスへ。
+func TestBattleGridMove(t *testing.T) {
+	g := battleCommandGrid
+	cases := []struct {
+		from, count int
+		dir         menuDir
+		want        int
+	}{
+		{0, 6, menuDirRight, 1},
+		{2, 6, menuDirRight, 2}, // 右端
+		{3, 6, menuDirLeft, 3},  // 左端
+		{1, 6, menuDirDown, 4},
+		{4, 6, menuDirUp, 1},
+		{1, 6, menuDirUp, 1},    // 上端
+		{4, 6, menuDirDown, 4},  // 下端
+		{2, 5, menuDirDown, 4},  // 下の段の同じ列が無い
+		{4, 5, menuDirRight, 4}, // 右にマスが無い
+	}
+	for _, c := range cases {
+		menuKeys = menuKeyRepeat{}
+		menuKeys.ticks[c.dir] = 1
+		i := c.from
+		g.move(&i, c.count)
+		if i != c.want {
+			t.Errorf("%d個の%d番目から%vへ = %d, want %d", c.count, c.from, c.dir, i, c.want)
+		}
+	}
+	menuKeys = menuKeyRepeat{}
+}
+
+// 押した所のマスが選ばれる。マスとマスの間(箱の外)を押しても外れない。
+func TestBattleGridIndexAt(t *testing.T) {
+	g := battleCommandGrid
+	for i := range 6 {
+		cell := g.cellAt(6, i, 0)
+		for _, p := range []touchPoint{{cell.x + 1, cell.y + 1}, {cell.x + cell.w/2, cell.y + cell.h/2}, {cell.x + cell.w - 1, cell.y + cell.h - 1}} {
+			if got, ok := g.indexAt(6, 0, p); !ok || got != i {
+				t.Errorf("%d番目のマスの%vを押した = %d(%v)", i, p, got, ok)
+			}
+		}
+	}
+	// 5個のときの右下の空いたマスは、どれでもない。
+	empty := g.cellAt(6, 5, 0)
+	if _, ok := g.indexAt(5, 0, touchPoint{empty.x + 10, empty.y + 10}); ok {
+		t.Error("空いたマスを押してもコマンドが選ばれる")
 	}
 }

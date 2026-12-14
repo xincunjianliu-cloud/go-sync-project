@@ -24,6 +24,10 @@ func (s *BattleScene) updateItemMenu(dt float64) {
 		s.battlePhase = phasePlayerMenu
 		return
 	}
+	// 下のコマンドを押したら、そちらに切り替える。
+	if s.updateSubWindowCommandTap(cmdItem) {
+		return
+	}
 
 	items := s.battleUsableItems()
 	if len(items) == 0 {
@@ -37,25 +41,24 @@ func (s *BattleScene) updateItemMenu(dt float64) {
 		s.itemIndex = 0
 	}
 
-	if moveListIndex(&s.itemIndex, menuStepY(), len(items)) {
+	n := len(items)
+	if battleSubGrid.move(&s.itemIndex, n) {
 		s.game.Audio.PlaySEByKey("cursor")
 	}
-	visibleRows := s.battleItemVisibleRows(len(items))
-	s.itemScroll.showRow(s.itemIndex, visibleRows, len(items))
-	scroll := s.itemScroll.update(dt, s.battleItemScrollArea(len(items)))
-	s.itemFirstVisible = int(s.itemScroll.offset)
+	battleSubGrid.showIndex(&s.itemScroll, s.itemIndex, n)
+	scroll := s.itemScroll.update(dt, battleSubGrid.scrollArea(&s.itemScroll, n))
 	if scroll.moved {
-		s.itemIndex = s.itemScroll.visibleRow(s.itemIndex, visibleRows, len(items))
+		s.itemIndex = battleSubGrid.visibleIndex(&s.itemScroll, s.itemIndex, n)
 	}
 	if scroll.busy {
 		return
 	}
 	tappedIdx, tappedOk := -1, false
 	if scroll.tapped {
-		tappedIdx, tappedOk = s.hitTestBattleItemPoint(len(items), scroll.tap)
+		tappedIdx, tappedOk = battleSubGrid.indexAt(n, s.itemScroll.offset, scroll.tap)
 	}
 	tapped := tapSelectOrConfirm(tappedIdx, tappedOk, &s.itemIndex, s.game.Audio)
-	if !tappedOk && s.isTapOutsideBattleSubPanel() {
+	if !tappedOk && isTapOutsideBattleSubWindow() {
 		s.game.Audio.PlaySEByKey("cancel")
 		s.battlePhase = phasePlayerMenu
 		return
@@ -81,15 +84,6 @@ func (s *BattleScene) updateItemMenu(dt float64) {
 		s.itemTargetIndex = firstValidItemTarget(s.game, def, s.lastItemTarget[s.waitingActor])
 	}
 	s.battlePhase = phaseItemTarget
-}
-
-func (s *BattleScene) battleItemVisibleRows(itemCount int) int {
-	return battleListVisibleRows(itemCount)
-}
-
-func (s *BattleScene) battleItemScrollArea(itemCount int) scrollArea {
-	s.itemFirstVisible = int(s.itemScroll.offset)
-	return battleListScrollArea(&s.itemScroll, itemCount)
 }
 
 func (s *BattleScene) updateItemTargetSelect() {

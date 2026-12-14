@@ -364,7 +364,7 @@ func (m *MenuScene) drawContent(screen *ebiten.Image) {
 			valueColor = uiColorDead
 		}
 
-		drawStatusBox(screen, m.game, statusX, itemY,
+		drawStatusBox(screen, m.game, menuStatusLayout, statusX, itemY, statusBlockW,
 			m.game.PlayerHP[i], m.game.PlayerMaxHP[i],
 			m.game.PlayerMP[i], m.game.PlayerMaxMP[i],
 			alpha, valueColor, isDead)

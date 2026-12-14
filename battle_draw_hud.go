@@ -231,7 +231,7 @@ func (s *BattleScene) drawStatusBar(screen *ebiten.Image) {
 			valueColor = uiColorDead
 		}
 
-		drawStatusBox(screen, s.game, sx, sy,
+		drawStatusBox(screen, s.game, battleStatusLayout, sx, sy, battleStatusBlockW,
 			s.game.PlayerHP[i], s.game.PlayerMaxHP[i],
 			s.game.PlayerMP[i], s.game.PlayerMaxMP[i],
 			alpha, valueColor, isDead)
@@ -261,11 +261,13 @@ func (s *BattleScene) drawPartyStatIcons(screen *ebiten.Image, i int, x, y, alph
 		if net > 0 {
 			img = s.game.StatIconUpImgs[stat]
 		}
-		op := &ebiten.DrawImageOptions{}
+		scale := statIconH / float64(img.Bounds().Dy())
+		op := &ebiten.DrawImageOptions{Filter: ebiten.FilterLinear}
+		op.GeoM.Scale(scale, scale)
 		op.GeoM.Translate(x, y+statIconOffsetY)
 		op.ColorScale.ScaleAlpha(float32(alpha))
 		screen.DrawImage(img, op)
-		x += float64(img.Bounds().Dx()) + statIconGapX
+		x += float64(img.Bounds().Dx())*scale + statIconGapX
 	}
 }
 
@@ -328,7 +330,7 @@ func (s *BattleScene) drawGaugeTriangle(screen *ebiten.Image) {
 // mockup (field_tutorial.go): it renders the normal skill submenu into a
 // scratch buffer, then composites that buffer back onto screen scaled up by
 // battleSkillPanelScale around battleSkillPanelPivot (the panel's own right
-// edge) so the level number and its ▼ switch read more clearly while being
+// edge) so the level buttons read more clearly while being
 // explained, without pushing anything off the right edge of the screen.
 // Real battles keep drawing drawSkillSubMenu at normal size.
 func (s *BattleScene) drawSkillSubMenuEnlarged(screen *ebiten.Image) {
@@ -353,11 +355,11 @@ func (s *BattleScene) drawSkillSubMenu(screen *ebiten.Image) {
 
 	skillListFace := s.game.FontFace(battleSubSkillFontSize)
 	lvFace := s.game.FontFace(battleSubLevelFontSize)
-	arrowFace := s.game.FontFace(battleSkillLvArrowSize)
 	mpFace := s.game.FontFace(battleSubMPFontSize)
 
 	// 一覧は覚えているスキルだけを詰めて並べている。
-	drawBattleList(screen, s.battleSkillRowCount(p), s.skillScroll.offset, func(dst *ebiten.Image, row int, rowRect tapRect) {
+	drawBattleSubWindow(screen)
+	battleSubGrid.draw(screen, s.battleSkillRowCount(p), s.skillScroll.offset, func(dst *ebiten.Image, row int, rowRect tapRect) {
 		i, ok := s.game.SkillAtDisplayRow(p, row)
 		if !ok {
 			return
@@ -381,59 +383,53 @@ func (s *BattleScene) drawSkillSubMenu(screen *ebiten.Image) {
 			textCol = uiColorDisabled
 		}
 
-		s.drawBattleRowBox(dst, rowRect, selected, skillListFace)
+		drawBattleRowBox(dst, rowRect, selected)
 		nameX, nameY := battleListNamePoint(rowRect)
 		drawTextAligned(dst, sk.Name, skillListFace, nameX, nameY, textCol, text.AlignStart, text.AlignCenter)
 
-		// 下の段。左にMP、右に「Lv3」。選んでいる行で強化してあるスキルだけ、
-		// その右に▼(押すとレベルの一覧が開く)。
-		ctl := s.skillLevelControl(row)
-		drawTextAligned(dst, costText, mpFace, nameX, ctl.y, textCol, text.AlignStart, text.AlignCenter)
-		drawTextAligned(dst, skillLvText(lv), lvFace, ctl.lvRight, ctl.y, textCol, text.AlignEnd, text.AlignCenter)
-		if selected && curLv > 1 {
-			drawTextAligned(dst, skillLvDropdownArrow, arrowFace, ctl.arrowX, ctl.y, textCol, text.AlignCenter, text.AlignCenter)
+		// 下の段。左にMP、右にLvのボタン(強化していなければ「Lv1」と書くだけ)。
+		lowerY := rowRect.y + battleSubLowerLineY
+		drawTextAligned(dst, costText, mpFace, nameX, lowerY, textCol, text.AlignStart, text.AlignCenter)
+		if curLv <= 1 {
+			drawTextAligned(dst, skillLvText(1), lvFace, battleRowCountRight(rowRect), lowerY, textCol, text.AlignEnd, text.AlignCenter)
+			return
+		}
+		boxes, _ := s.skillLevelButtons(row, curLv)
+		for k, b := range boxes {
+			drawSkillLevelButton(dst, b, k+1, k+1 == lv, s.game.PlayerMP[p] < s.effectiveMPCost(sk.Levels[k].MPCost), lvFace)
 		}
 	})
-	s.drawSkillLevelDropdown(screen, p, skills)
 }
 
-// drawSkillLevelDropdown は、開いているレベルの一覧(Lv1〜今のレベル)を描く。
-// 使うレベルの行を、選んでいる箱と同じ色で示す。
-func (s *BattleScene) drawSkillLevelDropdown(screen *ebiten.Image, p int, skills []SkillDef) {
-	i := s.skillIndex
-	if !s.skillLvDropdownOpen || i < 0 || i >= len(skills) {
-		return
+// drawSkillLevelButton は、スキルのマスのLvのボタンを1つ描く。使うレベル
+// (chosen)は選んでいる箱と同じ色。MPが足りないレベルは文字を暗くする。
+func drawSkillLevelButton(dst *ebiten.Image, b tapRect, lv int, chosen, insufficient bool, face text.Face) {
+	fill, line, col := battleRowBoxFill, battleRowBoxLine, uiColorText
+	if chosen {
+		fill, line, col = battleRowBoxFillSel, battleRowBoxLineSel, uiColorSelect
 	}
-	curLv := s.skillCurrentLevel(p, i, skills)
-	if curLv <= 1 {
-		return
+	if insufficient {
+		col = uiColorDisabled
 	}
-	lv := min(max(s.skillLevelCursors[p][i], 1), curLv)
-	lvFace := s.game.FontFace(battleSkillLvDropdownFontSize)
-	rects := s.skillLevelDropdownRects(s.game.SkillDisplayRow(p, i), curLv)
-	all := tapRect{x: rects[0].x, y: rects[0].y, w: rects[0].w, h: rects[len(rects)-1].y + rects[len(rects)-1].h - rects[0].y}
-	fillRect(screen, all.x, all.y, all.w, all.h, battleRowBoxFill)
-	for k, r := range rects {
-		col := uiColorText
-		if k+1 == lv {
-			col = uiColorSelect
-			fillRect(screen, r.x, r.y, r.w, r.h, battleRowBoxFillSel)
-			strokeRectInside(screen, r, battleRowBoxBorder, battleRowBoxLineSel)
-		}
-		drawTextAligned(screen, skillLvText(k+1), lvFace, r.x+r.w/2, r.y+r.h/2, col, text.AlignCenter, text.AlignCenter)
-	}
-	strokeRectInside(screen, all, battleRowBoxBorder, battleRowBoxLine)
+	fillRect(dst, b.x, b.y, b.w, b.h, fill)
+	strokeRectInside(dst, b, battleRowBoxBorder, line)
+	drawTextAligned(dst, skillLvText(lv), face, b.x+b.w/2, b.y+b.h/2, col, text.AlignCenter, text.AlignCenter)
 }
 
 func (s *BattleScene) drawLogWindowBackground(screen *ebiten.Image) {
-	winX := 0.0
-	winW := float64(gameWidth)
-	winY := logPanelY
-	winH := 28.0
-	fillRect(screen, winX, winY, winW, winH, color.RGBA{0, 0, 0, 200})
+	drawLogBand(screen, 0, logPanelY, gameWidth, logBandH)
+}
+
+// logBandH はバトルログと説明の文の帯の高さ。
+const logBandH = 28.0
+
+// drawLogBand は、バトルログや説明の文の後ろに敷く帯(黒の半透明に、上下に
+// 白い線)を描く。
+func drawLogBand(screen *ebiten.Image, x, y, w, h float64) {
+	fillRect(screen, x, y, w, h, color.RGBA{0, 0, 0, 200})
 	borderColor := color.RGBA{255, 255, 255, 255}
-	fillRect(screen, winX, winY, winW, 1, borderColor)
-	fillRect(screen, winX, winY+winH-1, winW, 1, borderColor)
+	fillRect(screen, x, y, w, 1, borderColor)
+	fillRect(screen, x, y+h-1, w, 1, borderColor)
 }
 
 func (s *BattleScene) drawBattleMessage(screen *ebiten.Image) {

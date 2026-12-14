@@ -273,11 +273,17 @@ func (s *BattleScene) drawUI(screen *ebiten.Image) {
 		}
 	}
 
+	s.drawAutoBattleButton(screen)
+
 	switch s.battlePhase {
 	case phasePlayerMenu:
-		s.drawCommandPanel(screen)
-		s.drawBottomDescription(screen, s.playerMenuDescription())
+		// オートの間は、次のフレームで自動で決めるので、コマンドを一瞬も出さない。
+		if !s.autoBattleOn() {
+			s.drawCommandPanel(screen)
+			s.drawBottomDescription(screen, s.playerMenuDescription())
+		}
 	case phaseSkillMenu:
+		s.drawCommandPanel(screen)
 		s.drawSkillSubMenu(screen)
 		s.drawBottomDescription(screen, s.currentSkillDescription())
 	case phaseTargetSelect:
@@ -291,6 +297,7 @@ func (s *BattleScene) drawUI(screen *ebiten.Image) {
 		}
 		s.drawBottomDescription(screen, healDesc)
 	case phaseItemMenu:
+		s.drawCommandPanel(screen)
 		s.drawItemSubMenu(screen)
 		s.drawBottomDescription(screen, s.currentItemDescription())
 	case phaseItemTarget:
