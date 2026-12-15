@@ -173,7 +173,7 @@ const (
 	// every party member (not measured from each member's actual name width);
 	// statIconGapX is the separate, independently-tunable gap between
 	// consecutive icons.
-	// 絵(assets/images/battle/stat_*.png)は24×25pxで、名前の文字より大きいので、
+	// 絵(assets/images/battle/stat_icons/stat_*.png)は24×25pxで、名前の文字より大きいので、
 	// 高さがstatIconHになるように縮めて描く。名前の文字(上下1〜15px)と
 	// 真ん中の高さをそろえる。5つ並べても隣の人の名前にかからない。
 	statIconGapX    = 0.0

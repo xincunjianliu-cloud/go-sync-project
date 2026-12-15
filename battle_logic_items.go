@@ -174,20 +174,25 @@ func (s *BattleScene) applyItemToTargetInBattle(def ItemDef, target int) bool {
 	if def.NextActionCTReduction > 0 {
 		return s.game.PlayerHP[target] > 0
 	}
-	_, mpHealed, applied := applyItemEffect(s.game, def, target)
+	_, _, applied := applyItemEffect(s.game, def, target)
 	if def.CureDebuff {
 		s.PlayerDebuffs[target] = nil
 	}
+	// 数字は、満タンで切り捨てた分も含めたアイテムの回復量を出す。
+	displayHPHeal := def.HealHP + s.game.PlayerMaxHP[target]*def.HealHPPercent/100
+	displayMPHeal := 0
+	if !def.Revive && s.game.PlayerHP[target] > 0 {
+		displayMPHeal = def.HealMP + s.game.PlayerMaxMP[target]*def.HealMPPercent/100
+	}
 	if !applied {
-		// In battle, an HP restorative can still be spent as an action even
-		// when the target is already at full HP. Field use remains effect-only.
+		// In battle, an HP or MP restorative can still be spent as an action
+		// even when the target is already full. Field use remains effect-only.
 		if def.Revive || s.game.PlayerHP[target] <= 0 ||
-			(def.HealHP <= 0 && def.HealHPPercent <= 0) {
+			(displayHPHeal <= 0 && displayMPHeal <= 0) {
 			return false
 		}
 	}
 
-	displayHPHeal := def.HealHP + s.game.PlayerMaxHP[target]*def.HealHPPercent/100
 	x, y := s.partyPopPosition(target)
 	if displayHPHeal > 0 {
 		s.spawnDamagePop(DamagePop{
@@ -198,9 +203,9 @@ func (s *BattleScene) applyItemToTargetInBattle(def ItemDef, target int) bool {
 			IsHeal: true,
 		})
 	}
-	if mpHealed > 0 {
+	if displayMPHeal > 0 {
 		s.spawnDamagePop(DamagePop{
-			Value:  mpHealed,
+			Value:  displayMPHeal,
 			X:      x,
 			Y:      y - 15.0,
 			Vy:     -45.0,

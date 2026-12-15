@@ -57,6 +57,40 @@ func TestBattleCanUseHPItemAtFullHealth(t *testing.T) {
 	}
 }
 
+// 戦闘中は、MPが満タンの味方にもMP回復アイテムを使える。フィールドでは使えない。
+func TestBattleCanUseMPItemAtFullMP(t *testing.T) {
+	ether, ok := GetItemDef("ether")
+	if !ok {
+		t.Fatal("GetItemDef(ether) failed")
+	}
+	for _, mp := range []int{80, 75} {
+		g := &Game{}
+		g.PlayerHP[0], g.PlayerMaxHP[0] = 100, 100
+		g.PlayerMP[0], g.PlayerMaxMP[0] = mp, 80
+		scene := &BattleScene{game: g}
+		if !scene.applyItemToTargetInBattle(ether, 0) {
+			t.Fatalf("MP %d/80: battle MP item = unusable, want usable", mp)
+		}
+		if g.PlayerMP[0] != 80 {
+			t.Errorf("MP %d/80: MP after use = %d, want 80", mp, g.PlayerMP[0])
+		}
+		if len(scene.damagePops) != 1 || !scene.damagePops[0].IsMP || scene.damagePops[0].Value != ether.HealMP {
+			t.Errorf("MP %d/80: popups = %+v, want one MP popup with value %d", mp, scene.damagePops, ether.HealMP)
+		}
+	}
+
+	g := &Game{}
+	g.PlayerHP[0], g.PlayerMaxHP[0] = 100, 100
+	g.PlayerMP[0], g.PlayerMaxMP[0] = 80, 80
+	if _, _, applied := applyItemEffect(g, ether, 0); applied {
+		t.Error("field MP item at full MP = applied, want false")
+	}
+	g.PlayerHP[0] = 0
+	if (&BattleScene{game: g}).applyItemToTargetInBattle(ether, 0) {
+		t.Error("MP item on dead target = usable, want false")
+	}
+}
+
 func TestBattleItemHPNumberShowsConfiguredAmount(t *testing.T) {
 	tests := []struct {
 		name        string

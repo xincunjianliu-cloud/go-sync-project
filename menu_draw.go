@@ -29,7 +29,7 @@ const (
 	menuStatusIconOffsetY = 38.0
 )
 
-// 術者の印（assets/images/menu/術者の印.png と 術者選択中.png）を置く位置。
+// 術者の印（assets/images/menu/ui/術者の印.png と 術者選択中.png）を置く位置。
 // 顔アイコンの左上からのずれ。2枚とも同じ位置に置く。
 // 素材の大きさを変えたら、ここで位置を合わせる。
 const (
@@ -441,7 +441,7 @@ func dimMenuColor(c color.RGBA) color.RGBA {
 // dimMenuScale は沈ませるときの明るさ（元の色の何倍にするか）。画像（鍵など）にも使う。
 const dimMenuScale = 0.4
 
-// 鍵（assets/images/menu/鍵.png）の位置。未解放のレベルの数字の中心に画像の中心を
+// 鍵（assets/images/menu/ui/鍵.png）の位置。未解放のレベルの数字の中心に画像の中心を
 // 合わせたうえでのずれ。
 const (
 	skillLockOffsetX = 0.0

@@ -119,7 +119,7 @@ func TestListUnreferencedImages(t *testing.T) {
 	}
 	// 名前から実行中に決まるもの(立ち絵・会話の背景)。
 	dynamic := func(p string) bool {
-		return strings.HasPrefix(p, "assets/images/common/chara_") ||
+		return strings.HasPrefix(p, "assets/images/talk/portraits/chara_") ||
 			strings.HasPrefix(p, "assets/images/backgrounds/")
 	}
 

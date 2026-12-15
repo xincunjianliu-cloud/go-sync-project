@@ -59,10 +59,10 @@ const (
 	battleSubItemCountFontSize = 22.0
 	battleSubSkillFontSize     = battleListFontSize
 
-	// マスの右には、縦の真ん中に使うレベル「Lv2」を書き、強化してあるスキルは
-	// その上に▲(レベルを上げる)、下に▼(下げる)を置く(どのマスにも)。押すと
-	// そのスキルのレベルが1つ変わる(選んでいないマスなら、そのスキルも選ぶ。
-	// 決定はしない)。いちばん上・下のレベルでは、その向きの三角は暗くして効かない。
+	// マスの右には、縦の真ん中に使うレベル「Lv2」を書き、選んでいるスキルが強化
+	// してあれば、その上に▲(レベルを上げる)、下に▼(下げる)を置く。押すとレベルが
+	// 1つ変わる(決定はしない)。選んでいないスキルには▲▼を出さず、同じ所を押しても
+	// 選ぶだけ。いちばん上・下のレベルでは、その向きの三角は暗くして効かない。
 	// 「Lv2」の右端はアイテムの個数の右端(battleRowCountRight)にそろえる。
 	// スマホの指でも押しやすいよう、押せる範囲は三角より広く、横は数字の左
 	// battleSkillLvTapLeftからマスの右端まで、縦はマスの上半分が▲・下半分が▼。
@@ -386,13 +386,12 @@ func (s *BattleScene) skillCurrentLevel(p, i int, skills []SkillDef) int {
 }
 
 // setSkillLevelCursor は、選んでいるスキルを使うレベルをlvにする(変わったら音を出す)。
-func (s *BattleScene) setSkillLevelCursor(p, lv int) bool {
+func (s *BattleScene) setSkillLevelCursor(p, lv int) {
 	if s.skillLevelCursors[p][s.skillIndex] == lv {
-		return false
+		return
 	}
 	s.skillLevelCursors[p][s.skillIndex] = lv
 	s.playSkillLevelCursorSE(lv)
-	return true
 }
 
 // skillLevelCursor は、味方pのi番目のスキルを使うレベル(1〜強化してあるレベル)。
@@ -400,32 +399,26 @@ func (s *BattleScene) skillLevelCursor(p, i int, skills []SkillDef) int {
 	return min(max(s.skillLevelCursors[p][i], 1), s.skillCurrentLevel(p, i, skills))
 }
 
-// skillLevelTapped は、一覧の上で押して離した点ptが、見えているマスのLvの
-// ▲・▼なら、そのスキルの番号と、1つ上げた・下げたレベル(端ではそのまま)。
-func (s *BattleScene) skillLevelTapped(p int, skills []SkillDef, pt touchPoint) (idx, lv int, ok bool) {
-	count := s.battleSkillRowCount(p)
-	if !battleSubGrid.viewport(count).contains(pt) {
-		return -1, 0, false
+// skillLevelTapped は、一覧の上で押して離した点ptが、選んでいるスキルのLvの
+// ▲・▼なら、1つ上げた・下げたレベル(端ではそのまま)。選んでいないスキルには
+// ▲・▼が無いので、同じ所を押してもふつうにマスを押したことになる。
+func (s *BattleScene) skillLevelTapped(p int, skills []SkillDef, pt touchPoint) (lv int, ok bool) {
+	if !battleSubGrid.viewport(s.battleSkillRowCount(p)).contains(pt) {
+		return 0, false
 	}
-	for row := range count {
-		i, ok := s.game.SkillAtDisplayRow(p, row)
-		if !ok {
-			continue
-		}
-		curLv := s.skillCurrentLevel(p, i, skills)
-		if curLv <= 1 {
-			continue
-		}
-		lv := s.skillLevelCursor(p, i, skills)
-		_, _, up, down := s.skillLevelSpinner(row)
-		switch {
-		case up.contains(pt):
-			return i, min(lv+1, curLv), true
-		case down.contains(pt):
-			return i, max(lv-1, 1), true
-		}
+	curLv := s.skillCurrentLevel(p, s.skillIndex, skills)
+	if curLv <= 1 {
+		return 0, false
 	}
-	return -1, 0, false
+	lv = s.skillLevelCursor(p, s.skillIndex, skills)
+	_, _, up, down := s.skillLevelSpinner(s.game.SkillDisplayRow(p, s.skillIndex))
+	switch {
+	case up.contains(pt):
+		return min(lv+1, curLv), true
+	case down.contains(pt):
+		return max(lv-1, 1), true
+	}
+	return 0, false
 }
 
 const (

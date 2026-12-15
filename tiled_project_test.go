@@ -178,6 +178,10 @@ func listBattleBgNames() ([]string, error) {
 	}
 	var names []string
 	for _, e := range entries {
+		// いつもの背景は、何も選ばないときに使うものなので一覧に出さない。
+		if e == path.Base(defaultBattleBgPath) {
+			continue
+		}
 		if strings.EqualFold(path.Ext(e), ".png") {
 			names = append(names, strings.TrimSuffix(e, path.Ext(e)))
 		}

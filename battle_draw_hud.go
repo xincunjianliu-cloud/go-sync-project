@@ -387,22 +387,19 @@ func (s *BattleScene) drawSkillSubMenu(screen *ebiten.Image) {
 		nameX, nameY := battleListNamePoint(rowRect)
 		drawTextAligned(dst, sk.Name, skillListFace, nameX, nameY, textCol, text.AlignStart, text.AlignCenter)
 
-		// 下の段の左にMP。右の縦の真ん中に使うレベル、強化してあればその上下に▲▼。
+		// 下の段の左にMP。右の縦の真ん中に使うレベル、選んでいて強化してあればその上下に▲▼。
 		lowerY := rowRect.y + battleSubLowerLineY
 		drawTextAligned(dst, costText, mpFace, nameX, lowerY, textCol, text.AlignStart, text.AlignCenter)
 		cx, cy, _, _ := s.skillLevelSpinner(row)
 		drawTextAligned(dst, skillLvText(lv), lvFace, cx, cy, textCol, text.AlignCenter, text.AlignCenter)
-		if curLv <= 1 {
+		if !selected || curLv <= 1 {
 			return
 		}
 		arrowCol := func(enabled bool) color.Color {
-			switch {
-			case !enabled:
-				return skillLevelArrowOffColor
-			case selected:
+			if enabled {
 				return uiColorSelect
 			}
-			return uiColorText
+			return skillLevelArrowOffColor
 		}
 		drawSkillLevelArrow(dst, cx, cy-battleSkillLvArrowDY, true, arrowCol(lv < curLv))
 		drawSkillLevelArrow(dst, cx, cy+battleSkillLvArrowDY, false, arrowCol(lv > 1))

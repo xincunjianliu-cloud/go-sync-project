@@ -325,42 +325,42 @@ func deferredAssetAssignments() []deferredAssetAssign {
 	}
 
 	// ---- フィールド段階: 歩く・会話・メニュー ----
-	add(assetTierField, "assets/images/field/player_walk.png", func(g *Game, img *ebiten.Image) {
+	add(assetTierField, "assets/images/field/characters/player_walk.png", func(g *Game, img *ebiten.Image) {
 		g.SpriteSheet = img
-		preloadedPlayerSprites["assets/images/field/player_walk.png"] = img
+		preloadedPlayerSprites["assets/images/field/characters/player_walk.png"] = img
 	})
 	for i := range 4 {
-		add(assetTierField, fmt.Sprintf("assets/images/field/bossスプライト_%d.png", i+1), func(g *Game, img *ebiten.Image) { g.BossSpriteSheets[i] = img })
+		add(assetTierField, fmt.Sprintf("assets/images/field/characters/bossスプライト_%d.png", i+1), func(g *Game, img *ebiten.Image) { g.BossSpriteSheets[i] = img })
 	}
-	add(assetTierField, "assets/images/field/map_name_banner.png", func(g *Game, img *ebiten.Image) { g.MapNameBannerImg = img })
-	add(assetTierField, "assets/images/common/window.png", func(g *Game, img *ebiten.Image) { g.WindowImg = img })
-	add(assetTierField, "assets/images/battle/log_entry_box.png", func(g *Game, img *ebiten.Image) { g.LogEntryImg = img })
-	add(assetTierField, "assets/images/field/調べる.png", func(g *Game, img *ebiten.Image) { g.ExamineIconImg = img })
-	add(assetTierField, "assets/images/field/現在地.png", func(g *Game, img *ebiten.Image) { g.MinimapPlayerIconImg = img })
-	add(assetTierField, "assets/images/field/目的地.png", func(g *Game, img *ebiten.Image) { g.MinimapObjectiveIconImg = img })
-	add(assetTierField, "assets/images/field/chest.png", func(g *Game, img *ebiten.Image) { g.ChestImg = img })
-	add(assetTierField, "assets/images/field/key_chest.png", func(g *Game, img *ebiten.Image) { g.KeyChestImg = img })
-	add(assetTierField, "assets/images/field/locked_wall.png", func(g *Game, img *ebiten.Image) { g.LockedWallImg = img })
-	add(assetTierField, "assets/images/field/lever.png", func(g *Game, img *ebiten.Image) { g.LeverImg = img })
-	add(assetTierField, "assets/images/field/push_block.png", func(g *Game, img *ebiten.Image) { g.BlockImg = img })
-	add(assetTierField, "assets/images/field/push_block_spot.png", func(g *Game, img *ebiten.Image) { g.BlockSpotImg = img })
-	add(assetTierField, "assets/images/field/block_door.png", func(g *Game, img *ebiten.Image) { g.BlockDoorImg = img })
+	add(assetTierField, "assets/images/field/ui/map_name_banner.png", func(g *Game, img *ebiten.Image) { g.MapNameBannerImg = img })
+	add(assetTierField, "assets/images/talk/window.png", func(g *Game, img *ebiten.Image) { g.WindowImg = img })
+	add(assetTierField, "assets/images/talk/log_entry_box.png", func(g *Game, img *ebiten.Image) { g.LogEntryImg = img })
+	add(assetTierField, "assets/images/field/ui/調べる.png", func(g *Game, img *ebiten.Image) { g.ExamineIconImg = img })
+	add(assetTierField, "assets/images/menu/ui/現在地.png", func(g *Game, img *ebiten.Image) { g.MinimapPlayerIconImg = img })
+	add(assetTierField, "assets/images/menu/ui/目的地.png", func(g *Game, img *ebiten.Image) { g.MinimapObjectiveIconImg = img })
+	add(assetTierField, "assets/images/field/objects/chest.png", func(g *Game, img *ebiten.Image) { g.ChestImg = img })
+	add(assetTierField, "assets/images/field/objects/key_chest.png", func(g *Game, img *ebiten.Image) { g.KeyChestImg = img })
+	add(assetTierField, "assets/images/field/objects/locked_wall.png", func(g *Game, img *ebiten.Image) { g.LockedWallImg = img })
+	add(assetTierField, "assets/images/field/objects/lever.png", func(g *Game, img *ebiten.Image) { g.LeverImg = img })
+	add(assetTierField, "assets/images/field/objects/push_block.png", func(g *Game, img *ebiten.Image) { g.BlockImg = img })
+	add(assetTierField, "assets/images/field/objects/push_block_spot.png", func(g *Game, img *ebiten.Image) { g.BlockSpotImg = img })
+	add(assetTierField, "assets/images/field/objects/block_door.png", func(g *Game, img *ebiten.Image) { g.BlockDoorImg = img })
 
 	for i := range 4 {
 		bossName := BossNames[i]
-		add(assetTierField, fmt.Sprintf("assets/images/common/chara_boss%d.png", i+1), func(g *Game, img *ebiten.Image) { g.CharaImgs[bossName] = img })
+		add(assetTierField, fmt.Sprintf("assets/images/talk/portraits/chara_boss%d.png", i+1), func(g *Game, img *ebiten.Image) { g.CharaImgs[bossName] = img })
 	}
 	for i := range partySize {
 		playerName := PlayerNames[i]
-		add(assetTierField, fmt.Sprintf("assets/images/common/chara_player_%d.png", i+1), func(g *Game, img *ebiten.Image) { g.CharaImgs[playerName] = img })
+		add(assetTierField, fmt.Sprintf("assets/images/talk/portraits/chara_player_%d.png", i+1), func(g *Game, img *ebiten.Image) { g.CharaImgs[playerName] = img })
 	}
 
-	add(assetTierField, "assets/images/menu/メニュー画面.png", func(g *Game, img *ebiten.Image) { g.MenuBgImg = img })
-	add(assetTierField, "assets/images/menu/術者の印.png", func(g *Game, img *ebiten.Image) { g.MenuCasterMarkImg = img })
-	add(assetTierField, "assets/images/menu/術者選択中.png", func(g *Game, img *ebiten.Image) { g.MenuCasterSelectImg = img })
-	add(assetTierField, "assets/images/menu/鍵.png", func(g *Game, img *ebiten.Image) { g.SkillLockImg = img })
+	add(assetTierField, "assets/images/menu/ui/メニュー画面.png", func(g *Game, img *ebiten.Image) { g.MenuBgImg = img })
+	add(assetTierField, "assets/images/menu/ui/術者の印.png", func(g *Game, img *ebiten.Image) { g.MenuCasterMarkImg = img })
+	add(assetTierField, "assets/images/menu/ui/術者選択中.png", func(g *Game, img *ebiten.Image) { g.MenuCasterSelectImg = img })
+	add(assetTierField, "assets/images/menu/ui/鍵.png", func(g *Game, img *ebiten.Image) { g.SkillLockImg = img })
 	for i := range partySize {
-		add(assetTierField, fmt.Sprintf("assets/images/menu/party_icon_%d.png", i+1), func(g *Game, img *ebiten.Image) { g.PartyIconImgs[i] = img })
+		add(assetTierField, fmt.Sprintf("assets/images/menu/party/party_icon_%d.png", i+1), func(g *Game, img *ebiten.Image) { g.PartyIconImgs[i] = img })
 	}
 	statusPortraitFiles := [4]string{
 		"protagonist_status.png",
@@ -369,10 +369,10 @@ func deferredAssetAssignments() []deferredAssetAssign {
 		"girl2_status.png",
 	}
 	for i := range partySize {
-		add(assetTierField, fmt.Sprintf("assets/images/menu/%s", statusPortraitFiles[i]), func(g *Game, img *ebiten.Image) { g.StatusPortraitImgs[i] = img })
+		add(assetTierField, fmt.Sprintf("assets/images/menu/party/%s", statusPortraitFiles[i]), func(g *Game, img *ebiten.Image) { g.StatusPortraitImgs[i] = img })
 	}
-	add(assetTierField, "assets/images/menu/セーブスロット選択中.png", func(g *Game, img *ebiten.Image) { g.SaveThumbFrameSelImg = img })
-	add(assetTierField, "assets/images/menu/セーブスロット.png", func(g *Game, img *ebiten.Image) { g.SaveThumbFrameImg = img })
+	add(assetTierField, "assets/images/menu/ui/セーブスロット選択中.png", func(g *Game, img *ebiten.Image) { g.SaveThumbFrameSelImg = img })
+	add(assetTierField, "assets/images/menu/ui/セーブスロット.png", func(g *Game, img *ebiten.Image) { g.SaveThumbFrameImg = img })
 
 	// ---- 戦闘段階 ----
 
@@ -387,33 +387,33 @@ func deferredAssetAssignments() []deferredAssetAssign {
 	}
 
 	for i := range 4 {
-		add(assetTierBattle, fmt.Sprintf("assets/images/battle/player_attack_%d.png", i+1), func(g *Game, img *ebiten.Image) { g.PlayerAttackSprites[i] = img })
+		add(assetTierBattle, fmt.Sprintf("assets/images/battle/players/player_attack_%d.png", i+1), func(g *Game, img *ebiten.Image) { g.PlayerAttackSprites[i] = img })
 	}
 
 	for i := range 4 {
-		add(assetTierBattle, fmt.Sprintf("assets/images/battle/timeline_p%d.png", i+1), func(g *Game, img *ebiten.Image) { g.TimelineIcons[i] = img })
-		add(assetTierBattle, fmt.Sprintf("assets/images/battle/timeline_p%d_large.png", i+1), func(g *Game, img *ebiten.Image) { g.TimelineIconsLarge[i] = img })
+		add(assetTierBattle, fmt.Sprintf("assets/images/battle/timeline/timeline_p%d.png", i+1), func(g *Game, img *ebiten.Image) { g.TimelineIcons[i] = img })
+		add(assetTierBattle, fmt.Sprintf("assets/images/battle/timeline/timeline_p%d_large.png", i+1), func(g *Game, img *ebiten.Image) { g.TimelineIconsLarge[i] = img })
 	}
 
-	add(assetTierBattle, "assets/images/battle/timeline_bar.png", func(g *Game, img *ebiten.Image) { g.TimelineBarImg = img })
-	add(assetTierBattle, "assets/images/battle/gauge.png", func(g *Game, img *ebiten.Image) { g.GaugeImg = img })
-	add(assetTierBattle, "assets/images/battle/goal.png", func(g *Game, img *ebiten.Image) { g.GoalImg = img })
-	add(assetTierBattle, "assets/images/battle/timeline_bar_vertical.png", func(g *Game, img *ebiten.Image) { g.TimelineBarVertImg = img })
-	add(assetTierBattle, "assets/images/battle/battle_bg.png", func(g *Game, img *ebiten.Image) { g.BattleBgImg = img })
+	add(assetTierBattle, "assets/images/battle/timeline/timeline_bar.png", func(g *Game, img *ebiten.Image) { g.TimelineBarImg = img })
+	add(assetTierBattle, "assets/images/battle/ui/gauge.png", func(g *Game, img *ebiten.Image) { g.GaugeImg = img })
+	add(assetTierBattle, "assets/images/battle/timeline/goal.png", func(g *Game, img *ebiten.Image) { g.GoalImg = img })
+	add(assetTierBattle, "assets/images/battle/timeline/timeline_bar_vertical.png", func(g *Game, img *ebiten.Image) { g.TimelineBarVertImg = img })
+	add(assetTierBattle, defaultBattleBgPath, func(g *Game, img *ebiten.Image) { g.BattleBgImg = img })
 
-	// statIconFileTags gives the assets/images/battle/stat_<tag>_{up,down}.png
+	// statIconFileTags gives the assets/images/battle/stat_icons/stat_<tag>_{up,down}.png
 	// filename fragment for each StatKind (StatAtk, StatMat, StatDef,
 	// StatMdf, StatLuk in that order).
 	statIconFileTags := [5]string{"atk", "mat", "def", "mdf", "luk"}
 	for i, tag := range statIconFileTags {
 		stat := i
-		add(assetTierBattle, fmt.Sprintf("assets/images/battle/stat_%s_up.png", tag), func(g *Game, img *ebiten.Image) { g.StatIconUpImgs[stat] = img })
-		add(assetTierBattle, fmt.Sprintf("assets/images/battle/stat_%s_down.png", tag), func(g *Game, img *ebiten.Image) { g.StatIconDownImgs[stat] = img })
+		add(assetTierBattle, fmt.Sprintf("assets/images/battle/stat_icons/stat_%s_up.png", tag), func(g *Game, img *ebiten.Image) { g.StatIconUpImgs[stat] = img })
+		add(assetTierBattle, fmt.Sprintf("assets/images/battle/stat_icons/stat_%s_down.png", tag), func(g *Game, img *ebiten.Image) { g.StatIconDownImgs[stat] = img })
 	}
 
-	add(assetTierBattle, "assets/images/battle/name_normal.png", func(g *Game, img *ebiten.Image) { g.NameImg = img })
-	add(assetTierBattle, "assets/images/battle/name_myturn.png", func(g *Game, img *ebiten.Image) { g.NameMyTurnImg = img })
-	add(assetTierBattle, "assets/images/battle/name_dead.png", func(g *Game, img *ebiten.Image) { g.NameDeadImg = img })
+	add(assetTierBattle, "assets/images/battle/ui/name_normal.png", func(g *Game, img *ebiten.Image) { g.NameImg = img })
+	add(assetTierBattle, "assets/images/battle/ui/name_myturn.png", func(g *Game, img *ebiten.Image) { g.NameMyTurnImg = img })
+	add(assetTierBattle, "assets/images/battle/ui/name_dead.png", func(g *Game, img *ebiten.Image) { g.NameDeadImg = img })
 
 	return a
 }

@@ -109,7 +109,7 @@ type Game struct {
 	CharaImgs map[string]*ebiten.Image
 	// charaSlugs は表示名から立ち絵ファイル名の接頭辞への対応表
 	// (例: ボス1の表示名 -> "boss1")。無い場合は表示名をそのまま
-	// ファイル名として使う(NPCの立ち絵をassets/images/common/に
+	// ファイル名として使う(NPCの立ち絵をassets/images/talk/portraits/に
 	// 置くだけで使えるようにするため)。
 	charaSlugs map[string]string
 	// charaImgMissing は存在しない立ち絵パスを記録し、毎フレーム同じ
@@ -919,8 +919,8 @@ func (g *Game) charaAssetPaths(speaker string) (sheetPath, basePath string) {
 	if !ok {
 		slug = speaker
 	}
-	return fmt.Sprintf("assets/images/common/chara_%s_sheet.png", slug),
-		fmt.Sprintf("assets/images/common/chara_%s.png", slug)
+	return fmt.Sprintf("assets/images/talk/portraits/chara_%s_sheet.png", slug),
+		fmt.Sprintf("assets/images/talk/portraits/chara_%s.png", slug)
 }
 
 func (g *Game) lookupCharaAsset(key, path string) *ebiten.Image {

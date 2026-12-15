@@ -128,8 +128,8 @@ func TestBattleSubListShowsSixCells(t *testing.T) {
 	}
 }
 
-// 選んでいないスキルの▲・▼を押すと、そのスキルが選ばれてレベルが1つ変わる。
-// いちばん上・下ではそれ以上変わらない。強化していないスキルには▲▼が無い。
+// 選んでいるスキルの▲・▼を押すと、レベルが1つ変わる。いちばん上・下ではそれ以上
+// 変わらない。選んでいないスキルと、強化していないスキルには▲▼が無い。
 func TestBattleSkillLevelSpinnerTap(t *testing.T) {
 	s := skillTestScene(t)
 	g := s.game
@@ -137,6 +137,7 @@ func TestBattleSkillLevelSpinnerTap(t *testing.T) {
 	count := s.battleSkillRowCount(0)
 	i3, _ := g.SkillAtDisplayRow(0, 3)
 	g.PlayerSkillLv[0][i3] = maxSkillLevel
+	s.skillIndex = i3
 	_, _, up, down := s.skillLevelSpinner(3)
 	mid := func(r tapRect) touchPoint { return touchPoint{r.x + r.w/2, r.y + r.h/2} }
 	for _, c := range []struct {
@@ -152,17 +153,29 @@ func TestBattleSkillLevelSpinnerTap(t *testing.T) {
 		{"Lv1で▼", 1, mid(down), 1},
 	} {
 		s.skillLevelCursors[0][i3] = c.cur
-		if i, lv, ok := s.skillLevelTapped(0, skills, c.pt); !ok || i != i3 || lv != c.wantLv {
-			t.Errorf("%s = スキル%d Lv%d(%v), want スキル%d Lv%d", c.name, i, lv, ok, i3, c.wantLv)
+		if lv, ok := s.skillLevelTapped(0, skills, c.pt); !ok || lv != c.wantLv {
+			t.Errorf("%s = Lv%d(%v), want Lv%d", c.name, lv, ok, c.wantLv)
+		}
+	}
+
+	// 選んでいないときに同じ所を押しても、▲▼ではない(マスを押して選ぶだけ)。
+	s.skillIndex, _ = g.SkillAtDisplayRow(0, 0)
+	for _, pt := range []touchPoint{mid(up), mid(down)} {
+		if _, ok := s.skillLevelTapped(0, skills, pt); ok {
+			t.Error("選んでいないスキルに▲▼がある")
+		}
+		if row, ok := battleSubGrid.indexAt(count, 0, pt); !ok || row != 3 {
+			t.Errorf("選んでいないマスを押したマス = %d(%v), want 3", row, ok)
 		}
 	}
 
 	// 強化していないマスの同じ所は、▲▼ではない(ふつうにマスを押したことになる)。
 	i4, _ := g.SkillAtDisplayRow(0, 4)
 	g.PlayerSkillLv[0][i4] = 1
+	s.skillIndex = i4
 	_, _, up, _ = s.skillLevelSpinner(4)
 	pt := mid(up)
-	if _, _, ok := s.skillLevelTapped(0, skills, pt); ok {
+	if _, ok := s.skillLevelTapped(0, skills, pt); ok {
 		t.Error("強化していないスキルに▲▼がある")
 	}
 	if row, ok := battleSubGrid.indexAt(count, 0, pt); !ok || row != 4 {

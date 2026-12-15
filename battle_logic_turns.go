@@ -612,14 +612,10 @@ func (s *BattleScene) updateSkillMenu(dt float64) {
 		return
 	}
 	if scroll.tapped {
-		// Lvの▲・▼を押して離したら、そのスキルのレベルを1つ変える(選んで
-		// いないスキルなら選ぶ。決定はしない)。フリックでは変わらない。
-		if i, lv, ok := s.skillLevelTapped(p, skills, scroll.tap); ok {
-			changedSkill := i != s.skillIndex
-			s.skillIndex = i
-			if !s.setSkillLevelCursor(p, lv) && changedSkill {
-				s.game.Audio.PlaySEByKey("cursor")
-			}
+		// 選んでいるスキルのLvの▲・▼を押して離したら、レベルを1つ変える
+		// (決定はしない)。フリックでは変わらない。
+		if lv, ok := s.skillLevelTapped(p, skills, scroll.tap); ok {
+			s.setSkillLevelCursor(p, lv)
 			return
 		}
 		if row, ok := battleSubGrid.indexAt(rowCount, s.skillScroll.offset, scroll.tap); ok {

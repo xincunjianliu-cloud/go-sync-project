@@ -480,7 +480,7 @@ func TestGetCharaImageLoadsRealBossPortrait(t *testing.T) {
 	g := &Game{CharaImgs: map[string]*ebiten.Image{}, charaSlugs: buildCharaSlugs(), charaImgMissing: map[string]bool{}}
 	img := g.GetCharaImage(BossNames[0], 0)
 	if img == nil {
-		t.Fatalf("expected boss1's real portrait (assets/images/common/chara_boss1.png) to load")
+		t.Fatalf("expected boss1's real portrait (assets/images/talk/portraits/chara_boss1.png) to load")
 	}
 }
 

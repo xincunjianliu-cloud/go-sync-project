@@ -65,7 +65,7 @@ type FieldPlayerConfig struct {
 
 func DefaultFieldPlayerConfig() FieldPlayerConfig {
 	return FieldPlayerConfig{
-		Sprite:      "assets/images/field/player_walk.png",
+		Sprite:      "assets/images/field/characters/player_walk.png",
 		FrameWidth:  64,
 		FrameHeight: 96,
 		Scale:       1,

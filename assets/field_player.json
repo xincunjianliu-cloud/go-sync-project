@@ -1,5 +1,5 @@
 {
-  "sprite": "assets/images/field/player_walk.png",
+  "sprite": "assets/images/field/characters/player_walk.png",
   "frameWidth": 64,
   "frameHeight": 96,
   "scale": 1,

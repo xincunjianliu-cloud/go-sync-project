@@ -16,6 +16,9 @@ import (
 // 指定して使い回す(例: 学校の中のマップはどれも"school")。画像は
 // assets/images/battle/bg/<名前>.png に置く。
 
+// defaultBattleBgPath はいつもの戦闘背景(上の3)の画像。
+const defaultBattleBgPath = "assets/images/battle/bg/battle_bg.png"
+
 // bossBattleBg は専用の戦闘背景を持つボス(ボス番号。boss_NのN)と、その
 // 背景の名前。話の区切りになる大事なボスだけ書く。書いていないボスは、
 // いるマップの背景を使う。
