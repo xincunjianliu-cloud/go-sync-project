@@ -141,3 +141,62 @@ func TestAutoBattleButtonMatchesCommandBox(t *testing.T) {
 		t.Errorf("オートのボタン%vが下の箱%vにかかる", b, below)
 	}
 }
+
+// オートの間に味方のHPが2割を切るか倒れたら、オートは自分で止まり、知らせる。
+func TestAutoBattleStopsOnLowHP(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		hp   func(maxHP int) int
+		log  string
+	}{
+		{"2割を切った", func(m int) int { return m*autoBattleStopHPPercent/100 - 1 }, "味方のHPが減ったためオートを解除した"},
+		{"倒れた", func(int) int { return 0 }, "味方が倒れたためオートを解除した"},
+	} {
+		s := newAutoTestBattle(t, "enemy")
+		s.game.BattleAuto = true
+		s.Update(1.0 / 60) // 見張りを始める
+		if !s.game.BattleAuto {
+			t.Fatalf("%s: 何も起きていないのにオートが止まった", tt.name)
+		}
+		s.game.PlayerHP[1] = tt.hp(s.game.PlayerMaxHP[1])
+		s.Update(1.0 / 60)
+		if s.game.BattleAuto {
+			t.Errorf("%s: オートが止まらない", tt.name)
+		}
+		if s.battleLog != tt.log {
+			t.Errorf("%s: メッセージが%qになった", tt.name, s.battleLog)
+		}
+	}
+}
+
+// HPがちょうど2割なら止まらない。オートにした時点でもう減っていた味方では
+// 止まらない(わざとそのままオートにしたとみなす)。ONにし直すと、そのときの
+// HPから見張り直す。
+func TestAutoBattleGuardOnlyWatchesHealthyMembers(t *testing.T) {
+	s := newAutoTestBattle(t, "enemy")
+	s.game.PlayerHP[0] = s.game.PlayerMaxHP[0] * autoBattleStopHPPercent / 100
+	s.game.PlayerHP[2] = 0
+	s.game.BattleAuto = true
+	s.startAutoBattle()
+	for range 3 {
+		s.Update(1.0 / 60)
+	}
+	if !s.game.BattleAuto {
+		t.Fatal("始めたときにもう減っていた味方で、オートが止まった")
+	}
+
+	// 止まった後にONにし直すと、そのときの減った味方では止まらない。
+	s.game.PlayerHP[1] = 1
+	s.Update(1.0 / 60)
+	if s.game.BattleAuto {
+		t.Fatal("HPに余裕のあった味方が減っても止まらない")
+	}
+	s.game.BattleAuto = true
+	s.startAutoBattle()
+	for range 3 {
+		s.Update(1.0 / 60)
+	}
+	if !s.game.BattleAuto {
+		t.Error("ONにし直した後、前から減っていた味方でまた止まった")
+	}
+}

@@ -387,34 +387,30 @@ func (s *BattleScene) drawSkillSubMenu(screen *ebiten.Image) {
 		nameX, nameY := battleListNamePoint(rowRect)
 		drawTextAligned(dst, sk.Name, skillListFace, nameX, nameY, textCol, text.AlignStart, text.AlignCenter)
 
-		// 下の段。左にMP、右にLvのボタン(強化していなければ「Lv1」と書くだけ)。
+		// 下の段の左にMP。右の縦の真ん中に使うレベル、強化してあればその上下に▲▼。
 		lowerY := rowRect.y + battleSubLowerLineY
 		drawTextAligned(dst, costText, mpFace, nameX, lowerY, textCol, text.AlignStart, text.AlignCenter)
+		cx, cy, _, _ := s.skillLevelSpinner(row)
+		drawTextAligned(dst, skillLvText(lv), lvFace, cx, cy, textCol, text.AlignCenter, text.AlignCenter)
 		if curLv <= 1 {
-			drawTextAligned(dst, skillLvText(1), lvFace, battleRowCountRight(rowRect), lowerY, textCol, text.AlignEnd, text.AlignCenter)
 			return
 		}
-		boxes, _ := s.skillLevelButtons(row, curLv)
-		for k, b := range boxes {
-			drawSkillLevelButton(dst, b, k+1, k+1 == lv, s.game.PlayerMP[p] < s.effectiveMPCost(sk.Levels[k].MPCost), lvFace)
+		arrowCol := func(enabled bool) color.Color {
+			switch {
+			case !enabled:
+				return skillLevelArrowOffColor
+			case selected:
+				return uiColorSelect
+			}
+			return uiColorText
 		}
+		drawSkillLevelArrow(dst, cx, cy-battleSkillLvArrowDY, true, arrowCol(lv < curLv))
+		drawSkillLevelArrow(dst, cx, cy+battleSkillLvArrowDY, false, arrowCol(lv > 1))
 	})
 }
 
-// drawSkillLevelButton は、スキルのマスのLvのボタンを1つ描く。使うレベル
-// (chosen)は選んでいる箱と同じ色。MPが足りないレベルは文字を暗くする。
-func drawSkillLevelButton(dst *ebiten.Image, b tapRect, lv int, chosen, insufficient bool, face text.Face) {
-	fill, line, col := battleRowBoxFill, battleRowBoxLine, uiColorText
-	if chosen {
-		fill, line, col = battleRowBoxFillSel, battleRowBoxLineSel, uiColorSelect
-	}
-	if insufficient {
-		col = uiColorDisabled
-	}
-	fillRect(dst, b.x, b.y, b.w, b.h, fill)
-	strokeRectInside(dst, b, battleRowBoxBorder, line)
-	drawTextAligned(dst, skillLvText(lv), face, b.x+b.w/2, b.y+b.h/2, col, text.AlignCenter, text.AlignCenter)
-}
+// skillLevelArrowOffColor は、それ以上レベルを変えられない向きの三角の色。
+var skillLevelArrowOffColor = color.RGBA{90, 90, 100, 255}
 
 func (s *BattleScene) drawLogWindowBackground(screen *ebiten.Image) {
 	drawLogBand(screen, 0, logPanelY, gameWidth, logBandH)

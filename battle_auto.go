@@ -14,6 +14,11 @@ import (
 // 逃げられる戦闘だけで使える(ボス戦・会話の途中の戦闘では出さない)。
 // コマンドの枠のすぐ上の右端のボタンか、PCはOキー(Aは左の移動に使うので
 // 使わない)で切り替える。ON/OFFはゲームを閉じるまで次の戦闘にも引き継ぐ。
+// オートのまま全滅しないよう、味方のHPが2割を切るか倒れたら、オートは
+// 自分で止まる(updateAutoBattleGuard)。
+
+// autoBattleStopHPPercent は、オートが止まる味方のHPの割合(これより下)。
+const autoBattleStopHPPercent = 20
 
 // autoBattleKeyLabel はオートを切り替えるキー(ボタンに出す)。
 const autoBattleKeyLabel = "O"
@@ -103,6 +108,45 @@ func (s *BattleScene) startAutoBattle() {
 		s.pendingSkill = 0
 		s.pendingItemID = ""
 		s.battlePhase = phasePlayerMenu
+	}
+}
+
+// autoBattleHPSafe は、味方iが倒れておらず、HPが2割以上あるか。
+func (s *BattleScene) autoBattleHPSafe(i int) bool {
+	hp := s.game.PlayerHP[i]
+	return hp > 0 && hp*100 >= s.game.PlayerMaxHP[i]*autoBattleStopHPPercent
+}
+
+// updateAutoBattleGuard は、オートの間、味方のHPを見張る。オートを始めた
+// (ONにした・ONのまま戦闘が始まった)ときにHPに余裕があった味方が、2割を
+// 切るか倒れたら、オートをOFFにして知らせる。始めたときにもう減っていた
+// 味方では止めない(わざとそのままオートにしたとみなす)。
+func (s *BattleScene) updateAutoBattleGuard() {
+	if !s.autoBattleOn() {
+		s.autoGuardArmed = false
+		return
+	}
+	if !s.autoGuardArmed {
+		s.autoGuardArmed = true
+		for i := range partySize {
+			s.autoGuarded[i] = s.autoBattleHPSafe(i)
+		}
+		return
+	}
+	for i := range partySize {
+		if !s.autoGuarded[i] || s.autoBattleHPSafe(i) {
+			continue
+		}
+		s.game.BattleAuto = false
+		s.autoGuardArmed = false
+		s.game.Audio.PlaySEByKey("cancel")
+		if s.game.PlayerHP[i] <= 0 {
+			s.battleLog = "味方が倒れたためオートを解除した"
+		} else {
+			s.battleLog = "味方のHPが減ったためオートを解除した"
+		}
+		s.battleLogTimer = battleLogDuration
+		return
 	}
 }
 

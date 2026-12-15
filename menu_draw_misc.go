@@ -2,7 +2,6 @@ package main
 
 import (
 	"fmt"
-	"image"
 	"image/color"
 	"math"
 	"time"
@@ -356,8 +355,7 @@ func onOffLabel(on bool) string {
 func (m *MenuScene) drawVolumePanel(screen *ebiten.Image) {
 	fullScreen := screen
 	viewport := m.optionViewportRect()
-	viewportRect := image.Rect(0, int(viewport.y), gameWidth, int(viewport.y+viewport.h))
-	screen = screen.SubImage(viewportRect).(*ebiten.Image)
+	screen = clipRows(screen, viewport.y, viewport.y+viewport.h)
 
 	var bgmVol, seVol, masterVol float64
 	if m.game.Audio != nil {

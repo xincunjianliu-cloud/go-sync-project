@@ -89,11 +89,16 @@ const (
 func (m *MenuScene) drawCommandList(screen *ebiten.Image) {
 	cmdFace := m.game.FontFace(cmdListFontSize)
 	cmdArrowGap := text.Advance("▶ ", cmdFace)
+	// 黄色は「今操作しているところ」だけ。コマンドを決めて中（アイテム一覧・
+	// スキル・確認画面など）に入ったら、決めたコマンドは▶ごと白で残す。
+	operating := m.menuState == menuStateMain && !m.showReturnTitleConfirm
 	for i, cmdName := range m.commands {
 		baseX, baseY := cmdListStartX, cmdListStartY+float64(i)*cmdListRowGapY
 		col := uiColorText
 		if i == m.menuIndex {
-			col = uiColorSelect
+			if operating {
+				col = uiColorSelect
+			}
 			drawSelectCursor(screen, cmdFace, baseX, baseY, col)
 		}
 		drawText(screen, cmdName, cmdFace, baseX+cmdArrowGap, baseY, col)
@@ -293,7 +298,8 @@ func (m *MenuScene) drawContent(screen *ebiten.Image) {
 			(inSkillCharMode || m.menuState == menuStateHealTarget)
 		committedSkillChar := i == m.skillCharIndex &&
 			(m.menuState == menuStateSkillSub || m.menuState == menuStateHealTarget)
-		if selectedSkillChar && inSkillCharMode {
+		// 術者の名前が黄色なのは術者を選んでいる間だけ。決めた後(スキル選択中)は白。
+		if selectedSkillChar && m.menuState == menuStateSkillCharSel {
 			textColor = uiColorSelect
 		}
 		if m.menuState == menuStateHealTarget &&

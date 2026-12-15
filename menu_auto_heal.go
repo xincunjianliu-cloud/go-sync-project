@@ -5,6 +5,7 @@ import (
 
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/inpututil"
+	"github.com/hajimehoshi/ebiten/v2/text/v2"
 )
 
 // 全快ボタン。メニューを開いた最初の画面で、パーティ一覧の下（サブ画面で
@@ -21,11 +22,35 @@ func (m *MenuScene) autoHealVisible() bool {
 	return m.menuState == menuStateMain && !m.isModalMenuState()
 }
 
-func (m *MenuScene) isAutoHealPressed() bool {
+// updateAutoHeal は全快ボタンの操作。Hキーなら1回で使う。指(クリック)では
+// 1回目のタップで選び(ボタンが光る)、もう1回押すと使う。選んだあとに
+// ほかの所を押したら、選ぶのをやめる。この入力を使い切ったらtrue。
+func (m *MenuScene) updateAutoHeal() bool {
 	if !m.autoHealVisible() {
+		m.autoHealArmed = false
 		return false
 	}
-	return inpututil.IsKeyJustPressed(ebiten.KeyH) || tapInsideRect(m.allTargetRowRect())
+	if inpututil.IsKeyJustPressed(ebiten.KeyH) {
+		m.autoHealArmed = false
+		m.tryAutoHeal()
+		return true
+	}
+	if !tapInsideRect(m.allTargetRowRect()) {
+		if len(justPressedTouchPoints()) > 0 || len(inpututil.AppendJustPressedKeys(nil)) > 0 {
+			m.autoHealArmed = false
+		}
+		return false
+	}
+	if _, ok := m.game.bestAutoHealCast(); !ok {
+		m.autoHealArmed = false
+		m.game.Audio.PlaySEByKey("error")
+		return true
+	}
+	if tapArmButtonConfirm(true, &m.autoHealArmed, m.game.Audio) {
+		m.autoHealArmed = false
+		m.tryAutoHeal()
+	}
+	return true
 }
 
 func (m *MenuScene) drawAutoHealButton(screen *ebiten.Image, statusX float64) {
@@ -35,13 +60,24 @@ func (m *MenuScene) drawAutoHealButton(screen *ebiten.Image, statusX float64) {
 	game := m.game
 	_, enabled := game.bestAutoHealCast()
 	col := keyHintColor(false, enabled)
+	// 1回目のタップで選んだときは、「全体」の行を選んだときと同じ見た目にする。
+	armed := m.autoHealArmed && enabled
+	boxFillCol := color.RGBA{45, 45, 55, 200}
+	if armed {
+		col = uiColorSelect
+		boxFillCol = color.RGBA{41, 58, 94, 220}
+	}
 
 	box, y := m.allTargetRowBox(statusX)
-	fillRect(screen, box.x, box.y, box.w, box.h, color.RGBA{45, 45, 55, 200})
+	fillRect(screen, box.x, box.y, box.w, box.h, boxFillCol)
 
 	// PCでは名前の左にHキーを出し、キーも含めたまとまりで箱の真ん中に置く。
 	left := box.x + box.w/2 - keyedLabelWidth(game, "H", ctrlLabelFontSize, "全快", partyNameFontSize, true)/2
 	drawKeyedLabel(screen, game, "H", ctrlLabelFontSize, "全快", partyNameFontSize, left, y, col, true)
+	if armed {
+		strokeRectInside(screen, box, 2, col)
+		drawSelectCursorAligned(screen, game.FontFace(partyNameFontSize), left-6, y, col, text.AlignEnd, text.AlignCenter)
+	}
 }
 
 // menuHealAmount はメニューで回復スキルを使ったときの回復量。

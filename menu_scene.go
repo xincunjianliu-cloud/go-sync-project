@@ -86,6 +86,13 @@ type MenuScene struct {
 	itemListScroll  scrollView
 	pendingItemID   string
 	itemTargetIndex int
+
+	// tapArmed は、相手選びで1回目のタップを済ませたか(1回目は選ぶだけ、
+	// 2回目で決定)。menuStateが変わったら戻す(tapArmStateは、そのとき
+	// 見ていたmenuState)。autoHealArmed は全快ボタンの同じ印。
+	tapArmed      bool
+	tapArmState   string
+	autoHealArmed bool
 }
 
 func NewMenuScene(game *Game, backScene Scene) *MenuScene {
@@ -119,8 +126,12 @@ func (m *MenuScene) Update(dt float64) Scene {
 		return m
 	}
 
-	if m.isAutoHealPressed() {
-		m.tryAutoHeal()
+	if m.menuState != m.tapArmState {
+		m.tapArmState = m.menuState
+		m.tapArmed = false
+	}
+
+	if m.updateAutoHeal() {
 		return m
 	}
 
@@ -234,7 +245,7 @@ func (m *MenuScene) hitTestPartyRows(allowAll bool) (int, bool) {
 }
 
 func (m *MenuScene) updateMain() {
-	if isEscapePressed() || isMenuCloseKeyPressed() {
+	if isBackPressed() || isMenuCloseKeyPressed() {
 		m.game.Audio.PlaySEByKey("menu_close")
 		m.nextScene = m.backScene
 		return
@@ -310,7 +321,7 @@ func (m *MenuScene) hitTestStatusPartyIcons() (int, bool) {
 }
 
 func (m *MenuScene) updateStatus() {
-	if isEscapePressed() {
+	if isBackPressed() {
 		m.game.Audio.PlaySEByKey("cancel")
 		m.menuState = m.statusBackState()
 		return
@@ -364,7 +375,7 @@ func (m *MenuScene) resetSlotDrag() {
 }
 
 func (m *MenuScene) updateSlot(dt float64) {
-	if isEscapePressed() {
+	if isBackPressed() {
 		m.game.Audio.PlaySEByKey("cancel")
 		m.menuState = menuStateMain
 		return

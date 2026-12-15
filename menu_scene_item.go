@@ -107,7 +107,7 @@ func (m *MenuScene) clampItemListIndex(itemCount int) {
 }
 
 func (m *MenuScene) updateItemList(dt float64) {
-	if isEscapePressed() {
+	if isBackPressed() {
 		m.game.Audio.PlaySEByKey("cancel")
 		m.menuState = menuStateMain
 		return
@@ -165,6 +165,8 @@ func (m *MenuScene) updateItemList(dt float64) {
 
 func (m *MenuScene) beginItemTarget(itemID string) {
 	m.pendingItemID = itemID
+	// 相手を選んでいる途中で別のアイテムに替えたときも、1回目のタップは選ぶだけ。
+	m.tapArmed = false
 	if def, ok := GetItemDef(itemID); ok {
 		if def.Target == TargetAll {
 			m.itemTargetIndex = partySize
@@ -194,7 +196,7 @@ func clampMenuItemTargetIndex(index, partyCount int, allowSingle, allowAll bool)
 }
 
 func (m *MenuScene) updateItemTarget(dt float64) {
-	if isEscapePressed() {
+	if isBackPressed() {
 		m.game.Audio.PlaySEByKey("cancel")
 		m.pendingItemID = ""
 		m.menuState = menuStateItemList
@@ -241,7 +243,7 @@ func (m *MenuScene) updateItemTarget(dt float64) {
 	if tappedOk && tappedIdx < partySize && !allowSingle {
 		tappedOk = false
 	}
-	tapped := tapSelect(tappedIdx, tappedOk, &m.itemTargetIndex, m.game.Audio)
+	tapped := tapArmSelectOrConfirm(tappedIdx, tappedOk, &m.itemTargetIndex, &m.tapArmed, m.game.Audio)
 
 	if !isConfirmKeyPressed() && !tapped {
 		return

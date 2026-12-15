@@ -48,7 +48,7 @@ func skillUpgradeTutorialBody(page int) string {
 			"それに伴ってキャラクターの攻撃ステータスも\n" +
 			"上昇します。"
 	default:
-		return "強化したスキルはレベルのボタンを押すと\n" +
+		return "強化したスキルはレベルの上下の▲▼を押すと\n" +
 			"レベルを切り替えて使うことができます。"
 	}
 }
@@ -139,6 +139,7 @@ func (s *FieldScene) drawSkillUpgradeTutorialMockup(scene *ebiten.Image, page in
 			game:      s.game,
 			commands:  skillUpgradeTutorialMenuCommands,
 			menuIndex: skillUpgradeTutorialMenuCommandIndex,
+			menuState: menuStateMain, // コマンドを選んでいる場面なので黄色で描く
 		}
 		mockMenu.drawCommandList(scene)
 
@@ -227,13 +228,12 @@ func (s *FieldScene) skillUpgradeTutorialBox(page int) *battleTutorialBox {
 
 	case skillUpgradeTutorialPageLevelSwitch:
 		mock := s.skillUpgradeTutorialMockBattleScene()
-		// 「Lv1」「Lv2」のボタンを囲む。
-		boxes, _ := mock.skillLevelButtons(0, skillUpgradeTutorialMockLevel)
-		first, last := boxes[0], boxes[len(boxes)-1]
-		leftX := first.x
-		blockRightX := last.x + last.w
-		rowH := first.h
-		textY := first.y
+		// Lvの▲・数字・▼を囲む。
+		spin := mock.skillLevelSpinnerBox(0)
+		leftX := spin.x
+		blockRightX := spin.x + spin.w
+		rowH := spin.h
+		textY := spin.y
 
 		// drawBattleLevelSwitchMockup draws this panel through
 		// BattleScene.drawSkillSubMenuEnlarged, which scales the whole panel up

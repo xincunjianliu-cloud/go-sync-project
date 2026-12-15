@@ -69,7 +69,7 @@ func (s *FieldScene) moveLogCursor(delta int) bool {
 }
 
 func (s *FieldScene) updateMessageLog(dt float64) {
-	if isConfirmKeyPressed() || isEscapePressed() || isLogTogglePressed() {
+	if isConfirmKeyPressed() || isBackPressed() || isLogTogglePressed() {
 		s.isLogActive = false
 		s.game.Audio.PlaySEByKey("menu_close")
 		return
@@ -191,7 +191,9 @@ func (s *FieldScene) Update(dt float64) Scene {
 		if moveListIndex(&s.choiceIndex, menuStepY(), 2) {
 			s.game.Audio.PlaySEByKey("cursor")
 		}
-		if isConfirmKeyPressed() {
+		tappedIdx, tappedOk := hitTestTapRects(s.choiceRowRects())
+		tapped := tapArmSelectOrConfirm(tappedIdx, tappedOk, &s.choiceIndex, &s.choiceTapArmed, s.game.Audio)
+		if isConfirmKeyPressed() || tapped {
 			s.game.Audio.PlaySEByKey("decide")
 			cb := s.onChoiceConfirm
 			selected := s.choiceIndex
@@ -384,7 +386,7 @@ func (s *FieldScene) Update(dt float64) Scene {
 		if !s.mapSpeechBubble {
 			if isSkipKeyPressed() || isSkipIconJustPressed(s.game) {
 				s.msgSkipConfirm = true
-				s.msgSkipConfirmIdx = 0
+				s.msgSkipConfirmIdx = 1 // ほかの確認と同じく「いいえ」から
 				lockDialogInput(&s.msgSkipLockTicks)
 				s.game.Audio.PlaySEByKey("decide")
 				return s
@@ -1297,6 +1299,7 @@ func (s *FieldScene) continueMessage(playSE bool) Scene {
 		if s.onChoiceConfirm != nil {
 			s.isChoiceActive = true
 			s.choiceIndex = 0
+			s.choiceTapArmed = false
 		} else {
 			s.endMessage()
 		}
@@ -1367,6 +1370,7 @@ func (s *FieldScene) skipMessage() Scene {
 		s.isMsgActive = false
 		s.isChoiceActive = true
 		s.choiceIndex = 0
+		s.choiceTapArmed = false
 	} else {
 		s.endMessage()
 	}

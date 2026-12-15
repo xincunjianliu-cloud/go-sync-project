@@ -160,3 +160,44 @@ func TestCapturedScrollTapEndsOnRelease(t *testing.T) {
 		t.Errorf("tap point = (%v, %v), want (22, 34)", drag.tapX, drag.tapY)
 	}
 }
+
+// 取り消せない決定(相手選び・ゲームオーバー・タイトルなど)は、最初から
+// カーソルが乗っているものでも、1回目のタップは選ぶだけで、2回目で決まる。
+func TestTapArmFirstTapOnlySelects(t *testing.T) {
+	cur, armed := 0, false
+	if tapArmSelectOrConfirm(0, true, &cur, &armed, nil) {
+		t.Fatal("カーソルが乗っているものへの1回目のタップで決まった")
+	}
+	if !tapArmSelectOrConfirm(0, true, &cur, &armed, nil) {
+		t.Fatal("2回目のタップで決まらない")
+	}
+
+	// 1回目のあと別のものを押したら、そちらを選ぶだけ。
+	cur, armed = 0, false
+	tapArmSelectOrConfirm(0, true, &cur, &armed, nil)
+	if tapArmSelectOrConfirm(1, true, &cur, &armed, nil) || cur != 1 {
+		t.Fatalf("別のものへのタップで決まった(cur=%d)", cur)
+	}
+	if !tapArmSelectOrConfirm(1, true, &cur, &armed, nil) {
+		t.Fatal("選び直したものへの2回目のタップで決まらない")
+	}
+}
+
+// 戦闘で場面が変わったら(相手選びに入り直したら)、1回目のタップからやり直す。
+func TestBattleTapArmResetsOnPhaseChange(t *testing.T) {
+	s := &BattleScene{battlePhase: phaseTargetSelect}
+	s.resetTapArmOnPhaseChange()
+	s.tapArmed = true
+	s.resetTapArmOnPhaseChange()
+	if !s.tapArmed {
+		t.Fatal("同じ場面のうちに印が消えた")
+	}
+	s.battlePhase = phasePlayerMenu
+	s.resetTapArmOnPhaseChange()
+	s.battlePhase = phaseTargetSelect
+	s.resetTapArmOnPhaseChange()
+	if s.tapArmed {
+		t.Fatal("相手選びに入り直しても、前の1回目のタップが残っている")
+	}
+}
+

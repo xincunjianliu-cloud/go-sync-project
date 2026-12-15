@@ -1,7 +1,6 @@
 package main
 
 import (
-	"image"
 	"image/color"
 	"math"
 	"strings"
@@ -95,10 +94,8 @@ func drawMessageLog(screen *ebiten.Image, game *Game, log []EventCommand, scroll
 	endIndex := len(entries) - int(intScroll)
 	startIndex := endIndex - logVisibleCount
 	rowPitch := imgH + logEntryGap
-	imgW := float64(bounds.Dx())
 	contentH := float64(logVisibleCount)*imgH + float64(logVisibleCount-1)*logEntryGap
-	listRect := image.Rect(int(imgStartX), int(imgStartY), int(imgStartX+imgW), int(imgStartY+contentH))
-	dst := screen.SubImage(listRect).(*ebiten.Image)
+	dst := clipRows(screen, imgStartY, imgStartY+contentH)
 
 	for dispIdx := -1; dispIdx <= logVisibleCount; dispIdx++ {
 		idx := startIndex + dispIdx

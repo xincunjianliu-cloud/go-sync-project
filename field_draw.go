@@ -802,21 +802,34 @@ func (s *FieldScene) drawItemGetPopup(screen *ebiten.Image) {
 	}
 }
 
+const (
+	choiceBoxW, choiceBoxH = 160.0, 90.0
+	choiceRowStartY        = 40.0 // 選択肢の1行目の、箱の上端からの位置
+	choiceRowGapY          = 24.0
+)
+
+// choiceBoxPos は選択肢の箱の左上(画面の位置)。
+func (s *FieldScene) choiceBoxPos(camX, camY float64) (bx, by float64) {
+	bx = s.choiceAnchorX + camX - choiceBoxW/2
+	by = s.choiceAnchorY + camY - choiceBoxH - 10
+	bx = max(4, min(bx, gameWidth-4-choiceBoxW))
+	by = max(by, 4)
+	return bx, by
+}
+
+// choiceRowRects は、選択肢1つずつを指で押せる範囲。
+func (s *FieldScene) choiceRowRects() []tapRect {
+	bx, by := s.choiceBoxPos(s.cameraPosition())
+	rects := make([]tapRect, len(s.choiceOptions))
+	for i := range rects {
+		rects[i] = tapRect{x: bx, y: by + choiceRowStartY + float64(i)*choiceRowGapY - choiceRowGapY/4, w: choiceBoxW, h: choiceRowGapY}
+	}
+	return rects
+}
+
 func (s *FieldScene) drawChoiceUI(screen *ebiten.Image, camX, camY float64) {
-	const boxW, boxH = 160.0, 90.0
-
-	bx := s.choiceAnchorX + camX - boxW/2
-	by := s.choiceAnchorY + camY - boxH - 10
-
-	if bx < 4 {
-		bx = 4
-	}
-	if bx+boxW > gameWidth-4 {
-		bx = gameWidth - 4 - boxW
-	}
-	if by < 4 {
-		by = 4
-	}
+	bx, by := s.choiceBoxPos(camX, camY)
+	boxW, boxH := choiceBoxW, choiceBoxH
 
 	fillRect(screen, bx, by, boxW, boxH, uiColorPanelBg)
 
@@ -826,7 +839,7 @@ func (s *FieldScene) drawChoiceUI(screen *ebiten.Image, camX, camY float64) {
 
 	choiceArrowGap := text.Advance("▶ ", face)
 	for i, opt := range s.choiceOptions {
-		baseX, baseY := bx+10, by+40+float64(i)*24
+		baseX, baseY := bx+10, by+choiceRowStartY+float64(i)*choiceRowGapY
 		if i == s.choiceIndex {
 			drawSelectCursor(screen, face, baseX, baseY, uiColorText)
 		}

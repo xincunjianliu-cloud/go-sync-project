@@ -15,9 +15,9 @@ func skillTestScene(t *testing.T) *BattleScene {
 	return &BattleScene{game: g}
 }
 
-// 戦闘のスキル一覧では、上の段に名前、下の段の左にMP、右にLvのボタンが並ぶ。
-// いちばん長い技の名前は上の段の箱の中に収まり、MPはボタンに重ならず、
-// ボタンは指で押せる広さがあって、どの文字もそのマスに収まる。
+// 戦闘のスキル一覧では、上の段に名前、下の段の左にMP、右の縦の真ん中にLvと
+// その上下の▲▼が並ぶ。いちばん長い技の名前もMPも▲▼の押せる範囲にかからず、
+// ▲▼は指で押せる広さがあって、どの文字も三角もそのマスの箱に収まる。
 func TestBattleSkillRowsFit(t *testing.T) {
 	s := skillTestScene(t)
 	g := s.game
@@ -32,57 +32,64 @@ func TestBattleSkillRowsFit(t *testing.T) {
 		box := battleRowBoxRect(cell)
 		inner := box.x + box.w - battleRowBoxBorderSel - 2 // 文字が来てよい右端
 
-		// 名前は、いちばん長い技でも箱の中に収まる。
+		cx, cy, up, down := s.skillLevelSpinner(i)
+		spin := s.skillLevelSpinnerBox(i)
+		innerTop, innerBottom := box.y+battleRowBoxBorderSel, box.y+box.h-battleRowBoxBorderSel
+
+		// 名前は、いちばん長い技でも▲を押せる範囲の手前で終わる(箱の中にも収まる)。
 		nameX, nameY := battleListNamePoint(cell)
 		nameFace := g.FontFace(battleSubSkillFontSize)
+		longest := 0.0
 		for p := range partySize {
 			for _, sk := range g.CharacterSkills(p) {
-				if right := nameX + text.Advance(sk.Name, nameFace); right > inner {
-					t.Errorf("「%s」の右端%.0fが箱(%.0f)からはみ出す", sk.Name, right, inner)
+				right := nameX + text.Advance(sk.Name, nameFace)
+				longest = max(longest, right-cell.x)
+				if right > inner || right > up.x-2 {
+					t.Errorf("「%s」の右端%.0fが▲の押せる範囲(%.0f)か箱(%.0f)にかかる", sk.Name, right, up.x, inner)
 				}
 			}
 		}
+		if i == 0 {
+			t.Logf("いちばん長い名前の右端 %.0f、▲▼の押せる範囲の左端 %.0f(マスの左端から)", longest, up.x-cell.x)
+		}
 
-		// 下の段。MPとLvのボタンが左から重ならずに並び、箱の中に収まる。
+		// 下の段の左のMPは、▼を押せる範囲にかからない。
 		lowerY := cell.y + battleSubLowerLineY
 		mpRight := nameX + text.Advance("MP999", g.FontFace(battleSubMPFontSize))
-		boxes, taps := s.skillLevelButtons(i, maxSkillLevel)
-		lvW := text.Advance(skillLvText(maxSkillLevel), g.FontFace(battleSubLevelFontSize))
-		if boxes[0].x < mpRight+4 {
-			t.Errorf("Lvのボタン(左端%.0f)が「MP999」(右端%.0f)に重なる", boxes[0].x, mpRight)
-		}
-		for k, b := range boxes {
-			if b.x+b.w > inner || b.y < box.y || b.y+b.h > box.y+box.h {
-				t.Errorf("%d番目のLvのボタン%vが箱%vから出る", k+1, b, box)
-			}
-			if b.w < lvW+8 || b.h < battleSubLevelFontSize+6 {
-				t.Errorf("Lvのボタン%.0fx%.0fに「%s」が入らない", b.w, b.h, skillLvText(maxSkillLevel))
-			}
-			if k > 0 && b.x < boxes[k-1].x+boxes[k-1].w+2 {
-				t.Errorf("%d番目のLvのボタンが左のボタンにくっつく", k+1)
-			}
-			// 押せる範囲はボタンを含んでボタンより広く、マスの中で、隣と重ならない。
-			r := taps[k]
-			if !r.contains(touchPoint{b.x + 1, b.y + 1}) || !r.contains(touchPoint{b.x + b.w - 1, b.y + b.h - 1}) {
-				t.Errorf("%d番目のLvのボタン%vの端を押しても効かない(範囲%v)", k+1, b, r)
-			}
-			if r.w < 56 || r.h < 40 {
-				t.Errorf("%d番目のLvのボタンの押せる範囲%vが狭い", k+1, r)
-			}
-			if r.x < mpRight+4 || r.x+r.w > cell.x+cell.w || r.y+r.h > cell.y+cell.h {
-				t.Errorf("%d番目のLvのボタンの押せる範囲%vがMPにかかるかマス%vから出る", k+1, r, cell)
-			}
-			if k > 0 && r.x < taps[k-1].x+taps[k-1].w {
-				t.Errorf("%d番目のLvのボタンの押せる範囲が左と重なる", k+1)
-			}
+		if mpRight+4 > down.x {
+			t.Errorf("「MP999」(右端%.0f)が▼の押せる範囲(左端%.0f)にかかる", mpRight, down.x)
 		}
 		if top, bottom := lowerY-battleSubMPFontSize/2, lowerY+battleSubMPFontSize/2; top < box.y || bottom > box.y+box.h {
 			t.Errorf("MP(%.0f〜%.0f)が箱(%.0f〜%.0f)から出る", top, bottom, box.y, box.y+box.h)
 		}
 
-		// 名前の段とLvのボタン・ボタンを押せる範囲が重ならない。
-		if nameBottom := nameY + battleSubSkillFontSize/2; nameBottom > boxes[0].y || nameBottom > taps[0].y+4 {
-			t.Errorf("名前の段(下端%.0f)が、Lvのボタン(上端%.0f)に重なる", nameBottom, boxes[0].y)
+		// 「Lv3」は数字の場所の幅に収まり、右端は箱の中。▲▼の三角は箱の枠の内側で、
+		// 「Lv3」の文字にくっつかない。
+		lvW := text.Advance(skillLvText(maxSkillLevel), g.FontFace(battleSubLevelFontSize))
+		if lvW > battleSkillLvHalfW*2 || cx+lvW/2 > inner {
+			t.Errorf("「%s」(幅%.0f)が数字の場所(幅%.0f)か箱(右端%.0f)からはみ出す", skillLvText(maxSkillLevel), lvW, battleSkillLvHalfW*2, inner)
+		}
+		if spin.y < innerTop+2 || spin.y+spin.h > innerBottom-2 {
+			t.Errorf("▲▼(%.0f〜%.0f)が箱の枠(%.0f〜%.0f)にかかる", spin.y, spin.y+spin.h, innerTop, innerBottom)
+		}
+		if gap := battleSkillLvArrowDY - battleSkillLvArrowH/2 - battleSubLevelFontSize/2; gap < 3 {
+			t.Errorf("▲▼と「Lv」の間が%.0fしかない", gap)
+		}
+
+		// ▲は上半分、▼は下半分で、三角を含み、指で押せる広さがあり、マスの中で重ならない。
+		if !up.contains(touchPoint{cx, cy - battleSkillLvArrowDY}) || !down.contains(touchPoint{cx, cy + battleSkillLvArrowDY}) {
+			t.Errorf("三角を押しても効かない(▲%v ▼%v)", up, down)
+		}
+		for _, r := range []tapRect{up, down} {
+			if r.w < 58 || r.h < 40 {
+				t.Errorf("▲▼の押せる範囲%vが狭い", r)
+			}
+			if r.x+r.w > cell.x+cell.w || r.y < cell.y || r.y+r.h > cell.y+cell.h {
+				t.Errorf("▲▼の押せる範囲%vがマス%vから出る", r, cell)
+			}
+		}
+		if up.y+up.h > down.y {
+			t.Errorf("▲%vと▼%vの押せる範囲が重なる", up, down)
 		}
 		if top := nameY - battleSubSkillFontSize/2; top < box.y {
 			t.Errorf("名前の上端%.0fが箱(%.0f)から出る", top, box.y)
@@ -121,28 +128,42 @@ func TestBattleSubListShowsSixCells(t *testing.T) {
 	}
 }
 
-// 選んでいないスキルのLvのボタンを押すと、そのスキルとレベルが選ばれる。
-// 強化していないスキルにはボタンが無い。
-func TestBattleSkillLevelButtonTap(t *testing.T) {
+// 選んでいないスキルの▲・▼を押すと、そのスキルが選ばれてレベルが1つ変わる。
+// いちばん上・下ではそれ以上変わらない。強化していないスキルには▲▼が無い。
+func TestBattleSkillLevelSpinnerTap(t *testing.T) {
 	s := skillTestScene(t)
 	g := s.game
 	skills := g.CharacterSkills(0)
 	count := s.battleSkillRowCount(0)
 	i3, _ := g.SkillAtDisplayRow(0, 3)
 	g.PlayerSkillLv[0][i3] = maxSkillLevel
-	_, taps := s.skillLevelButtons(3, maxSkillLevel)
-	pt := touchPoint{taps[1].x + taps[1].w/2, taps[1].y + taps[1].h/2}
-	if i, lv, ok := s.skillLevelTapped(0, skills, pt); !ok || i != i3 || lv != 2 {
-		t.Errorf("4番目のマスのLv2を押した = スキル%d Lv%d(%v), want スキル%d Lv2", i, lv, ok, i3)
+	_, _, up, down := s.skillLevelSpinner(3)
+	mid := func(r tapRect) touchPoint { return touchPoint{r.x + r.w/2, r.y + r.h/2} }
+	for _, c := range []struct {
+		name   string
+		cur    int
+		pt     touchPoint
+		wantLv int
+	}{
+		{"Lv1で▲", 1, mid(up), 2},
+		{"Lv2で▲", 2, mid(up), 3},
+		{"Lv2で▼", 2, mid(down), 1},
+		{"いちばん上で▲", maxSkillLevel, mid(up), maxSkillLevel},
+		{"Lv1で▼", 1, mid(down), 1},
+	} {
+		s.skillLevelCursors[0][i3] = c.cur
+		if i, lv, ok := s.skillLevelTapped(0, skills, c.pt); !ok || i != i3 || lv != c.wantLv {
+			t.Errorf("%s = スキル%d Lv%d(%v), want スキル%d Lv%d", c.name, i, lv, ok, i3, c.wantLv)
+		}
 	}
 
-	// 強化していないマスの同じ所は、Lvのボタンではない(ふつうにマスを押したことになる)。
+	// 強化していないマスの同じ所は、▲▼ではない(ふつうにマスを押したことになる)。
 	i4, _ := g.SkillAtDisplayRow(0, 4)
 	g.PlayerSkillLv[0][i4] = 1
-	_, taps = s.skillLevelButtons(4, maxSkillLevel)
-	pt = touchPoint{taps[1].x + taps[1].w/2, taps[1].y + taps[1].h/2}
+	_, _, up, _ = s.skillLevelSpinner(4)
+	pt := mid(up)
 	if _, _, ok := s.skillLevelTapped(0, skills, pt); ok {
-		t.Error("強化していないスキルにLvのボタンがある")
+		t.Error("強化していないスキルに▲▼がある")
 	}
 	if row, ok := battleSubGrid.indexAt(count, 0, pt); !ok || row != 4 {
 		t.Errorf("強化していないマスを押したマス = %d(%v), want 4", row, ok)

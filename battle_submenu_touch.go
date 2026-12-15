@@ -2,7 +2,6 @@ package main
 
 import (
 	"fmt"
-	"image"
 	"image/color"
 	"math"
 	"slices"
@@ -46,8 +45,7 @@ const (
 
 	// マスの左上を (0, 0) とした配置座標。
 	// スキル・アイテムの1マスは2段で、上の段に名前、下の段にMP(名前の下)と
-	// Lvのボタン(右)、アイテムの個数(右)を置く。箱の上端から名前の上端までと、
-	// Lvのボタンの下端から箱の下端までは、どちらも8にそろえる。
+	// アイテムの個数(右)を置く。スキルのLvの切り替えは右の縦の真ん中。
 	battleSubTextLocalX   = 14.0 // マスの左端から名前・MPの左端まで
 	battleSubUpperLineY   = 24.0 // マスの上端から、上の段の文字の真ん中まで
 	battleSubLowerLineY   = 59.0 // マスの上端から、下の段の文字の真ん中まで
@@ -61,19 +59,21 @@ const (
 	battleSubItemCountFontSize = 22.0
 	battleSubSkillFontSize     = battleListFontSize
 
-	// 強化してあるスキルは、下の段の右に「Lv1」「Lv2」…のボタンを今のレベルまで
-	// 並べる(どのマスにも)。押したボタンのレベルを使う(選んでいないマスなら、
-	// そのスキルも選ぶ。決定はしない)。使うレベルのボタンは、選んでいる箱と同じ
-	// 色。ボタンの右端はアイテムの個数の右端(battleRowCountRight)にそろえる。
-	// スマホの指でも押しやすいよう、押せる範囲はボタンより広く、横はボタンの間の
-	// 半分まで(右のボタンはマスの右端まで)、縦はbattleSkillLvTapTopからマスの
-	// 下端まで。指を動かした(フリック・ドラッグ)ときは反応しない。
-	// 強化していないスキルは、下の段の右に「Lv1」と書くだけ。
-	battleSkillLvButtonW   = 52.0
-	battleSkillLvButtonH   = 30.0
-	battleSkillLvButtonGap = 6.0
-	battleSkillLvTapTop    = 40.0 // マスの上端から、ボタンを押せる範囲の上端まで
+	// マスの右には、縦の真ん中に使うレベル「Lv2」を書き、強化してあるスキルは
+	// その上に▲(レベルを上げる)、下に▼(下げる)を置く(どのマスにも)。押すと
+	// そのスキルのレベルが1つ変わる(選んでいないマスなら、そのスキルも選ぶ。
+	// 決定はしない)。いちばん上・下のレベルでは、その向きの三角は暗くして効かない。
+	// 「Lv2」の右端はアイテムの個数の右端(battleRowCountRight)にそろえる。
+	// スマホの指でも押しやすいよう、押せる範囲は三角より広く、横は数字の左
+	// battleSkillLvTapLeftからマスの右端まで、縦はマスの上半分が▲・下半分が▼。
+	// 指を動かした(フリック・ドラッグ)ときは反応しない。
+	// 強化していないスキルは「Lv1」と書くだけ。
 	battleSubLevelFontSize = 20.0 // 「Lv3」
+	battleSkillLvHalfW     = 20.0 // 「Lv3」の幅の半分(数字の真ん中から右端まで)
+	battleSkillLvArrowDY   = 26.0 // 数字の真ん中から、三角の真ん中まで
+	battleSkillLvArrowW    = 20.0 // 三角の底辺
+	battleSkillLvArrowH    = 11.0 // 三角の高さ
+	battleSkillLvTapLeft   = 38.0 // 数字の真ん中から、押せる範囲の左端まで
 
 	battleSubMPFontSize = 20.0
 
@@ -264,7 +264,7 @@ func (g battleGrid) move(i *int, count int) bool {
 // 切る)、スクロールバーも描く。
 func (g battleGrid) draw(screen *ebiten.Image, count int, offset float64, drawCell func(dst *ebiten.Image, i int, cell tapRect)) {
 	clip := g.clip(count)
-	dst := screen.SubImage(image.Rect(int(clip.x), int(clip.y), int(clip.x+clip.w), int(clip.y+clip.h))).(*ebiten.Image)
+	dst := clipRows(screen, clip.y, clip.y+clip.h)
 	first := max(0, int(math.Floor(offset))) * g.cols
 	last := min(first+(g.visibleLines(count)+1)*g.cols, count)
 	for i := first; i < last; i++ {
@@ -350,25 +350,34 @@ func (s *BattleScene) battleSkillRowCount(p int) int {
 	return n
 }
 
-// skillLevelButtons は、row番目のマス(スクロールした位置)に並べる
-// Lv1〜levelsのボタンの箱と、それぞれを押せる範囲。
-func (s *BattleScene) skillLevelButtons(row, levels int) (boxes, taps []tapRect) {
+// skillLevelSpinner は、row番目のマス(スクロールした位置)のLvの切り替えの、
+// 数字の真ん中(cx, cy)と、▲・▼を押せる範囲。
+func (s *BattleScene) skillLevelSpinner(row int) (cx, cy float64, up, down tapRect) {
 	cell := battleSubGrid.cellAt(s.battleSkillRowCount(s.waitingActor), row, s.skillScroll.offset)
-	right := battleRowCountRight(cell)
-	centerY := cell.y + battleSubLowerLineY
-	left := right - float64(levels)*battleSkillLvButtonW - float64(levels-1)*battleSkillLvButtonGap
-	tapTop := cell.y + battleSkillLvTapTop
-	for k := range levels {
-		x := left + float64(k)*(battleSkillLvButtonW+battleSkillLvButtonGap)
-		boxes = append(boxes, tapRect{x: x, y: centerY - battleSkillLvButtonH/2, w: battleSkillLvButtonW, h: battleSkillLvButtonH})
-		tapRight := x + battleSkillLvButtonW + battleSkillLvButtonGap/2
-		if k == levels-1 {
-			tapRight = cell.x + cell.w
-		}
-		tapLeft := x - battleSkillLvButtonGap/2
-		taps = append(taps, tapRect{x: tapLeft, y: tapTop, w: tapRight - tapLeft, h: cell.y + cell.h - tapTop})
+	cx = battleRowCountRight(cell) - battleSkillLvHalfW
+	cy = cell.y + cell.h/2
+	left := cx - battleSkillLvTapLeft
+	w := cell.x + cell.w - left
+	up = tapRect{x: left, y: cell.y, w: w, h: cy - cell.y}
+	down = tapRect{x: left, y: cy, w: w, h: cell.y + cell.h - cy}
+	return cx, cy, up, down
+}
+
+// skillLevelSpinnerBox は、Lvの切り替え(▲・数字・▼)が描かれている範囲。
+func (s *BattleScene) skillLevelSpinnerBox(row int) tapRect {
+	cx, cy, _, _ := s.skillLevelSpinner(row)
+	reach := battleSkillLvArrowDY + battleSkillLvArrowH/2
+	return tapRect{x: cx - battleSkillLvHalfW, y: cy - reach, w: battleSkillLvHalfW * 2, h: reach * 2}
+}
+
+// drawSkillLevelArrow は、Lvの切り替えの三角を1つ描く(up: ▲、でなければ▼)。
+func drawSkillLevelArrow(dst *ebiten.Image, cx, cy float64, up bool, col color.Color) {
+	hw, hh := battleSkillLvArrowW/2, battleSkillLvArrowH/2
+	tip, base := cy-hh, cy+hh
+	if !up {
+		tip, base = base, tip
 	}
-	return boxes, taps
+	fillTriPath(dst, col, [][2]float64{{cx, tip}, {cx + hw, base}, {cx - hw, base}})
 }
 
 // skillCurrentLevel は味方pのi番目のスキルの、強化してあるレベル(1以上)。
@@ -386,8 +395,13 @@ func (s *BattleScene) setSkillLevelCursor(p, lv int) bool {
 	return true
 }
 
+// skillLevelCursor は、味方pのi番目のスキルを使うレベル(1〜強化してあるレベル)。
+func (s *BattleScene) skillLevelCursor(p, i int, skills []SkillDef) int {
+	return min(max(s.skillLevelCursors[p][i], 1), s.skillCurrentLevel(p, i, skills))
+}
+
 // skillLevelTapped は、一覧の上で押して離した点ptが、見えているマスのLvの
-// ボタンなら、そのスキルの番号とレベル。
+// ▲・▼なら、そのスキルの番号と、1つ上げた・下げたレベル(端ではそのまま)。
 func (s *BattleScene) skillLevelTapped(p int, skills []SkillDef, pt touchPoint) (idx, lv int, ok bool) {
 	count := s.battleSkillRowCount(p)
 	if !battleSubGrid.viewport(count).contains(pt) {
@@ -402,11 +416,13 @@ func (s *BattleScene) skillLevelTapped(p int, skills []SkillDef, pt touchPoint) 
 		if curLv <= 1 {
 			continue
 		}
-		_, taps := s.skillLevelButtons(row, curLv)
-		for k, r := range taps {
-			if r.contains(pt) {
-				return i, k + 1, true
-			}
+		lv := s.skillLevelCursor(p, i, skills)
+		_, _, up, down := s.skillLevelSpinner(row)
+		switch {
+		case up.contains(pt):
+			return i, min(lv+1, curLv), true
+		case down.contains(pt):
+			return i, max(lv-1, 1), true
 		}
 	}
 	return -1, 0, false

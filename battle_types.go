@@ -479,7 +479,12 @@ type BattleScene struct {
 	isWon           bool
 	commandIndex    int
 	commandTapArmed bool
-	skillIndex      int
+	// tapArmed は、相手選びとゲームオーバーの選択肢で、1回目のタップを
+	// 済ませたか(1回目は選ぶだけ、2回目で決定)。battlePhaseが変わったら
+	// 戻す(tapArmPhaseは、そのとき見ていたbattlePhase)。
+	tapArmed    bool
+	tapArmPhase int
+	skillIndex  int
 
 	// minActorSpd/maxActorSpd are the Spd range across every actor at
 	// battle start, used to scale each actor's return-position bonus.
@@ -511,6 +516,10 @@ type BattleScene struct {
 	gameOverIdx int
 
 	fleeSucceeded          bool
+	// autoGuardArmed/autoGuarded は、オートを始めた時点でHPに余裕があった
+	// 味方(updateAutoBattleGuardで見張る)。オートが止まるとarmedはfalseに戻る。
+	autoGuardArmed         bool
+	autoGuarded            [partySize]bool
 	expBoostActive         bool
 	nextActionCTReductions [partySize]int
 

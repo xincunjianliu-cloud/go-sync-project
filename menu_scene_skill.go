@@ -80,7 +80,7 @@ func (m *MenuScene) reachableSkillLevel(charIdx, skillIdx int) int {
 }
 
 func (m *MenuScene) updateSkillCharSel() {
-	if isEscapePressed() {
+	if isBackPressed() {
 		m.game.Audio.PlaySEByKey("cancel")
 		m.menuState = menuStateMain
 		return
@@ -256,7 +256,7 @@ func (m *MenuScene) updateSkillSub() {
 		m.upgradeHoldArmed = true
 		m.upgradeProgress = 0
 	}
-	if isEscapePressed() {
+	if isBackPressed() {
 		m.game.Audio.PlaySEByKey("cancel")
 		m.menuState = menuStateSkillCharSel
 		m.upgradeHoldArmed = false
@@ -326,7 +326,7 @@ func (m *MenuScene) updateSkillSub() {
 }
 
 func (m *MenuScene) updateHealTarget() {
-	if isEscapePressed() {
+	if isBackPressed() {
 		m.game.Audio.PlaySEByKey("cancel")
 		m.pendingSkill = 0
 		m.menuState = menuStateSkillSub
@@ -351,7 +351,7 @@ func (m *MenuScene) updateHealTarget() {
 		m.game.Audio.PlaySEByKey("cursor")
 	}
 	tappedIdx, tappedOk := m.hitTestPartyRows(data.Target == TargetAll || data.Target == TargetBoth)
-	tapped := tapSelect(tappedIdx, tappedOk, &m.healTargetIndex, m.game.Audio)
+	tapped := tapArmSelectOrConfirm(tappedIdx, tappedOk, &m.healTargetIndex, &m.tapArmed, m.game.Audio)
 	if !isConfirmKeyPressed() && !tapped {
 		return
 	}

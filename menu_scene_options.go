@@ -313,7 +313,7 @@ func hitTestLeftRightArrow(x, y float64) bool {
 }
 
 func (m *MenuScene) updateOption(dt float64) {
-	if isEscapePressed() {
+	if isBackPressed() {
 		m.game.Audio.PlaySEByKey("cancel")
 		m.finishVolumeInput()
 		if m.titleOptions {

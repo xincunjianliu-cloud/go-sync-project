@@ -26,6 +26,8 @@ type TitleScene struct {
 	confirmExit    bool
 	exitConfirmIdx int
 	inputLockTicks int
+	// menuTapArmed は、メニューを1回タップして選んだか(1回目は選ぶだけ、2回目で決定)。
+	menuTapArmed bool
 }
 
 func NewTitleScene(game *Game) *TitleScene {
@@ -82,13 +84,12 @@ func (s *TitleScene) Update(dt float64) Scene {
 		s.game.Audio.PlaySEByKey("cursor")
 	}
 
-	tapped := false
-	if idx, ok := s.hitTestMainMenu(); ok {
-		s.menuIndex = idx
-		tapped = true
-	}
+	tappedIdx, tappedOk := s.hitTestMainMenu()
+	tapped := tapArmSelectOrConfirm(tappedIdx, tappedOk, &s.menuIndex, &s.menuTapArmed, s.game.Audio)
 
 	if isConfirmKeyPressed() || tapped {
+		// オプションや終了の確認から戻ったときも、1回目のタップは選ぶだけ。
+		s.menuTapArmed = false
 		switch s.menuIndex {
 		case 0:
 			if s.game.heavyAssetsErr != nil {
@@ -513,7 +514,7 @@ func NewLoadSlotScene(game *Game, backScene Scene) *LoadSlotScene {
 }
 
 func (s *LoadSlotScene) Update(dt float64) Scene {
-	if isEscapePressed() {
+	if isBackPressed() {
 		s.game.Audio.PlaySEByKey("cancel")
 		return s.backScene
 	}

@@ -451,6 +451,7 @@ type FieldScene struct {
 	choiceQuestion  string
 	choiceOptions   []string
 	choiceIndex     int
+	choiceTapArmed  bool // 選択肢を1回タップして選んだか(2回目で決定)
 	onChoiceConfirm func(selected int)
 	choiceAnchorX   float64
 	choiceAnchorY   float64

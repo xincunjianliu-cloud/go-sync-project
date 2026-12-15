@@ -71,16 +71,6 @@ func (s *BattleScene) battleCommandCell(row int) tapRect {
 	return battleCommandGrid.cellAt(len(s.battleCommandList()), row, 0)
 }
 
-// battleCommandRowRect はcmdのマス。cmdが並んでいなければok=false。
-func (s *BattleScene) battleCommandRowRect(cmd int) (r tapRect, ok bool) {
-	for row, c := range s.battleCommandList() {
-		if c == cmd {
-			return s.battleCommandCell(row), true
-		}
-	}
-	return tapRect{}, false
-}
-
 // 1マスごとの四角い箱。選んでいるマスの箱も大きさは同じで、色と縁で示す
 // (マスの間は狭いので、箱の外に手は出さない)。
 const (

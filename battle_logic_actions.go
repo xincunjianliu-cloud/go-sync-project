@@ -636,7 +636,7 @@ func (s *BattleScene) updateTargetSelect() {
 	}
 
 	tappedIdx, tappedOk := s.hitTestEnemyTarget()
-	tapped := tapSelectOrConfirm(tappedIdx, tappedOk, &s.targetIndex, s.game.Audio)
+	tapped := tapArmSelectOrConfirm(tappedIdx, tappedOk, &s.targetIndex, &s.tapArmed, s.game.Audio)
 
 	hadTouch := len(justPressedTouchPoints()) > 0
 	if isEscapePressed() || (hadTouch && !tappedOk) {
@@ -825,7 +825,7 @@ func (s *BattleScene) updateHealTargetSelect() {
 	if tappedOk && data.Target == TargetAll {
 		tappedIdx = partySize
 	}
-	tapped := tapSelectOrConfirm(tappedIdx, tappedOk, &s.healTargetIndex, s.game.Audio)
+	tapped := tapArmSelectOrConfirm(tappedIdx, tappedOk, &s.healTargetIndex, &s.tapArmed, s.game.Audio)
 
 	hadTouch := len(justPressedTouchPoints()) > 0
 	if isEscapePressed() || (hadTouch && !tappedOk) {

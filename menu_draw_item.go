@@ -2,7 +2,7 @@ package main
 
 import (
 	"fmt"
-	"image"
+	"image/color"
 	"math"
 
 	"github.com/hajimehoshi/ebiten/v2"
@@ -31,8 +31,12 @@ func (m *MenuScene) drawItemListMenu(screen *ebiten.Image) {
 	visibleRows := menuItemVisibleRowCount(len(items))
 	lastVisible := min(firstVisible+visibleRows+1, len(items))
 	viewport := m.menuItemListViewport(len(items))
-	listRect := image.Rect(int(viewport.x), int(viewport.y), int(viewport.x+viewport.w), int(viewport.y+viewport.h))
-	dst := screen.SubImage(listRect).(*ebiten.Image)
+	dst := clipRows(screen, viewport.y, viewport.y+viewport.h)
+
+	// 使う相手を選んでいる間は、スキルと同じく決めたアイテムだけ白で残して一覧を沈ませる。
+	// 黄色は「今操作しているところ」＝パーティ側の▶だけにする。
+	choosingTarget := m.menuState == menuStateItemTarget
+
 	for i := firstVisible; i < lastVisible; i++ {
 		slot := items[i]
 		def, ok := GetItemDef(slot.ItemID)
@@ -55,6 +59,13 @@ func (m *MenuScene) drawItemListMenu(screen *ebiten.Image) {
 		} else if selected {
 			nameCol = uiColorSelect
 		}
+		if choosingTarget {
+			if selected {
+				nameCol = uiColorText
+			} else {
+				nameCol = dimMenuColor(nameCol)
+			}
+		}
 
 		nameFace := m.game.FontFace(skillNameFontSize)
 		if selected {
@@ -69,7 +80,17 @@ func (m *MenuScene) drawItemListMenu(screen *ebiten.Image) {
 
 	barX, trackY, trackHeight, thumbY, thumbH, ok := menuItemScrollBarGeometryAtOffset(len(items), firstVisible, min(firstVisible+visibleRows, len(items)), scrollOffset)
 	if ok {
-		fillRect(screen, barX, trackY, scrollBarTrackWidth, trackHeight, scrollBarTrackColor)
-		fillRect(screen, barX, thumbY, scrollBarCursorWidth, thumbH, scrollBarCursorColor)
+		trackCol, thumbCol := scrollBarTrackColor, scrollBarCursorColor
+		if choosingTarget {
+			trackCol, thumbCol = dimScrollBarColor(trackCol), dimScrollBarColor(thumbCol)
+		}
+		fillRect(screen, barX, trackY, scrollBarTrackWidth, trackHeight, trackCol)
+		fillRect(screen, barX, thumbY, scrollBarCursorWidth, thumbH, thumbCol)
 	}
+}
+
+// dimScrollBarColor はスクロールバーの色を一覧と同じ明るさまで沈ませる（透けぐあいはそのまま）。
+func dimScrollBarColor(c color.NRGBA) color.NRGBA {
+	const k = dimMenuScale
+	return color.NRGBA{uint8(float64(c.R) * k), uint8(float64(c.G) * k), uint8(float64(c.B) * k), c.A}
 }

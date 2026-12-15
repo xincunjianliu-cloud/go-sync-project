@@ -2,7 +2,6 @@ package main
 
 import (
 	"fmt"
-	"image"
 	"image/color"
 
 	"github.com/hajimehoshi/ebiten/v2"
@@ -229,13 +228,11 @@ func showSlotAtOnce(view *scrollView, index int, saveMode bool) {
 func drawSlotList(screen *ebiten.Image, g *Game, selectedIndex int, slotData [saveSlotCount]*SaveData, slotThumbs [saveSlotCount]*ebiten.Image, scrollOffset, cardStartX, cardStartY float64, saveMode bool) {
 
 	cardH := float64(g.SaveThumbFrameImg.Bounds().Dy())
-	cardW := float64(g.SaveThumbFrameImg.Bounds().Dx())
 	itemCount := slotListItemCount(saveMode)
 	scrollTop := int(scrollOffset)
 	dragOffsetY := -(scrollOffset - float64(scrollTop)) * cardH
 
-	listRect := image.Rect(int(cardStartX), int(cardStartY), int(cardStartX+cardW), int(cardStartY+cardH*slotsPerPageView))
-	dst := screen.SubImage(listRect).(*ebiten.Image)
+	dst := clipRows(screen, cardStartY, cardStartY+cardH*slotsPerPageView)
 
 	for dispIdx := -1; dispIdx <= slotsPerPageView; dispIdx++ {
 		position := scrollTop + dispIdx

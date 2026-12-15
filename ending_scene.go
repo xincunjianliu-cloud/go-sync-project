@@ -162,7 +162,7 @@ func (s *EndingScene) Update(dt float64) Scene {
 		}
 		if isSkipKeyPressed() || isSkipHintJustPressed(s.game) {
 			s.skipConfirm = true
-			s.skipConfirmIdx = 0
+			s.skipConfirmIdx = 1 // ほかの確認と同じく「いいえ」から
 			lockDialogInput(&s.inputLockTicks)
 			if s.game != nil {
 				if s.game.Audio != nil {
@@ -286,7 +286,7 @@ func (s *EndingScene) updateAskSave() {
 }
 
 func (s *EndingScene) updateSaveSlot(dt float64) {
-	if isEscapePressed() {
+	if isBackPressed() {
 		s.game.Audio.PlaySEByKey("cancel")
 		s.phase = endingPhaseAskSave
 		s.askSaveIndex = 0
@@ -398,6 +398,8 @@ func (s *EndingScene) Draw(screen *ebiten.Image) {
 		return
 	case endingPhaseSaveSlot:
 		drawSlotList(screen, s.game, s.slotIndex, s.slotData, s.slotThumbs, s.slotScroll.offset, slotCardStartX-80, slotCardStartY, true)
+		// 「クリアデータを保存しますか？」へ戻る。
+		drawBackButton(screen, s.game)
 		return
 	case endingPhaseSlotConfirm:
 		drawSlotList(screen, s.game, s.slotIndex, s.slotData, s.slotThumbs, s.slotScroll.offset, slotCardStartX-80, slotCardStartY, true)

@@ -36,11 +36,18 @@ func isConfirmKeyDown() bool {
 		ebiten.IsKeyPressed(ebiten.KeyZ)
 }
 
+// isEscapePressed はキャンセルのキー(Esc・X)と右クリック。画面の戻るボタンは
+// 含めない(ボタンを描いている画面はisBackPressedを使う)。
 func isEscapePressed() bool {
 	return inpututil.IsKeyJustPressed(ebiten.KeyEscape) ||
 		inpututil.IsKeyJustPressed(ebiten.KeyX) ||
-		inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonRight) ||
-		isTouchBackPressed()
+		inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonRight)
+}
+
+// isBackPressed はキャンセルのキーか、左下の戻るボタンのタップ。
+// drawBackButtonで戻るボタンを描いている画面だけで使う。
+func isBackPressed() bool {
+	return isEscapePressed() || isTouchBackPressed()
 }
 
 func isSkipKeyPressed() bool {

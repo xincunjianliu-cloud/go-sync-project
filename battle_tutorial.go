@@ -49,7 +49,6 @@ const (
 	battleTutorialPageHP
 	battleTutorialPageTimeline
 	battleTutorialPageCommands
-	battleTutorialPageItems
 	battleTutorialPageConclusion
 )
 
@@ -134,12 +133,9 @@ func battleTutorialBody(kind, page int) string {
 			"ここでコマンドを選びます。\n\n" +
 			"たたかう：ふつうの攻撃\n" +
 			"スキル：MPを消費して特殊な行動\n" +
+			"アイテム：仲間の回復や敵への攻撃に使う道具\n" +
 			"たいき：4人全員が待機すると大ダメージ\n" +
 			"にげる：戦闘から逃げる"
-	case battleTutorialPageItems:
-		return "これはアイテム。\n" +
-			"仲間を回復させたり、敵を攻撃する\n" +
-			"道具が使えます。"
 	case battleTutorialPageTimeline:
 		return "ここはタイムラインです。\n" +
 			"操作キャラクターのアイコンが一番右に\n" +
@@ -199,14 +195,6 @@ func (s *BattleScene) battleTutorialBox(kind, page int) *battleTutorialBox {
 		const pad = 4.0
 		x, y := vp.x-pad, vp.y-pad
 		return &battleTutorialBox{x, y, min(vp.x+vp.w+pad, gameWidth) - x, min(vp.y+vp.h+pad, gameHeight) - y}
-
-	case battleTutorialPageItems:
-		r, ok := s.battleCommandRowRect(cmdItem)
-		if !ok {
-			return nil
-		}
-		const pad = 4.0
-		return &battleTutorialBox{r.x - pad, r.y - pad, r.w + pad*2, r.h + pad*2}
 
 	case battleTutorialPageTimeline:
 		centerY := trackCenterY()
@@ -415,13 +403,10 @@ func (s *BattleScene) drawBattleTutorial(screen *ebiten.Image) {
 
 	box := s.battleTutorialBox(s.tutorialKind, s.tutorialPage)
 
-	if s.tutorialKind == battleTutorialKindBasics && (s.tutorialPage == battleTutorialPageCommands || s.tutorialPage == battleTutorialPageItems) {
-		// コマンドの枠を見せる。アイテムのページでは「アイテム」にカーソルを置く。
+	if s.tutorialKind == battleTutorialKindBasics && s.tutorialPage == battleTutorialPageCommands {
+		// コマンドの枠を見せる(アイテムもこのページでまとめて説明する)。
 		origCmd := s.commandIndex
 		s.commandIndex = cmdNormalAttack
-		if s.tutorialPage == battleTutorialPageItems {
-			s.commandIndex = cmdItem
-		}
 		origScroll := s.commandScroll
 		s.commandScroll = scrollView{}
 		s.drawCommandPanel(scene)
@@ -450,7 +435,7 @@ func (s *BattleScene) drawBattleTutorial(screen *ebiten.Image) {
 		}
 	}
 
-	// The command list's four "ラベル：説明" lines get their labels measured
+	// The command list's "ラベル：説明" lines get their labels measured
 	// so every line's "：" lands in the same column, instead of drifting
 	// with each label's own character count.
 	labelDescGap := 0.0

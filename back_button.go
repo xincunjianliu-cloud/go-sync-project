@@ -26,6 +26,9 @@ func backBtnRect() (x, y, w, h float64) {
 	return cx - backBtnR, cy - backBtnR, size, size
 }
 
+// isTouchBackPressed は左下の戻るボタンを押したか。ボタンを描いていない画面
+// (戦闘など)で左下を押しても「戻る」にならないよう、直接は呼ばずに
+// ボタンを描いている画面でisBackPressedを使う。
 func isTouchBackPressed() bool {
 	x, y, w, h := backBtnRect()
 	for _, p := range justPressedTouchPoints() {

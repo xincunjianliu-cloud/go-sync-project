@@ -612,7 +612,7 @@ func (s *BattleScene) updateSkillMenu(dt float64) {
 		return
 	}
 	if scroll.tapped {
-		// Lvのボタンを押して離したら、そのスキルをそのレベルにする(選んで
+		// Lvの▲・▼を押して離したら、そのスキルのレベルを1つ変える(選んで
 		// いないスキルなら選ぶ。決定はしない)。フリックでは変わらない。
 		if i, lv, ok := s.skillLevelTapped(p, skills, scroll.tap); ok {
 			changedSkill := i != s.skillIndex
@@ -640,7 +640,7 @@ func (s *BattleScene) updateSkillMenu(dt float64) {
 	levelIdx := s.skillLevelCursors[p][s.skillIndex] - 1
 	// 数字キーでLvを直接選ぶ(メニューのスキル画面と同じ。覚えているLvより
 	// 大きい数字なら一番上のLv)。左右キーはマス目の中を動くのに使うので、
-	// キーでLvを変えるのはこの数字キーだけ(指ではLvのボタン)。
+	// キーでLvを変えるのはこの数字キーだけ(指ではLvの▲・▼)。
 	if dg, ok := pressedDigitKey(); ok {
 		if idx, ok := digitToIndex(dg, curLv, true); ok && idx != levelIdx {
 			s.skillLevelCursors[p][s.skillIndex] = idx + 1

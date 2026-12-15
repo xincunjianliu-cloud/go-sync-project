@@ -88,17 +88,6 @@ func hitTestTapRectsWithPoint(rects []tapRect) (int, touchPoint, bool) {
 	return -1, touchPoint{}, false
 }
 
-func tapSelect(tappedIdx int, tappedOk bool, currentIdx *int, audio *AudioManager) bool {
-	if !tappedOk {
-		return false
-	}
-	if tappedIdx != *currentIdx {
-		audio.PlaySEByKey("cursor")
-	}
-	*currentIdx = tappedIdx
-	return true
-}
-
 // tapSelectOrConfirm はタップ位置の項目を選択・確定するための二段階方式の
 // 共通ロジック。1回目のタップは選択のみ(カーソルがジャンプする)、既に
 // 選択済みの項目への2回目のタップで確定となる。選択がジャンプした瞬間にも

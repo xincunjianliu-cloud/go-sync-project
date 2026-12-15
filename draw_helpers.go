@@ -106,6 +106,14 @@ func glyphInkCenter(str string, face text.Face) (x, y float64) {
 	return (minX + maxX) / 2, (minY + maxY) / 2
 }
 
+// clipRows は、スクロールする一覧を描くための切り抜き。上端topから下端bottomの
+// 外を切る。切るのはスクロールで隠れる上下だけで、左右は画面いっぱいのまま
+// (手のカーソルなど、一覧の枠より横にはみ出す物を切らないため)。
+func clipRows(screen *ebiten.Image, top, bottom float64) *ebiten.Image {
+	b := screen.Bounds()
+	return screen.SubImage(image.Rect(b.Min.X, int(top), b.Max.X, int(bottom))).(*ebiten.Image)
+}
+
 // whitePixel は図形を塗るための白い1ピクセル(にじまないよう周りも白)。
 var whitePixel = func() *ebiten.Image {
 	img := ebiten.NewImage(3, 3)

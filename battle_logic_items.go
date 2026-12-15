@@ -115,7 +115,7 @@ func (s *BattleScene) updateItemTargetSelect() {
 	if tappedOk && !allowSingle && tappedIdx != partySize {
 		tappedOk = false
 	}
-	tapped := tapSelectOrConfirm(tappedIdx, tappedOk, &s.itemTargetIndex, s.game.Audio)
+	tapped := tapArmSelectOrConfirm(tappedIdx, tappedOk, &s.itemTargetIndex, &s.tapArmed, s.game.Audio)
 
 	hadTouch := len(justPressedTouchPoints()) > 0
 	if isEscapePressed() || (hadTouch && !tappedOk) {

@@ -329,6 +329,7 @@ func (s *BattleScene) Update(dt float64) Scene {
 	if s.updateAutoBattleToggle() {
 		return s
 	}
+	s.updateAutoBattleGuard()
 
 	if s.shakeTimer > 0 {
 		s.shakeTimer -= dt
@@ -483,10 +484,9 @@ func (s *BattleScene) Update(dt float64) Scene {
 		if moveListIndex(&s.gameOverIdx, menuStepY(), 2) {
 			s.game.Audio.PlaySEByKey("cursor")
 		}
-		tappedIdx, tapped := hitTestTapRects(gameOverChoiceRects())
-		if tapped {
-			s.gameOverIdx = tappedIdx
-		}
+		s.resetTapArmOnPhaseChange()
+		tappedIdx, tappedOk := hitTestTapRects(gameOverChoiceRects())
+		tapped := tapArmSelectOrConfirm(tappedIdx, tappedOk, &s.gameOverIdx, &s.tapArmed, s.game.Audio)
 		if isConfirmKeyPressed() || tapped {
 			s.game.Audio.PlaySEByKey("decide")
 			if s.gameOverIdx == 0 {
@@ -617,6 +617,7 @@ func (s *BattleScene) Update(dt float64) Scene {
 		return s
 	}
 
+	s.resetTapArmOnPhaseChange()
 	switch s.battlePhase {
 	case phaseATB:
 		if s.battleLogTimer <= 0 && !s.anyActorHolding() {
