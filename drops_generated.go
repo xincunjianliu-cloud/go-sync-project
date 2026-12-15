@@ -33,11 +33,11 @@ var enemyDrops = map[string][]ItemDrop{
 	"ストーンゴーレム3":  {{ItemID: "hi_potion", Percent: 100}},
 	"スケルトン1":     {{ItemID: "hi_potion", Percent: 100}},
 	"スケルトン2":     {{ItemID: "hi_potion", Percent: 100}},
-	"スケルトン3":     {{ItemID: "hi_potion", Percent: 100}},
+	"スケルトン3":     {{ItemID: "legendary_bandage", Percent: 100}},
 }
 
 var bossDrops = map[string][]ItemDrop{
-	"boss_1": {{ItemID: "hi_potion", Percent: 100}},
+	"boss_1": {{ItemID: "speed_booster", Percent: 100}},
 	"boss_2": {{ItemID: "ether", Percent: 100}},
 	"boss_3": {{ItemID: "phoenix_down", Percent: 100}},
 	"boss_4": {{ItemID: "elixir", Percent: 100}},
