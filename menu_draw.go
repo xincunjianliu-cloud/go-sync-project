@@ -143,7 +143,16 @@ func (m *MenuScene) menuTargetOptions() []int {
 	return nil
 }
 
-const drawAllTargetRowBoxH = 30.0
+// drawAllTargetRowBoxH は「全体」の箱(と全快ボタン)の高さ。
+const drawAllTargetRowBoxH = 40.0
+
+// menuAllTargetLabelFontSize は「全体」の箱と全快ボタンの文字の大きさ
+// (パーティの名前より少し大きい)。キーの表示はctrlLabelFontSizeのまま。
+const menuAllTargetLabelFontSize = 24.0
+
+// drawAllTargetRowBoxTopAbove は、箱の上端が行の基準の高さ(5人目の段の位置)より
+// どれだけ上か。箱を縦に大きくしても上端はここで止め、下にだけ伸ばす。
+const drawAllTargetRowBoxTopAbove = 15.0
 
 // drawAllTargetRowBoxW is the menu "全体" box's width (the icon-to-bar span
 // it's centered on is 220 wide).
@@ -156,19 +165,20 @@ const drawAllTargetRowYOffset = 6.0
 // allTargetRowBox returns the menu "全体" box (also used by the 全快 button,
 // which takes the same slot while the "全体" row is hidden): drawAllTargetRowBoxW
 // wide, centered on the span from the party icon's left edge to the right end
-// of the HP/MP bars drawn by drawStatusBox. centerY is the row's text line.
+// of the HP/MP bars drawn by drawStatusBox. centerY is the row's text line
+// (the box's vertical centre).
 func (m *MenuScene) allTargetRowBox(statusX float64) (box tapRect, centerY float64) {
-	y := menuStatusStartY + partySize*menuStatusSpacingY - drawAllTargetRowYOffset
+	top := menuStatusStartY + partySize*menuStatusSpacingY - drawAllTargetRowYOffset - drawAllTargetRowBoxTopAbove
 	iconW := float64(m.game.PartyIconImgs[0].Bounds().Dx())
 	spanLeft := statusX - iconW + menuStatusIconOffsetX
 	spanRight := statusX + statusBlockW
 	boxW := drawAllTargetRowBoxW
 	return tapRect{
 		x: (spanLeft+spanRight)/2 - boxW/2,
-		y: y - drawAllTargetRowBoxH/2,
+		y: top,
 		w: boxW,
 		h: drawAllTargetRowBoxH,
-	}, y
+	}, top + drawAllTargetRowBoxH/2
 }
 
 func (m *MenuScene) drawAllTargetRow(screen *ebiten.Image, statusX float64) {
@@ -186,17 +196,17 @@ func (m *MenuScene) drawAllTargetRow(screen *ebiten.Image, statusX float64) {
 		boxFillCol = color.RGBA{41, 58, 94, 220}
 	}
 
-	fillRect(screen, box.x, box.y, box.w, drawAllTargetRowBoxH, boxFillCol)
+	fillRect(screen, box.x, box.y, box.w, box.h, boxFillCol)
 
 	// 中身(PCで切り替えられるときは→キーと「全体」、それ以外は「全体」だけ)を
 	// まとまりで箱の真ん中にそろえ、選択中の手はその左に出す。
-	left := drawAllTargetCenteredContents(screen, m.game, box, y, partyNameFontSize, col, m.allTargetKeyUsable())
+	left := drawAllTargetCenteredContents(screen, m.game, box, y, menuAllTargetLabelFontSize, col, m.allTargetKeyUsable())
 
 	if selected {
 		const bw = 2.0
 		strokeRectInside(screen, box, bw, col)
 
-		drawSelectCursorAligned(screen, m.game.FontFace(partyNameFontSize), left-6, y, col, text.AlignEnd, text.AlignCenter)
+		drawSelectCursorAligned(screen, m.game.FontFace(menuAllTargetLabelFontSize), left-6, y, col, text.AlignEnd, text.AlignCenter)
 	}
 }
 

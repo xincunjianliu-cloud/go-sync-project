@@ -26,7 +26,8 @@ type EnemyStats struct {
 	Element       Element
 	ElementResist [elementalTypeCount]int
 	Drops         []ItemDrop
-	// Skills are names in enemySkillTable (enemy_skills_generated.go), taken
-	// from the spreadsheet's 技 column.
-	Skills []string
+	// Skills are the skills in enemySkillTable (enemy_skills_generated.go)
+	// this enemy uses, with its own chance for each, from the spreadsheet's
+	// 技 column.
+	Skills []EnemySkillUse
 }

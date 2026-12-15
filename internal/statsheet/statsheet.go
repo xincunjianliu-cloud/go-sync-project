@@ -8,6 +8,7 @@ import (
 	"encoding/csv"
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
 )
@@ -42,10 +43,17 @@ type Enemy struct {
 	HP, MP, PhysAtk, MagicAtk int
 	PhysDef, MagicDef         int
 	Spd, SP                   int
-	Element                   string   // none / fire / lightning / ice / wind
-	Resist                    [4]int   // 火・雷・氷・風
-	Skills                    []string // 技の名前
-	Drops                     []Drop   // 倒したときに落とすアイテム
+	Element                   string     // none / fire / lightning / ice / wind
+	Resist                    [4]int     // 火・雷・氷・風
+	Skills                    []SkillUse // 使う技
+	Drops                     []Drop     // 倒したときに落とすアイテム
+}
+
+// SkillUse は敵・ボスの技の列の1つ: 技の名前と、その敵の番でその技を
+// 使う確率(%)。
+type SkillUse struct {
+	Name   string
+	Chance int
 }
 
 // Data はシートの中身。EnemySkills・PartySkills・Items は、そのシートを
@@ -67,7 +75,7 @@ type Data struct {
 
 // Game はゲームに今入っているもの。技のシートを照らし合わせるのに使う。
 type Game struct {
-	// EnemySkills は敵の技の名前→発動条件の%。敵の技のシートを読まない
+	// EnemySkills は敵の技の名前→発動条件の%(0なら無し)。敵の技のシートを読まない
 	// とき、敵とボスの技の列をこれと照らし合わせる。
 	EnemySkills map[string]int
 	// PartySkills はキャラごとの技の名前。技の絵・音・セーブデータが名前で
@@ -197,7 +205,7 @@ func Load(cfg Config, fetch func(source string) ([]byte, error), game Game) (*Da
 }
 
 type parser struct {
-	skillChance map[string]int // 技の名前→発動条件の%
+	skillChance map[string]int // 技の名前→発動条件の%(0なら無し)
 	// skillsBroken は敵の技のシートそのものが読めなかったとき。技の列の
 	// 名前を1つずつ「ありません」と言わないようにする。
 	skillsBroken bool
@@ -505,27 +513,78 @@ func (p *parser) element(s *sheet, r row, label string) string {
 	return "none"
 }
 
-// skills は技のマスを技の名前に分ける。区切りは , ， 、 / と空白。
-// 発動条件の%を足して100をこえると、通常攻撃の分が無くなるのでまちがい。
-func (p *parser) skills(s *sheet, r row, label string) []string {
-	names := strings.FieldsFunc(s.get(r, "技"), func(c rune) bool {
-		return strings.ContainsRune(",，、/ 　\t\n", c)
+var (
+	skillChanceRe       = regexp.MustCompile(`^(\d+)%?$`)
+	skillWithChanceRe   = regexp.MustCompile(`^(.+?)(\d+)%$`)
+	skillCellSeparators = ",、/ 　\t\n:：()="
+)
+
+// skills は技のマスを読む。技名の後ろに、その敵がその技を使う確率を
+// 「粉砕撃 30%、火炎放射 15%」のように書く。区切りは , ， 、 / と空白。
+// 「粉砕撃30%」「粉砕撃(30%)」「粉砕撃:30%」でもよい。%を書かない技は
+// 敵の技のタブの発動条件を使う。確率を足して100をこえると、通常攻撃の
+// 分が無くなるのでまちがい。
+func (p *parser) skills(s *sheet, r row, label string) []SkillUse {
+	words := strings.FieldsFunc(halfWidth.Replace(s.get(r, "技")), func(c rune) bool {
+		return strings.ContainsRune(skillCellSeparators, c)
 	})
-	var out []string
+	type entry struct {
+		name   string
+		chance int // -1 なら%を書いていない
+	}
+	var entries []entry
+	for _, w := range words {
+		if m := skillChanceRe.FindStringSubmatch(w); m != nil {
+			if len(entries) == 0 || entries[len(entries)-1].chance >= 0 {
+				p.add("%s %d行目(%s): 技の列の「%s」の前に技名がありません(「粉砕撃 30%%」のように書きます)", s.name, r.line, label, w)
+				continue
+			}
+			entries[len(entries)-1].chance = p.skillPercent(s, r, label, m[1])
+			continue
+		}
+		if m := skillWithChanceRe.FindStringSubmatch(w); m != nil {
+			entries = append(entries, entry{m[1], p.skillPercent(s, r, label, m[2])})
+			continue
+		}
+		entries = append(entries, entry{w, -1})
+	}
+
+	var out []SkillUse
 	total := 0
-	for _, n := range names {
-		chance, ok := p.skillChance[n]
+	for _, e := range entries {
+		def, ok := p.skillChance[e.name]
 		if !ok {
 			if !p.skillsBroken {
-				p.add("%s %d行目(%s): 技の「%s」はありません(敵の技のタブの技名で書きます)", s.name, r.line, label, n)
+				p.add("%s %d行目(%s): 技の「%s」はありません(敵の技のタブの技名で書きます)", s.name, r.line, label, e.name)
 			}
 			continue
 		}
-		out = append(out, n)
+		chance := e.chance
+		if chance < 0 {
+			if def < 0 {
+				continue // 発動条件の書きまちがいはもう言ってある
+			}
+			if def == 0 {
+				p.add("%s %d行目(%s): 技の「%s」の確率がありません(「%s 30%%」のように書きます)", s.name, r.line, label, e.name, e.name)
+				continue
+			}
+			chance = def
+		}
+		out = append(out, SkillUse{Name: e.name, Chance: chance})
 		total += chance
 	}
 	if total > 100 {
-		p.add("%s %d行目(%s): 技の発動条件を足すと%d%%で、100%%をこえています(残りが通常攻撃になります)", s.name, r.line, label, total)
+		p.add("%s %d行目(%s): 技の確率を足すと%d%%で、100%%をこえています(残りが通常攻撃になります)", s.name, r.line, label, total)
 	}
 	return out
+}
+
+// skillPercent は技の列に書いた確率の数字(0〜100)を読む。
+func (p *parser) skillPercent(s *sheet, r row, label, digits string) int {
+	v, err := strconv.Atoi(digits)
+	if err != nil || v > 100 {
+		p.add("%s %d行目(%s): 技の確率の「%s%%」は0〜100%%にしてください", s.name, r.line, label, digits)
+		return 0
+	}
+	return v
 }

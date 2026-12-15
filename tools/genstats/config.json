@@ -1,9 +1,9 @@
 {
-  "playerStatsURL": "https://docs.google.com/spreadsheets/d/e/2PACX-1vR2mz9TD0ChCgsN4frMmTDsMrGL1OjMwDzySmt0qkS4Nv-hGxJU2QjSyn6yzXnmhw/pub?gid=1111072202&single=true&output=csv",
-  "playerExpURL": "https://docs.google.com/spreadsheets/d/e/2PACX-1vR2mz9TD0ChCgsN4frMmTDsMrGL1OjMwDzySmt0qkS4Nv-hGxJU2QjSyn6yzXnmhw/pub?gid=565744184&single=true&output=csv",
-  "enemiesURL": "https://docs.google.com/spreadsheets/d/e/2PACX-1vR2mz9TD0ChCgsN4frMmTDsMrGL1OjMwDzySmt0qkS4Nv-hGxJU2QjSyn6yzXnmhw/pub?gid=434068228&single=true&output=csv",
-  "bossesURL": "https://docs.google.com/spreadsheets/d/e/2PACX-1vR2mz9TD0ChCgsN4frMmTDsMrGL1OjMwDzySmt0qkS4Nv-hGxJU2QjSyn6yzXnmhw/pub?gid=950541451&single=true&output=csv",
-  "enemySkillsURL": "",
-  "partySkillsURL": "",
-  "itemsURL": ""
+  "playerStatsURL": "https://docs.google.com/spreadsheets/d/e/2PACX-1vToM14WEchR3kq7Q3n0d72GtblpEtHEz5jrWoyGpLqGD0uLZEaPyyEQDH0Zd4BedQ/pub?gid=766361898&single=true&output=csv",
+  "playerExpURL": "https://docs.google.com/spreadsheets/d/e/2PACX-1vToM14WEchR3kq7Q3n0d72GtblpEtHEz5jrWoyGpLqGD0uLZEaPyyEQDH0Zd4BedQ/pub?gid=1376606990&single=true&output=csv",
+  "enemiesURL": "https://docs.google.com/spreadsheets/d/e/2PACX-1vToM14WEchR3kq7Q3n0d72GtblpEtHEz5jrWoyGpLqGD0uLZEaPyyEQDH0Zd4BedQ/pub?gid=1173369834&single=true&output=csv",
+  "bossesURL": "https://docs.google.com/spreadsheets/d/e/2PACX-1vToM14WEchR3kq7Q3n0d72GtblpEtHEz5jrWoyGpLqGD0uLZEaPyyEQDH0Zd4BedQ/pub?gid=431972123&single=true&output=csv",
+  "enemySkillsURL": "https://docs.google.com/spreadsheets/d/e/2PACX-1vToM14WEchR3kq7Q3n0d72GtblpEtHEz5jrWoyGpLqGD0uLZEaPyyEQDH0Zd4BedQ/pub?gid=403020136&single=true&output=csv",
+  "partySkillsURL": "https://docs.google.com/spreadsheets/d/e/2PACX-1vToM14WEchR3kq7Q3n0d72GtblpEtHEz5jrWoyGpLqGD0uLZEaPyyEQDH0Zd4BedQ/pub?gid=438614190&single=true&output=csv",
+  "itemsURL": "https://docs.google.com/spreadsheets/d/e/2PACX-1vToM14WEchR3kq7Q3n0d72GtblpEtHEz5jrWoyGpLqGD0uLZEaPyyEQDH0Zd4BedQ/pub?gid=1702836661&single=true&output=csv"
 }

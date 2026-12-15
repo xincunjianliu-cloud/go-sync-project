@@ -194,8 +194,20 @@ func sheetEnemyStats(e statsheet.Enemy, name string, drops []ItemDrop) EnemyStat
 		Name: name, Lv: e.Lv, Exp: e.Exp, HP: e.HP, MP: e.MP,
 		PhysAtk: e.PhysAtk, MagicAtk: e.MagicAtk, PhysDef: e.PhysDef, MagicDef: e.MagicDef,
 		Spd: e.Spd, SP: e.SP, Element: sheetElements[e.Element], ElementResist: e.Resist,
-		Drops: drops, Skills: e.Skills,
+		Drops: drops, Skills: sheetSkillUses(e.Skills),
 	}
+}
+
+// sheetSkillUses は敵・ボスの技の列を、取り込みと同じ形にする。
+func sheetSkillUses(uses []statsheet.SkillUse) []EnemySkillUse {
+	if len(uses) == 0 {
+		return nil
+	}
+	out := make([]EnemySkillUse, len(uses))
+	for i, u := range uses {
+		out[i] = EnemySkillUse(u)
+	}
+	return out
 }
 
 // sheetDebuffs は効果の列で下げる能力(statsheet.DebuffStats)の、ゲームでの効果。

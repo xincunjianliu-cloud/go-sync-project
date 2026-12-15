@@ -1,6 +1,7 @@
 package main
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -8,14 +9,16 @@ import (
 // 敵・ボスの技(スプレッドシートの技の列)が、すべてenemySkillTableにあり、
 // 発動条件を足しても100%をこえないこと。
 func TestEnemySkillNamesExist(t *testing.T) {
-	check := func(owner string, names []string) {
+	check := func(owner string, uses []EnemySkillUse) {
 		total := 0
-		for _, name := range names {
-			sk, ok := enemySkillTable[name]
-			if !ok {
-				t.Errorf("%s の技「%s」がenemySkillTableにありません", owner, name)
+		for _, u := range uses {
+			if _, ok := enemySkillTable[u.Name]; !ok {
+				t.Errorf("%s の技「%s」がenemySkillTableにありません", owner, u.Name)
 			}
-			total += sk.Chance
+			if u.Chance < 0 || u.Chance > 100 {
+				t.Errorf("%s の技「%s」の確率が%d%%", owner, u.Name, u.Chance)
+			}
+			total += u.Chance
 		}
 		if total > 100 {
 			t.Errorf("%s の技の発動条件の合計が%d%%", owner, total)
@@ -48,12 +51,55 @@ func TestPickEnemySkill(t *testing.T) {
 		{0, 0, 1}, {0, 69, 1}, {5, 70, 2}, {5, 89, 2}, {5, 90, 0}, {5, 99, 0},
 		{4, 70, 0}, // MP不足
 	} {
-		if got := pickEnemySkill(skills, c.mp, c.roll); got != c.want {
+		if got := pickEnemySkill(skills, c.mp, c.roll, 0); got != c.want {
 			t.Errorf("pickEnemySkill(mp=%d, roll=%d) = %d, want %d", c.mp, c.roll, got, c.want)
 		}
 	}
-	if got := pickEnemySkill(nil, 0, 0); got != 0 {
+	if got := pickEnemySkill(nil, 0, 0, 0); got != 0 {
 		t.Errorf("技なし = %d", got)
+	}
+	// 前の番に使った技は通常攻撃になる。ほかの技は使える。
+	if got := pickEnemySkill(skills, 5, 0, 1); got != 0 {
+		t.Errorf("前と同じ技 = %d", got)
+	}
+	if got := pickEnemySkill(skills, 5, 70, 1); got != 2 {
+		t.Errorf("前とちがう技 = %d", got)
+	}
+}
+
+// 敵の技は、その敵の技の列の確率を使う(技の表の発動条件ではない)。
+func TestEnemySkillListUsesEnemyChance(t *testing.T) {
+	var name string
+	for n := range enemySkillTable {
+		name = n
+		break
+	}
+	got := enemySkillList([]EnemySkillUse{{Name: name, Chance: 42}, {Name: "無い技", Chance: 10}})
+	if len(got) != 1 || got[0].Name != name || got[0].Chance != 42 {
+		t.Errorf("enemySkillList = %+v", got)
+	}
+}
+
+// ボスは同じ技を2回続けて使わない。雑魚は続けて使う。
+func TestBossDoesNotRepeatSkill(t *testing.T) {
+	for _, boss := range []bool{true, false} {
+		s, _ := newBalanceTestBattle(balanceSetup{Level: 50, SkillLv: 1, Enemies: []string{EnemyDatabase[0].Name}})
+		e := &s.enemies[0]
+		e.Skills = []EnemySkill{{Name: "強打", Power: 1, Chance: 100}}
+		e.NoRepeatSkill = boss
+		s.actingEnemySlot = 0
+		var picks []int
+		for range 3 {
+			s.chooseEnemyAction()
+			picks = append(picks, s.enemyChosenSkill)
+		}
+		want := []int{1, 1, 1}
+		if boss {
+			want = []int{1, 0, 1}
+		}
+		if !slices.Equal(picks, want) {
+			t.Errorf("boss=%v: picks = %v, want %v", boss, picks, want)
+		}
 	}
 }
 

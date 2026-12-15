@@ -66,7 +66,7 @@ func TestLoad(t *testing.T) {
 		t.Errorf("exp = %d, want 500", d.ExpToNext[49])
 	}
 	// 空の行は飛ばす。間の計算用の列は読まない。
-	if len(d.Enemies) != 1 || strings.Join(d.Enemies[0].Skills, "|") != "体当たり|噛みつき" || d.Enemies[0].Resist[0] != -20 || d.Enemies[0].Element != "none" {
+	if len(d.Enemies) != 1 || !reflect.DeepEqual(d.Enemies[0].Skills, []SkillUse{{"体当たり", 30}, {"噛みつき", 70}}) || d.Enemies[0].Resist[0] != -20 || d.Enemies[0].Element != "none" {
 		t.Errorf("enemies = %+v", d.Enemies)
 	}
 	if b := d.Bosses[0]; b.Name != "boss_1" || b.Lv != 1 || b.Element != "fire" || b.Resist != [4]int{0, 1, 2, 3} || b.Skills != nil {
@@ -90,12 +90,36 @@ func TestLoadWithoutSkillSheet(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if d.EnemySkills != nil || strings.Join(d.Enemies[0].Skills, "|") != "体当たり|噛みつき" {
+	if d.EnemySkills != nil || !reflect.DeepEqual(d.Enemies[0].Skills, []SkillUse{{"体当たり", 30}, {"噛みつき", 30}}) {
 		t.Errorf("skills = %v, enemy skills = %v", d.EnemySkills, d.Enemies[0].Skills)
 	}
 	files["e"] = strings.Replace(files["e"], "体当たり、噛みつき", "体当たり、溶ける", 1)
 	if _, err := load(files); err == nil || !strings.Contains(err.Error(), "技の「溶ける」はありません") {
 		t.Errorf("err = %v", err)
+	}
+}
+
+// 敵の技の列に書いた%は、その敵だけの確率になる(書かない技は発動条件)。
+func TestLoadSkillChances(t *testing.T) {
+	for _, c := range []struct {
+		cell string
+		want []SkillUse
+	}{
+		{"体当たり 20%、噛みつき 10%", []SkillUse{{"体当たり", 20}, {"噛みつき", 10}}},
+		{"体当たり20%/噛みつき", []SkillUse{{"体当たり", 20}, {"噛みつき", 70}}},
+		{"体当たり（２０％）、噛みつき:5", []SkillUse{{"体当たり", 20}, {"噛みつき", 5}}},
+		{"体当たり　0%\n噛みつき 100%", []SkillUse{{"体当たり", 0}, {"噛みつき", 100}}},
+	} {
+		files := sheets()
+		files["e"] = strings.Replace(files["e"], "体当たり、噛みつき", c.cell, 1)
+		d, err := load(files)
+		if err != nil {
+			t.Errorf("%q: %v", c.cell, err)
+			continue
+		}
+		if !reflect.DeepEqual(d.Enemies[0].Skills, c.want) {
+			t.Errorf("%q: skills = %v, want %v", c.cell, d.Enemies[0].Skills, c.want)
+		}
 	}
 }
 
@@ -118,13 +142,15 @@ func TestLoadProblems(t *testing.T) {
 		{"列が2つ", "e", "名前,レベル", "名前,レベル,レベル", []string{"「レベル」の列が2つあります"}},
 		{"公開が止まった", "e", "名前", "<!DOCTYPE html>名前", []string{"ウェブに公開"}},
 		{"複数まとめて", "e", "スライム,1,2,30", "スライム,a,b,30", []string{"レベル の「a」", "経験値 の「b」"}},
-		{"技の確率が100%こえ", "k", "30%,", "31%,", []string{"敵シート 2行目(スライム): 技の発動条件を足すと101%"}},
+		{"技の確率が100%こえ", "k", "30%,", "31%,", []string{"敵シート 2行目(スライム): 技の確率を足すと101%"}},
 		{"対象", "k", "115,単,", "115,横,", []string{"対象の「横」がわかりません(単 か 全)"}},
 		{"属性", "k", "単,物,", "単,火,", []string{"属性の「火」がわかりません(物 か 魔)"}},
 		{"発動条件", "k", "30%,", "たまに,", []string{"発動条件の「たまに」は 70% のように"}},
 		{"CT", "k", "0,95,", "0,120,", []string{"CTは0〜100に"}},
 		{"技名がかぶる", "k", "噛みつき,105", "体当たり,105", []string{"「体当たり」は2行目にもあります", "技の「噛みつき」はありません"}},
-		{"技のシートの見出し", "k", "発動条件", "確率", []string{"敵の技シート: 1行目に「発動条件」の列がありません"}},
+		{"発動条件の列が無い", "k", "発動条件", "確率", []string{"敵シート 2行目(スライム): 技の「体当たり」の確率がありません", "技の「噛みつき」の確率がありません"}},
+		{"敵の技の列の確率", "e", "体当たり、噛みつき", "体当たり 101%、噛みつき", []string{"技の確率の「101%」は0〜100%に"}},
+		{"確率だけ", "e", "体当たり、噛みつき", "30%、体当たり", []string{"技の列の「30%」の前に技名がありません"}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

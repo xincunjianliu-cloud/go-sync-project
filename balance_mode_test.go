@@ -22,6 +22,17 @@ func keepStatTables(t *testing.T) {
 }
 
 // builtinSheet は今のゲームの数値と同じ中身のシート。
+func skillUses(uses []EnemySkillUse) []statsheet.SkillUse {
+	if len(uses) == 0 {
+		return nil
+	}
+	out := make([]statsheet.SkillUse, len(uses))
+	for i, u := range uses {
+		out[i] = statsheet.SkillUse(u)
+	}
+	return out
+}
+
 func builtinSheet() *statsheet.Data {
 	names := map[Element]string{}
 	for name, e := range sheetElements {
@@ -31,7 +42,7 @@ func builtinSheet() *statsheet.Data {
 		return statsheet.Enemy{
 			Name: name, Lv: e.Lv, Exp: e.Exp, HP: e.HP, MP: e.MP, PhysAtk: e.PhysAtk, MagicAtk: e.MagicAtk,
 			PhysDef: e.PhysDef, MagicDef: e.MagicDef, Spd: e.Spd, SP: e.SP,
-			Element: names[e.Element], Resist: e.ElementResist, Skills: e.Skills,
+			Element: names[e.Element], Resist: e.ElementResist, Skills: skillUses(e.Skills),
 		}
 	}
 	d := &statsheet.Data{ExpToNext: PlayerExpToNextByLevel}

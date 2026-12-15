@@ -72,11 +72,11 @@ func (m *MenuScene) drawAutoHealButton(screen *ebiten.Image, statusX float64) {
 	fillRect(screen, box.x, box.y, box.w, box.h, boxFillCol)
 
 	// PCでは名前の左にHキーを出し、キーも含めたまとまりで箱の真ん中に置く。
-	left := box.x + box.w/2 - keyedLabelWidth(game, "H", ctrlLabelFontSize, "全快", partyNameFontSize, true)/2
-	drawKeyedLabel(screen, game, "H", ctrlLabelFontSize, "全快", partyNameFontSize, left, y, col, true)
+	left := box.x + box.w/2 - keyedLabelWidth(game, "H", ctrlLabelFontSize, "全快", menuAllTargetLabelFontSize, true)/2
+	drawKeyedLabel(screen, game, "H", ctrlLabelFontSize, "全快", menuAllTargetLabelFontSize, left, y, col, true)
 	if armed {
 		strokeRectInside(screen, box, 2, col)
-		drawSelectCursorAligned(screen, game.FontFace(partyNameFontSize), left-6, y, col, text.AlignEnd, text.AlignCenter)
+		drawSelectCursorAligned(screen, game.FontFace(menuAllTargetLabelFontSize), left-6, y, col, text.AlignEnd, text.AlignCenter)
 	}
 }
 

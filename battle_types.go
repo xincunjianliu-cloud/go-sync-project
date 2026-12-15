@@ -447,8 +447,13 @@ type EnemyUnit struct {
 	MP                int // 技を使うと減る。足りない技は使わない
 	ElementResist     [elementalTypeCount]int
 	Skills            []EnemySkill
-	Drops             []ItemDrop
-	Debuffs           []Debuff
+	// NoRepeatSkill (bosses) keeps the enemy from picking the same skill on
+	// two turns in a row; LastSkill is what it picked last turn (1-based
+	// index into Skills, 0 = normal attack).
+	NoRepeatSkill bool
+	LastSkill     int
+	Drops         []ItemDrop
+	Debuffs       []Debuff
 	// Scanned is set once みやぶる reveals this enemy's HP and weaknesses.
 	Scanned bool
 
@@ -589,7 +594,8 @@ type BattleScene struct {
 	healTargetIndex   int
 
 	skillMenuOpenTimer float64
-	skillSECues        []SkillSoundCue
+	skillSEAll         []SkillSoundCue // 最後に使った技の音の全部
+	skillSECues        []SkillSoundCue // そのうち、まだ鳴らしていない分
 	skillSEElapsed     float64
 
 	readySlideX      [partySize]float64
@@ -741,6 +747,7 @@ func newEnemyUnit(game *Game, evType string, chosen EnemyStats) EnemyUnit {
 		MP:            chosen.MP,
 		ElementResist: chosen.ElementResist,
 		Skills:        enemySkillList(chosen.Skills),
+		NoRepeatSkill: strings.HasPrefix(evType, "boss_"),
 		Drops:         chosen.Drops,
 		Image:         game.GetEnemyBattleImage(evType, chosen.Name),
 		Alpha:         1.0,

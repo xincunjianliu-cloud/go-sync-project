@@ -6,6 +6,9 @@ type SkillSoundCue struct {
 	Key   string
 }
 
+// partySkillSoundCues は技ごとの、音を鳴らすコマの表。コマは絵
+// (player_attack_N.png)の動きに合わせてあるので、絵のコマを足したり
+// 削ったりしたら、ここも合わせて直す。
 var partySkillSoundCues = [partySize]map[string][]SkillSoundCue{
 	{
 		"スマッシュ": {
@@ -35,27 +38,26 @@ var partySkillSoundCues = [partySize]map[string][]SkillSoundCue{
 	},
 	{
 		"スーパーヒーリング": {
-			{Frame: 13, Key: "skill_staff"},
+			{Frame: 4, Key: "skill_staff"},
 		},
 		"再起の光": {
 			{Frame: 1, Key: "skill_slash"},
-			{Frame: 11, Key: "skill_slash_2"},
+			{Frame: 14, Key: "skill_slash_2"},
 			{Frame: 25, Key: "skill_slash_3"},
 		},
 		"ヒャッコルマジック": {
 			{Frame: 1, Key: "skill_charge"},
-			{Frame: 6, Key: "skill_glass"},
-			{Frame: 6, Key: "skill_electric"},
-			{Frame: 13, Key: "skill_rising"},
-			{Frame: 25, Key: "skill_blast"},
+			{Frame: 5, Key: "skill_glass"},
+			{Frame: 5, Key: "skill_ice"},
+			{Frame: 12, Key: "skill_blast"},
 		},
 		"聖攻魔攻": {
 			{Frame: 1, Key: "skill_charge"},
-			{Frame: 10, Key: "skill_glass"},
+			{Frame: 14, Key: "skill_glass"},
 		},
 		"フィナーレソング": {
 			{Frame: 1, Key: "skill_charge"},
-			{Frame: 10, Key: "skill_glass"},
+			{Frame: 14, Key: "skill_glass"},
 		},
 		"妖艶の舞": {
 			{Frame: 1, Key: "skill_rising"},
@@ -91,7 +93,7 @@ var partySkillSoundCues = [partySize]map[string][]SkillSoundCue{
 			{Frame: 1, Key: "skill_charge"},
 			{Frame: 6, Key: "skill_glass"},
 			{Frame: 6, Key: "skill_fire_puff"},
-			{Frame: 13, Key: "skill_rising"},
+			{Frame: 17, Key: "skill_rising"},
 			{Frame: 25, Key: "skill_blast"},
 		},
 		"ヒャッコルアックス": {
@@ -103,26 +105,26 @@ var partySkillSoundCues = [partySize]map[string][]SkillSoundCue{
 		},
 		"エレクトロアックス": {
 			{Frame: 1, Key: "skill_charge"},
-			{Frame: 6, Key: "skill_glass"},
-			{Frame: 6, Key: "skill_wind"},
-			{Frame: 13, Key: "skill_rising"},
-			{Frame: 25, Key: "skill_blast"},
+			{Frame: 8, Key: "skill_glass"},
+			{Frame: 8, Key: "skill_electric"},
+			{Frame: 14, Key: "skill_rising"},
+			{Frame: 19, Key: "skill_blast"},
 		},
 		"ウィンガアックス": {
 			{Frame: 1, Key: "skill_charge"},
-			{Frame: 6, Key: "skill_glass"},
-			{Frame: 6, Key: "skill_electric"},
-			{Frame: 13, Key: "skill_rising"},
-			{Frame: 25, Key: "skill_blast"},
+			{Frame: 8, Key: "skill_glass"},
+			{Frame: 8, Key: "skill_wind"},
+			{Frame: 12, Key: "skill_rising"},
+			{Frame: 17, Key: "skill_blast"},
 		},
 		"アックスメテオ": {
 			{Frame: 1, Key: "skill_slash"},
-			{Frame: 11, Key: "skill_slash_2"},
-			{Frame: 25, Key: "skill_slash_3"},
+			{Frame: 17, Key: "skill_slash_2"},
+			{Frame: 28, Key: "skill_slash_3"},
 		},
 		"ドレインアックス": {
 			{Frame: 1, Key: "skill_charge"},
-			{Frame: 14, Key: "skill_heal"},
+			{Frame: 15, Key: "skill_heal"},
 		},
 	},
 }
@@ -139,7 +141,14 @@ func skillSoundCuesFor(charIdx, skillIdx int) []SkillSoundCue {
 }
 
 func (s *BattleScene) startSkillSE(charIdx, skillIdx int) {
-	s.skillSECues = skillSoundCuesFor(charIdx, skillIdx)
+	s.skillSEAll = skillSoundCuesFor(charIdx, skillIdx)
+	s.restartSkillSE()
+}
+
+// restartSkillSE は最後に使った技の音を1コマ目から鳴らし直す。巻き戻し中は
+// 攻撃技のアニメが2回流れるので、2回目の始まりで呼ぶ。
+func (s *BattleScene) restartSkillSE() {
+	s.skillSECues = s.skillSEAll
 	s.skillSEElapsed = 0
 	s.playSkillSECues(1)
 }

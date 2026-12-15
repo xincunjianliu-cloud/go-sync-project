@@ -28,7 +28,7 @@ func TestSeedSkillsColumn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := data.Enemies[0].Skills; len(got) != 1 || got[0] != "体当たり" {
+	if got := data.Enemies[0].Skills; len(got) != 1 || got[0] != (statsheet.SkillUse{Name: "体当たり", Chance: 30}) {
 		t.Errorf("%s skills = %v, want [体当たり]", data.Enemies[0].Name, got)
 	}
 	if got := data.Bosses[0].Skills; len(got) != 2 {
@@ -38,7 +38,7 @@ func TestSeedSkillsColumn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(src), `Skills: []string{"火炎放射", "粉砕撃"}`) {
+	if !strings.Contains(string(src), `Skills: []EnemySkillUse{{Name: "火炎放射", Chance: 15}, {Name: "粉砕撃", Chance: 15}}`) {
 		t.Error("generated code is missing boss_1's Skills")
 	}
 }
@@ -55,9 +55,9 @@ func TestGenerateSkillsRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, want := range []string{
-		`"粉砕撃": {Name: "粉砕撃", Target: TargetSingle, Element: ElemPhysicalNone, Power: 150, MPCost: 0, ReturnPosition: 5, Effects: []SkillEffect{{Type: EffectDebuffPhysicalDef, Percent: 10, Seconds: 10}}, Chance: 15},`,
-		`"溶ける": {Name: "溶ける", Target: TargetAll, Element: ElemMagicNone, Power: 50, MPCost: 0, ReturnPosition: 40, Knockback: 20, Chance: 30},`,
-		`Repeat: true, Chance: 70},`,
+		`"粉砕撃": {Name: "粉砕撃", Target: TargetSingle, Element: ElemPhysicalNone, Power: 150, MPCost: 0, ReturnPosition: 5, Effects: []SkillEffect{{Type: EffectDebuffPhysicalDef, Percent: 10, Seconds: 10}}, Chance: 0},`,
+		`"溶ける": {Name: "溶ける", Target: TargetAll, Element: ElemMagicNone, Power: 50, MPCost: 0, ReturnPosition: 40, Knockback: 20, Chance: 0},`,
+		`Repeat: true, Chance: 0},`, // 発動条件の列が無いので決まりの確率は0
 	} {
 		if !strings.Contains(strings.Join(strings.Fields(string(src)), " "), want) {
 			t.Errorf("generated skills missing %s\n%s", want, src)

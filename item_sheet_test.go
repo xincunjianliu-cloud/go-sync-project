@@ -128,7 +128,7 @@ func sheetWithDrops(t *testing.T, file string, drops map[string]dropCell) []byte
 				out = append(out, "ドロップ", "ドロップ確率", "ドロップ個数")
 			} else {
 				key := r[0]
-				if rows[0][0] == "ボス" {
+				if strings.HasPrefix(rows[0][0], "ボス") {
 					key = "boss_" + r[0]
 				}
 				c := drops[key]

@@ -6,19 +6,19 @@ package main
 // Player1Skills is player_1's (男1) skill set, in the sheet's order.
 var Player1Skills = []SkillDef{
 	{Name: "スマッシュ", UnlockLevel: 1, Levels: []SkillLevelData{
-		{Description: "敵に中ダメージのパンチをします", Target: TargetSingle, Element: ElemPhysicalNone, PowerSingle: 150, MPCost: 6, ReturnPosition: 50, GaugePoint: 2},
-		{Description: "敵に大ダメージのパンチをしてノックバックさせます", Target: TargetSingle, Element: ElemPhysicalNone, PowerSingle: 200, MPCost: 12, ReturnPosition: 35, GaugePoint: 2, UpgradeSP: 100, StatBonus: PlayerStats{PhysAtk: 20}, Knockback: 7, KnockbackPerTG: 2},
-		{Description: "敵に極大ダメージのパンチをしてノックバックさせます", Target: TargetSingle, Element: ElemPhysicalNone, PowerSingle: 280, MPCost: 20, ReturnPosition: 20, GaugePoint: 3, UpgradeSP: 300, StatBonus: PlayerStats{PhysAtk: 40}, Knockback: 20, KnockbackPerTG: 4},
+		{Description: "敵に中ダメージのパンチ", Target: TargetSingle, Element: ElemPhysicalNone, PowerSingle: 150, MPCost: 6, ReturnPosition: 50, GaugePoint: 2},
+		{Description: "敵に大ダメージのパンチをし、ノックバックさせる", Target: TargetSingle, Element: ElemPhysicalNone, PowerSingle: 200, MPCost: 12, ReturnPosition: 35, GaugePoint: 2, UpgradeSP: 100, StatBonus: PlayerStats{PhysAtk: 20}, Knockback: 7, KnockbackPerTG: 2},
+		{Description: "敵に極大ダメージのパンチをし、ノックバックさせる", Target: TargetSingle, Element: ElemPhysicalNone, PowerSingle: 280, MPCost: 20, ReturnPosition: 20, GaugePoint: 3, UpgradeSP: 300, StatBonus: PlayerStats{PhysAtk: 40}, Knockback: 20, KnockbackPerTG: 4},
 	}},
 	{Name: "クラッシュサークル", UnlockLevel: 6, Levels: []SkillLevelData{
 		{Description: "魔法の力で小ダメージの広範囲攻撃", Target: TargetAll, Element: ElemMagicNone, PowerAll: 100, MPCost: 9, ReturnPosition: 50, GaugePoint: 2},
 		{Description: "魔法の力で中ダメージの広範囲攻撃", Target: TargetAll, Element: ElemMagicNone, PowerAll: 130, MPCost: 15, ReturnPosition: 35, GaugePoint: 2, UpgradeSP: 100, StatBonus: PlayerStats{MagicAtk: 20}},
-		{Description: "魔法の力で大ダメージの広範囲攻撃。TGレベル5で威力アップ", Target: TargetAll, Element: ElemMagicNone, PowerAll: 250, MPCost: 35, ReturnPosition: 20, GaugePoint: 2, UpgradeSP: 300, StatBonus: PlayerStats{MagicAtk: 40}, TGPowerLevel: 5, TGPowerAll: 300},
+		{Description: "魔法の力で大ダメージの広範囲攻撃。ゲージレベル5以上で威力アップ", Target: TargetAll, Element: ElemMagicNone, PowerAll: 250, MPCost: 35, ReturnPosition: 20, GaugePoint: 2, UpgradeSP: 300, StatBonus: PlayerStats{MagicAtk: 40}, TGPowerLevel: 5, TGPowerAll: 300},
 	}},
 	{Name: "フレイム", UnlockLevel: 3, Levels: []SkillLevelData{
-		{Description: "中ダメージの炎を与えます", Target: TargetBoth, Element: ElemFire, PowerSingle: 170, PowerAll: 120, MPCost: 11, ReturnPosition: 50, GaugePoint: 2},
-		{Description: "大ダメージの炎を与え、魔防を小ダウンさせます", Target: TargetBoth, Element: ElemFire, PowerSingle: 230, PowerAll: 160, MPCost: 17, Effects: []SkillEffect{{Type: EffectDebuffMagicDef, Percent: 10, PercentAll: 5, Seconds: 10}}, ReturnPosition: 35, GaugePoint: 2, UpgradeSP: 110, StatBonus: PlayerStats{MagicAtk: 10, MagicDef: 10}},
-		{Description: "極大ダメージの炎を与え、魔防を中ダウンさせます", Target: TargetBoth, Element: ElemFire, PowerSingle: 270, PowerAll: 200, MPCost: 32, Effects: []SkillEffect{{Type: EffectDebuffMagicDef, Percent: 15, PercentAll: 10, Seconds: 15}}, ReturnPosition: 20, GaugePoint: 3, UpgradeSP: 320, StatBonus: PlayerStats{MagicAtk: 20, MagicDef: 20}},
+		{Description: "炎で中ダメージの攻撃", Target: TargetBoth, Element: ElemFire, PowerSingle: 170, PowerAll: 120, MPCost: 11, ReturnPosition: 50, GaugePoint: 2},
+		{Description: "炎で大ダメージの攻撃、魔防を小ダウン", Target: TargetBoth, Element: ElemFire, PowerSingle: 230, PowerAll: 160, MPCost: 17, Effects: []SkillEffect{{Type: EffectDebuffMagicDef, Percent: 10, PercentAll: 5, Seconds: 10}}, ReturnPosition: 35, GaugePoint: 2, UpgradeSP: 110, StatBonus: PlayerStats{MagicAtk: 10, MagicDef: 10}},
+		{Description: "炎で極大ダメージの攻撃、魔防を中ダウン", Target: TargetBoth, Element: ElemFire, PowerSingle: 270, PowerAll: 200, MPCost: 32, Effects: []SkillEffect{{Type: EffectDebuffMagicDef, Percent: 15, PercentAll: 10, Seconds: 15}}, ReturnPosition: 20, GaugePoint: 3, UpgradeSP: 320, StatBonus: PlayerStats{MagicAtk: 20, MagicDef: 20}},
 	}},
 	{Name: "ブレイブアップ", UnlockLevel: 13, Levels: []SkillLevelData{
 		{Description: "味方1人の物攻を小アップ", Target: TargetSingle, Element: ElemPhysicalNone, MPCost: 5, Effects: []SkillEffect{{Type: EffectBuffPhysAtkUp, Percent: 20, Seconds: 20}}, Ally: true, ReturnPosition: 70, GaugePoint: 2},
@@ -26,57 +26,57 @@ var Player1Skills = []SkillDef{
 		{Description: "味方1人の物魔攻を大アップ", Target: TargetSingle, Element: ElemPhysicalNone, MPCost: 23, Effects: []SkillEffect{{Type: EffectBuffAtkUp, Percent: 50, Seconds: 30}}, Ally: true, ReturnPosition: 30, GaugePoint: 2, UpgradeSP: 250, StatBonus: PlayerStats{PhysAtk: 20}},
 	}},
 	{Name: "ヒールウィンド", UnlockLevel: 3, Levels: []SkillLevelData{
-		{Description: "味方のHPを小回復します", Target: TargetBoth, Element: ElemMagicNone, HealMultiplierSingle: 0.5, HealMultiplierAll: 0.3, MPCost: 8, IsHeal: true, ReturnPosition: 50, GaugePoint: 2},
-		{Description: "味方のHPを中回復します", Target: TargetBoth, Element: ElemMagicNone, HealMultiplierSingle: 1, HealMultiplierAll: 0.6, MPCost: 18, IsHeal: true, ReturnPosition: 40, GaugePoint: 2, UpgradeSP: 100, StatBonus: PlayerStats{HP: 30}},
-		{Description: "味方のHPを大回復し、TGレベル4以上ならMPも小回復します", Target: TargetBoth, Element: ElemMagicNone, HealMultiplierSingle: 2, HealMultiplierAll: 1.5, MPCost: 23, IsHeal: true, ReturnPosition: 30, GaugePoint: 4, UpgradeSP: 350, StatBonus: PlayerStats{HP: 50}, TGMPHealLevel: 4, MPHealSingle: 10, MPHealAll: 5},
+		{Description: "味方のHPを小回復", Target: TargetBoth, Element: ElemMagicNone, HealMultiplierSingle: 0.5, HealMultiplierAll: 0.3, MPCost: 8, IsHeal: true, ReturnPosition: 50, GaugePoint: 2},
+		{Description: "味方のHPを中回復", Target: TargetBoth, Element: ElemMagicNone, HealMultiplierSingle: 1, HealMultiplierAll: 0.6, MPCost: 18, IsHeal: true, ReturnPosition: 40, GaugePoint: 2, UpgradeSP: 100, StatBonus: PlayerStats{HP: 30}},
+		{Description: "味方のHPを大回復し、ゲージレベルが4以上の時はMPを小回復", Target: TargetBoth, Element: ElemMagicNone, HealMultiplierSingle: 2, HealMultiplierAll: 1.5, MPCost: 23, IsHeal: true, ReturnPosition: 30, GaugePoint: 4, UpgradeSP: 350, StatBonus: PlayerStats{HP: 50}, TGMPHealLevel: 4, MPHealSingle: 10, MPHealAll: 5},
 	}},
 	{Name: "みやぶる", UnlockLevel: 1, Levels: []SkillLevelData{
-		{Description: "敵単体のHPと弱点属性を調べます", Target: TargetSingle, Element: ElemMagicNone, MPCost: 5, ReturnPosition: 50, GaugePoint: 3, Scan: true},
-		{Description: "敵全体のHPと弱点属性を調べます", Target: TargetAll, Element: ElemMagicNone, MPCost: 8, ReturnPosition: 50, GaugePoint: 3, UpgradeSP: 50, StatBonus: PlayerStats{MagicAtk: 20, Spd: 10}, Scan: true},
-		{Description: "敵全体を調べた後、小ダメージの攻撃を与えます（倒せない）", Target: TargetAll, Element: ElemPhysicalNone, PowerAll: 100, MPCost: 15, ReturnPosition: 50, GaugePoint: 4, UpgradeSP: 100, StatBonus: PlayerStats{MagicAtk: 30, Spd: 20}, Scan: true, NonLethal: true},
+		{Description: "敵単体の情報を調べる", Target: TargetSingle, Element: ElemMagicNone, MPCost: 5, ReturnPosition: 50, GaugePoint: 3, Scan: true},
+		{Description: "敵全体の情報を調べる", Target: TargetAll, Element: ElemMagicNone, MPCost: 8, ReturnPosition: 50, GaugePoint: 3, UpgradeSP: 50, StatBonus: PlayerStats{MagicAtk: 20, Spd: 10}, Scan: true},
+		{Description: "敵全体の情報を調べた後、敵全体に小ダメージの攻撃（倒せない）", Target: TargetAll, Element: ElemPhysicalNone, PowerAll: 100, MPCost: 15, ReturnPosition: 50, GaugePoint: 4, UpgradeSP: 100, StatBonus: PlayerStats{MagicAtk: 30, Spd: 20}, Scan: true, NonLethal: true},
 	}},
 }
 
 // Player2Skills is player_2's (白髪女) skill set, in the sheet's order.
 var Player2Skills = []SkillDef{
 	{Name: "スーパーヒーリング", UnlockLevel: 1, Levels: []SkillLevelData{
-		{Description: "味方のHPを回復します", Target: TargetBoth, Element: ElemMagicNone, HealMultiplierSingle: 0.7, HealMultiplierAll: 0.4, MPCost: 7, IsHeal: true, ReturnPosition: 50, GaugePoint: 2},
-		{Description: "味方のHPを大きく回復します", Target: TargetBoth, Element: ElemMagicNone, HealMultiplierSingle: 1.5, HealMultiplierAll: 1.1, MPCost: 16, IsHeal: true, ReturnPosition: 35, GaugePoint: 2, UpgradeSP: 100, StatBonus: PlayerStats{HP: 10, PhysDef: 10}},
-		{Description: "味方のHPをとても大きく回復します", Target: TargetBoth, Element: ElemMagicNone, HealMultiplierSingle: 2.5, HealMultiplierAll: 2, MPCost: 27, IsHeal: true, ReturnPosition: 20, GaugePoint: 3, UpgradeSP: 300, StatBonus: PlayerStats{HP: 20, MagicDef: 20}},
+		{Description: "味方のHPを中回復", Target: TargetBoth, Element: ElemMagicNone, HealMultiplierSingle: 0.7, HealMultiplierAll: 0.4, MPCost: 7, IsHeal: true, ReturnPosition: 50, GaugePoint: 2},
+		{Description: "味方のHPを大回復", Target: TargetBoth, Element: ElemMagicNone, HealMultiplierSingle: 1.5, HealMultiplierAll: 1.1, MPCost: 16, IsHeal: true, ReturnPosition: 35, GaugePoint: 2, UpgradeSP: 100, StatBonus: PlayerStats{HP: 10, PhysDef: 10}},
+		{Description: "味方のHPを極大回復", Target: TargetBoth, Element: ElemMagicNone, HealMultiplierSingle: 2.5, HealMultiplierAll: 2, MPCost: 27, IsHeal: true, ReturnPosition: 20, GaugePoint: 3, UpgradeSP: 300, StatBonus: PlayerStats{HP: 20, MagicDef: 20}},
 	}},
 	{Name: "再起の光", UnlockLevel: 25, Levels: []SkillLevelData{
-		{Description: "戦闘不能の味方1人をHP25%で復活させます", Target: TargetSingle, Element: ElemPhysicalNone, MPCost: 18, ReturnPosition: 10, GaugePoint: 2, ReviveHPPercent: 25},
-		{Description: "戦闘不能の味方1人をHP50%で復活させます", Target: TargetSingle, Element: ElemPhysicalNone, MPCost: 29, ReturnPosition: 10, GaugePoint: 2, UpgradeSP: 100, StatBonus: PlayerStats{HP: 10, MagicDef: 10}, ReviveHPPercent: 50},
-		{Description: "戦闘不能の味方全員をHP20%で復活させます", Target: TargetAll, Element: ElemPhysicalNone, MPCost: 36, ReturnPosition: 0, GaugePoint: 3, UpgradeSP: 320, StatBonus: PlayerStats{HP: 20, PhysDef: 20}, ReviveHPPercent: 20},
+		{Description: "味方1人を戦闘不能から復活させ、HPを25%回復", Target: TargetSingle, Element: ElemPhysicalNone, MPCost: 18, ReturnPosition: 10, GaugePoint: 2, ReviveHPPercent: 25},
+		{Description: "味方1人を戦闘不能から復活させ、HPを50%回復", Target: TargetSingle, Element: ElemPhysicalNone, MPCost: 29, ReturnPosition: 10, GaugePoint: 2, UpgradeSP: 100, StatBonus: PlayerStats{HP: 10, MagicDef: 10}, ReviveHPPercent: 50},
+		{Description: "味方全体を戦闘不能から復活させ、HPを20%回復", Target: TargetAll, Element: ElemPhysicalNone, MPCost: 36, ReturnPosition: 0, GaugePoint: 3, UpgradeSP: 320, StatBonus: PlayerStats{HP: 20, PhysDef: 20}, ReviveHPPercent: 20},
 	}},
 	{Name: "ヒャッコルマジック", UnlockLevel: 10, Levels: []SkillLevelData{
-		{Description: "小ダメージの氷の魔法を与えます", Target: TargetBoth, Element: ElemIce, PowerSingle: 150, PowerAll: 100, MPCost: 6, ReturnPosition: 50, GaugePoint: 2},
-		{Description: "中ダメージの氷の魔法を与えます", Target: TargetBoth, Element: ElemIce, PowerSingle: 180, PowerAll: 130, MPCost: 16, ReturnPosition: 35, GaugePoint: 2, UpgradeSP: 100, StatBonus: PlayerStats{MagicAtk: 20}},
-		{Description: "大ダメージの氷の魔法を与えます", Target: TargetBoth, Element: ElemIce, PowerSingle: 210, PowerAll: 160, MPCost: 22, ReturnPosition: 20, GaugePoint: 2, UpgradeSP: 300, StatBonus: PlayerStats{MagicAtk: 40}},
+		{Description: "小ダメージの氷の魔法を与える", Target: TargetBoth, Element: ElemIce, PowerSingle: 150, PowerAll: 100, MPCost: 6, ReturnPosition: 50, GaugePoint: 2},
+		{Description: "中ダメージの氷の魔法を与える", Target: TargetBoth, Element: ElemIce, PowerSingle: 180, PowerAll: 130, MPCost: 16, ReturnPosition: 35, GaugePoint: 2, UpgradeSP: 100, StatBonus: PlayerStats{MagicAtk: 20}},
+		{Description: "大ダメージの氷の魔法を与える", Target: TargetBoth, Element: ElemIce, PowerSingle: 210, PowerAll: 160, MPCost: 22, ReturnPosition: 20, GaugePoint: 2, UpgradeSP: 300, StatBonus: PlayerStats{MagicAtk: 40}},
 	}},
 	{Name: "聖攻魔攻", UnlockLevel: 14, Levels: []SkillLevelData{
-		{Description: "敵全体に小ダメージの魔法攻撃を与えます", Target: TargetAll, Element: ElemMagicNone, PowerAll: 150, MPCost: 10, ReturnPosition: 30, GaugePoint: 4},
-		{Description: "敵全体に中ダメージの魔法攻撃を与えます", Target: TargetAll, Element: ElemMagicNone, PowerAll: 220, MPCost: 20, ReturnPosition: 20, GaugePoint: 4, UpgradeSP: 100, StatBonus: PlayerStats{MagicAtk: 10, Spd: 5}},
-		{Description: "敵全体に大ダメージの魔法攻撃を与えます", Target: TargetAll, Element: ElemMagicNone, PowerAll: 250, MPCost: 30, ReturnPosition: 10, GaugePoint: 5, UpgradeSP: 330, StatBonus: PlayerStats{MagicAtk: 20, Spd: 10}},
+		{Description: "敵全体に小ダメージの魔法攻撃を与える", Target: TargetAll, Element: ElemMagicNone, PowerAll: 150, MPCost: 10, ReturnPosition: 30, GaugePoint: 4},
+		{Description: "敵全体に中ダメージの魔法攻撃を与える", Target: TargetAll, Element: ElemMagicNone, PowerAll: 220, MPCost: 20, ReturnPosition: 20, GaugePoint: 4, UpgradeSP: 100, StatBonus: PlayerStats{MagicAtk: 10, Spd: 5}},
+		{Description: "敵全体に大ダメージの魔法攻撃を与える", Target: TargetAll, Element: ElemMagicNone, PowerAll: 250, MPCost: 30, ReturnPosition: 10, GaugePoint: 5, UpgradeSP: 330, StatBonus: PlayerStats{MagicAtk: 20, Spd: 10}},
 	}},
 	{Name: "フィナーレソング", UnlockLevel: 7, Levels: []SkillLevelData{
-		{Description: "敵全体の物理魔法耐性を小ダウンします", Target: TargetAll, Element: ElemPhysicalNone, MPCost: 10, Effects: []SkillEffect{{Type: EffectDebuffDefBoth, Percent: 10, Seconds: 30}}, ReturnPosition: 30, GaugePoint: 2},
-		{Description: "敵全体の物理魔法耐性を中ダウンします", Target: TargetAll, Element: ElemPhysicalNone, MPCost: 20, Effects: []SkillEffect{{Type: EffectDebuffDefBoth, Percent: 30, Seconds: 30}}, ReturnPosition: 20, GaugePoint: 2, UpgradeSP: 100, StatBonus: PlayerStats{MagicAtk: 10, Spd: 5}},
-		{Description: "敵全体の物理魔法耐性を大ダウンします", Target: TargetAll, Element: ElemPhysicalNone, MPCost: 30, Effects: []SkillEffect{{Type: EffectDebuffDefBoth, Percent: 50, Seconds: 30}}, ReturnPosition: 10, GaugePoint: 3, UpgradeSP: 330, StatBonus: PlayerStats{MagicAtk: 20, Spd: 10}},
+		{Description: "敵全体の物魔防を小ダウン", Target: TargetAll, Element: ElemPhysicalNone, MPCost: 10, Effects: []SkillEffect{{Type: EffectDebuffDefBoth, Percent: 10, Seconds: 30}}, ReturnPosition: 30, GaugePoint: 2},
+		{Description: "敵全体の物魔防を中ダウン", Target: TargetAll, Element: ElemPhysicalNone, MPCost: 20, Effects: []SkillEffect{{Type: EffectDebuffDefBoth, Percent: 30, Seconds: 30}}, ReturnPosition: 20, GaugePoint: 2, UpgradeSP: 100, StatBonus: PlayerStats{MagicAtk: 10, Spd: 5}},
+		{Description: "敵全体の物魔防を大ダウン", Target: TargetAll, Element: ElemPhysicalNone, MPCost: 30, Effects: []SkillEffect{{Type: EffectDebuffDefBoth, Percent: 50, Seconds: 30}}, ReturnPosition: 10, GaugePoint: 3, UpgradeSP: 330, StatBonus: PlayerStats{MagicAtk: 20, Spd: 10}},
 	}},
 	{Name: "妖艶の舞", UnlockLevel: 1, Levels: []SkillLevelData{
 		{Description: "味方1人の物魔攻を小アップ", Target: TargetSingle, Element: ElemPhysicalNone, MPCost: 8, Effects: []SkillEffect{{Type: EffectBuffAtkUp, Percent: 10, Seconds: 30}}, Ally: true, ReturnPosition: 40, GaugePoint: 2},
 		{Description: "味方1人の物魔攻を中アップ", Target: TargetSingle, Element: ElemPhysicalNone, MPCost: 19, Effects: []SkillEffect{{Type: EffectBuffAtkUp, Percent: 30, Seconds: 30}}, Ally: true, ReturnPosition: 35, GaugePoint: 2, UpgradeSP: 100, StatBonus: PlayerStats{PhysAtk: 20}},
-		{Description: "味方全員の物魔攻を大アップ", Target: TargetAll, Element: ElemPhysicalNone, MPCost: 30, Effects: []SkillEffect{{Type: EffectBuffAtkUp, Percent: 50, Seconds: 30}}, Ally: true, ReturnPosition: 30, GaugePoint: 3, UpgradeSP: 290, StatBonus: PlayerStats{PhysAtk: 40}},
+		{Description: "味方全体の物魔攻を大アップ", Target: TargetAll, Element: ElemPhysicalNone, MPCost: 30, Effects: []SkillEffect{{Type: EffectBuffAtkUp, Percent: 50, Seconds: 30}}, Ally: true, ReturnPosition: 30, GaugePoint: 3, UpgradeSP: 290, StatBonus: PlayerStats{PhysAtk: 40}},
 	}},
 }
 
 // Player3Skills is player_3's (男2) skill set, in the sheet's order.
 var Player3Skills = []SkillDef{
 	{Name: "かばう", UnlockLevel: 1, Levels: []SkillLevelData{
-		{Description: "敵の単体攻撃を3回代わりに受けます", Target: TargetSelf, Element: ElemPhysicalNone, MPCost: 6, ReturnPosition: 50, GaugePoint: 2, CoverCount: 3},
-		{Description: "敵の単体攻撃を3回代わりに受けながら物防を中アップします", Target: TargetSelf, Element: ElemPhysicalNone, MPCost: 18, Effects: []SkillEffect{{Type: EffectBuffPhysDefUp, Percent: 20}}, ReturnPosition: 30, GaugePoint: 2, UpgradeSP: 100, StatBonus: PlayerStats{PhysDef: 20}, CoverCount: 3},
-		{Description: "敵の単体攻撃を4回代わりに受けながら物魔防を大アップします", Target: TargetSelf, Element: ElemPhysicalNone, MPCost: 30, Effects: []SkillEffect{{Type: EffectBuffDefBothUp, Percent: 50}}, ReturnPosition: 20, GaugePoint: 2, UpgradeSP: 300, StatBonus: PlayerStats{HP: 30, Spd: 10}, CoverCount: 4},
+		{Description: "敵の単体攻撃を3回代わりに受ける", Target: TargetSelf, Element: ElemPhysicalNone, MPCost: 6, ReturnPosition: 50, GaugePoint: 2, CoverCount: 3},
+		{Description: "敵の単体攻撃を3回代わりに受け、物防を中アップ", Target: TargetSelf, Element: ElemPhysicalNone, MPCost: 18, Effects: []SkillEffect{{Type: EffectBuffPhysDefUp, Percent: 20}}, ReturnPosition: 30, GaugePoint: 2, UpgradeSP: 100, StatBonus: PlayerStats{PhysDef: 20}, CoverCount: 3},
+		{Description: "敵の単体攻撃を4回代わりに受け、物魔防を大アップ", Target: TargetSelf, Element: ElemPhysicalNone, MPCost: 30, Effects: []SkillEffect{{Type: EffectBuffDefBothUp, Percent: 50}}, ReturnPosition: 20, GaugePoint: 2, UpgradeSP: 300, StatBonus: PlayerStats{HP: 30, Spd: 10}, CoverCount: 4},
 	}},
 	{Name: "ビルドアップ", UnlockLevel: 10, Levels: []SkillLevelData{
 		{Description: "味方1人の物防を小アップ", Target: TargetSingle, Element: ElemPhysicalNone, MPCost: 5, Effects: []SkillEffect{{Type: EffectBuffPhysDefUp, Percent: 20, Seconds: 20}}, Ally: true, ReturnPosition: 70, GaugePoint: 2},
@@ -84,24 +84,24 @@ var Player3Skills = []SkillDef{
 		{Description: "味方1人の物魔防を大アップ", Target: TargetSingle, Element: ElemPhysicalNone, MPCost: 23, Effects: []SkillEffect{{Type: EffectBuffDefBothUp, Percent: 50, Seconds: 30}}, Ally: true, ReturnPosition: 40, GaugePoint: 2, UpgradeSP: 250, StatBonus: PlayerStats{PhysDef: 20, MagicDef: 20}},
 	}},
 	{Name: "エレクトロパンチ", UnlockLevel: 5, Levels: []SkillLevelData{
-		{Description: "敵単体に中ダメージの雷のパンチをします", Target: TargetSingle, Element: ElemLightning, Physical: true, PowerSingle: 180, MPCost: 11, ReturnPosition: 50, GaugePoint: 2},
-		{Description: "敵単体に大ダメージの雷のパンチをします", Target: TargetSingle, Element: ElemLightning, Physical: true, PowerSingle: 250, MPCost: 17, ReturnPosition: 35, GaugePoint: 2, UpgradeSP: 100, StatBonus: PlayerStats{PhysAtk: 20}},
-		{Description: "敵単体に極大ダメージの雷のパンチをします", Target: TargetSingle, Element: ElemLightning, Physical: true, PowerSingle: 300, MPCost: 32, ReturnPosition: 20, GaugePoint: 3, UpgradeSP: 320, StatBonus: PlayerStats{PhysAtk: 40}},
+		{Description: "敵単体に中ダメージの雷のパンチ", Target: TargetSingle, Element: ElemLightning, Physical: true, PowerSingle: 180, MPCost: 11, ReturnPosition: 50, GaugePoint: 2},
+		{Description: "敵単体に大ダメージの雷のパンチ", Target: TargetSingle, Element: ElemLightning, Physical: true, PowerSingle: 250, MPCost: 17, ReturnPosition: 35, GaugePoint: 2, UpgradeSP: 100, StatBonus: PlayerStats{PhysAtk: 20}},
+		{Description: "敵単体に極大ダメージの雷のパンチ", Target: TargetSingle, Element: ElemLightning, Physical: true, PowerSingle: 300, MPCost: 32, ReturnPosition: 20, GaugePoint: 3, UpgradeSP: 320, StatBonus: PlayerStats{PhysAtk: 40}},
 	}},
 	{Name: "黒蹴爆裂", UnlockLevel: 1, Levels: []SkillLevelData{
-		{Description: "中ダメージのキック。物防が下がった敵には確定クリティカル", Target: TargetSingle, Element: ElemPhysicalNone, PowerSingle: 130, MPCost: 9, ReturnPosition: 50, GaugePoint: 2, CritVsDefDown: true},
-		{Description: "大ダメージのキック。物防が下がった敵には確定クリティカル", Target: TargetSingle, Element: ElemPhysicalNone, PowerSingle: 180, MPCost: 17, ReturnPosition: 35, GaugePoint: 2, UpgradeSP: 100, StatBonus: PlayerStats{PhysAtk: 20}, CritVsDefDown: true},
-		{Description: "極大ダメージのキック。物防が下がった敵には確定クリティカル", Target: TargetSingle, Element: ElemPhysicalNone, PowerSingle: 250, MPCost: 27, ReturnPosition: 20, GaugePoint: 3, UpgradeSP: 300, StatBonus: PlayerStats{PhysAtk: 40}, CritVsDefDown: true},
+		{Description: "対象の物防が下がってると確定クリティカルする中ダメージのキック", Target: TargetSingle, Element: ElemPhysicalNone, PowerSingle: 130, MPCost: 9, ReturnPosition: 50, GaugePoint: 2, CritVsDefDown: true},
+		{Description: "対象の物防が下がってると確定クリティカルする大ダメージのキック", Target: TargetSingle, Element: ElemPhysicalNone, PowerSingle: 180, MPCost: 17, ReturnPosition: 35, GaugePoint: 2, UpgradeSP: 100, StatBonus: PlayerStats{PhysAtk: 20}, CritVsDefDown: true},
+		{Description: "対象の物防が下がってると確定クリティカルする極大ダメージのキック", Target: TargetSingle, Element: ElemPhysicalNone, PowerSingle: 250, MPCost: 27, ReturnPosition: 20, GaugePoint: 3, UpgradeSP: 300, StatBonus: PlayerStats{PhysAtk: 40}, CritVsDefDown: true},
 	}},
 	{Name: "守りの祈り", UnlockLevel: 25, Levels: []SkillLevelData{
-		{Description: "HPが10%以下になる攻撃を1回だけ無効にします", Target: TargetSingle, Element: ElemPhysicalNone, MPCost: 12, Ally: true, ReturnPosition: 40, GaugePoint: 2, GuardHPPercent: 10, GuardCount: 1},
-		{Description: "HPが19%以下になる攻撃を1回だけ無効にします", Target: TargetSingle, Element: ElemPhysicalNone, MPCost: 20, Ally: true, ReturnPosition: 20, GaugePoint: 2, UpgradeSP: 100, StatBonus: PlayerStats{HP: 20}, GuardHPPercent: 19, GuardCount: 1},
-		{Description: "HPが25%以下になる攻撃を2回まで無効にします", Target: TargetSingle, Element: ElemPhysicalNone, MPCost: 30, Ally: true, ReturnPosition: 10, GaugePoint: 3, UpgradeSP: 350, StatBonus: PlayerStats{HP: 40}, GuardHPPercent: 25, GuardCount: 2},
+		{Description: "対象のHPが10%以下になる攻撃を1度だけ無効にする", Target: TargetSingle, Element: ElemPhysicalNone, MPCost: 12, Ally: true, ReturnPosition: 40, GaugePoint: 2, GuardHPPercent: 10, GuardCount: 1},
+		{Description: "対象のHPが19%以下になる攻撃を1度だけ無効にする", Target: TargetSingle, Element: ElemPhysicalNone, MPCost: 20, Ally: true, ReturnPosition: 20, GaugePoint: 2, UpgradeSP: 100, StatBonus: PlayerStats{HP: 20}, GuardHPPercent: 19, GuardCount: 1},
+		{Description: "対象のHPが25%以下になる攻撃を2度まで無効にする", Target: TargetSingle, Element: ElemPhysicalNone, MPCost: 30, Ally: true, ReturnPosition: 10, GaugePoint: 3, UpgradeSP: 350, StatBonus: PlayerStats{HP: 40}, GuardHPPercent: 25, GuardCount: 2},
 	}},
 	{Name: "カウンター", UnlockLevel: 15, Levels: []SkillLevelData{
-		{Description: "攻撃してきた敵に反撃するカウンター状態になります", Target: TargetSelf, Element: ElemPhysicalNone, MPCost: 10, ReturnPosition: 50, GaugePoint: 2, CounterSeconds: 20},
-		{Description: "威力アップしたカウンター状態になります", Target: TargetSelf, Element: ElemPhysicalNone, MPCost: 20, ReturnPosition: 35, GaugePoint: 2, UpgradeSP: 100, CounterSeconds: 20, CounterBonus: 25},
-		{Description: "さらに威力アップしたカウンター状態になります", Target: TargetSelf, Element: ElemPhysicalNone, MPCost: 32, ReturnPosition: 20, GaugePoint: 3, UpgradeSP: 360, CounterSeconds: 30, CounterBonus: 50},
+		{Description: "20秒間、自身をカウンター状態にする", Target: TargetSelf, Element: ElemPhysicalNone, MPCost: 10, ReturnPosition: 50, GaugePoint: 2, CounterSeconds: 20},
+		{Description: "20秒間、自身を威力アップしたカウンター状態にする", Target: TargetSelf, Element: ElemPhysicalNone, MPCost: 20, ReturnPosition: 35, GaugePoint: 2, UpgradeSP: 100, CounterSeconds: 20, CounterBonus: 25},
+		{Description: "30秒間、自身をさらに威力アップしたカウンター状態にする", Target: TargetSelf, Element: ElemPhysicalNone, MPCost: 32, ReturnPosition: 20, GaugePoint: 3, UpgradeSP: 360, CounterSeconds: 30, CounterBonus: 50},
 	}},
 }
 
@@ -130,11 +130,11 @@ var Player4Skills = []SkillDef{
 	{Name: "アックスメテオ", UnlockLevel: 30, Levels: []SkillLevelData{
 		{Description: "メテオを呼び出し極大ダメージの攻撃をぶつける", Target: TargetAll, Element: ElemMagicNone, PowerAll: 250, MPCost: 27, ReturnPosition: 20, GaugePoint: 4},
 		{Description: "メテオを呼び出し超極大ダメージの攻撃をぶつける", Target: TargetAll, Element: ElemMagicNone, PowerAll: 280, MPCost: 42, ReturnPosition: 10, GaugePoint: 4, UpgradeSP: 150, StatBonus: PlayerStats{MagicAtk: 20}},
-		{Description: "そして天は鳴き大地を震わせるアセンションの時、メテオは飛来する。", Target: TargetAll, Element: ElemMagicNone, PowerAll: 350, MPCost: 53, ReturnPosition: 0, GaugePoint: 6, UpgradeSP: 400, StatBonus: PlayerStats{MagicAtk: 40}, Knockback: 30},
+		{Description: "巨大なメテオで超極大ダメージの攻撃をぶつけ、ノックバックさせる", Target: TargetAll, Element: ElemMagicNone, PowerAll: 350, MPCost: 53, ReturnPosition: 0, GaugePoint: 6, UpgradeSP: 400, StatBonus: PlayerStats{MagicAtk: 40}, Knockback: 30},
 	}},
 	{Name: "ドレインアックス", UnlockLevel: 1, Levels: []SkillLevelData{
-		{Description: "攻撃時、そのダメージに応じてMPも回復します（最大10）", Target: TargetSingle, Element: ElemPhysicalNone, PowerSingle: 120, MPCost: 7, ReturnPosition: 50, GaugePoint: 2, DrainDivisor: 20, DrainMax: 10},
-		{Description: "攻撃時、そのダメージに応じてMPも回復します（最大20）", Target: TargetSingle, Element: ElemPhysicalNone, PowerSingle: 170, MPCost: 14, ReturnPosition: 35, GaugePoint: 2, UpgradeSP: 100, StatBonus: PlayerStats{PhysAtk: 20}, DrainDivisor: 20, DrainMax: 20},
-		{Description: "攻撃時、そのダメージに応じてMPも回復します（最大30）", Target: TargetSingle, Element: ElemPhysicalNone, PowerSingle: 230, MPCost: 19, ReturnPosition: 20, GaugePoint: 3, UpgradeSP: 300, StatBonus: PlayerStats{PhysAtk: 40}, DrainDivisor: 20, DrainMax: 30},
+		{Description: "攻撃時、そのダメージに応じてMPも回復（最大10）", Target: TargetSingle, Element: ElemPhysicalNone, PowerSingle: 120, MPCost: 7, ReturnPosition: 50, GaugePoint: 2, DrainDivisor: 20, DrainMax: 10},
+		{Description: "攻撃時、そのダメージに応じてMPも回復（最大20）", Target: TargetSingle, Element: ElemPhysicalNone, PowerSingle: 170, MPCost: 14, ReturnPosition: 35, GaugePoint: 2, UpgradeSP: 100, StatBonus: PlayerStats{PhysAtk: 20}, DrainDivisor: 20, DrainMax: 20},
+		{Description: "攻撃時、そのダメージに応じてMPも回復（最大30）", Target: TargetSingle, Element: ElemPhysicalNone, PowerSingle: 230, MPCost: 19, ReturnPosition: 20, GaugePoint: 3, UpgradeSP: 300, StatBonus: PlayerStats{PhysAtk: 40}, DrainDivisor: 20, DrainMax: 30},
 	}},
 }

@@ -11,7 +11,7 @@ import (
 const SkillLevels = 3
 
 var (
-	enemySkillColumns = cols("技名", "倍率", "対象", "属性", "MP", "CT", "効果", "発動条件")
+	enemySkillColumns = append(cols("技名", "倍率", "対象", "属性", "MP", "CT", "効果"), column{key: "発動条件", optional: true})
 	partySkillColumns = cols("キャラ", "技名", "技Lv", "習得レベル", "対象", "物魔", "属性",
 		"倍率1人", "倍率全員", "回復1人", "回復全員", "MP", "CT", "TP", "必要SP", "ステータス変化", "効果", "説明")
 )
@@ -27,7 +27,9 @@ type EnemySkill struct {
 	Knockback int // 当たった味方の行動順を下げる量(0〜100)
 	Repeat    bool
 	Debuffs   []Debuff
-	Chance    int // 1回の番でこの技を使う確率(%)
+	// Chance は、敵・ボスの技の列に%を書かなかったときに使う確率(%)。
+	// 0 なら決まりの値は無く、技の列に%を書く。
+	Chance int
 }
 
 // Debuff は技が当たった味方の能力を下げる効果。Stat は DebuffStats のどれか。
@@ -117,13 +119,19 @@ func (p *parser) enemySkills(s *sheet) []EnemySkill {
 		}
 		seen[name] = r.line
 		sk := EnemySkill{
-			Name:   name,
-			Power:  p.num(s, r, "倍率", name),
-			All:    p.choice(s, r, "対象", name, []string{"単", "単体"}, []string{"全", "全体"}),
-			Magic:  p.choice(s, r, "属性", name, []string{"物", "物理"}, []string{"魔", "魔法"}),
-			MP:     p.num(s, r, "MP", name),
-			CT:     p.num(s, r, "CT", name),
-			Chance: p.percent(s, r, "発動条件", name),
+			Name:  name,
+			Power: p.num(s, r, "倍率", name),
+			All:   p.choice(s, r, "対象", name, []string{"単", "単体"}, []string{"全", "全体"}),
+			Magic: p.choice(s, r, "属性", name, []string{"物", "物理"}, []string{"魔", "魔法"}),
+			MP:    p.num(s, r, "MP", name),
+			CT:    p.num(s, r, "CT", name),
+		}
+		if s.get(r, "発動条件") != "" {
+			before := len(p.problems)
+			sk.Chance = p.percent(s, r, "発動条件", name)
+			if len(p.problems) > before {
+				sk.Chance = -1 // 書きまちがい。敵の技の列で「確率がありません」と重ねて言わない
+			}
 		}
 		if sk.Power < 1 {
 			p.add("%s %d行目(%s): 倍率は1以上にしてください(0だと「0」のダメージが出ます)", s.name, r.line, name)

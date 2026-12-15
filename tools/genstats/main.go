@@ -62,12 +62,13 @@ func loadGameSkills(path string) (map[string]int, error) {
 	return skills, nil
 }
 
-func stringsLiteral(list []string) string {
+// skillUsesLiteral writes an enemy's 技 column as a []EnemySkillUse literal.
+func skillUsesLiteral(list []statsheet.SkillUse) string {
 	q := make([]string, len(list))
 	for i, s := range list {
-		q[i] = strconv.Quote(s)
+		q[i] = fmt.Sprintf("{Name: %q, Chance: %d}", s.Name, s.Chance)
 	}
-	return "[]string{" + strings.Join(q, ", ") + "}"
+	return "[]EnemySkillUse{" + strings.Join(q, ", ") + "}"
 }
 
 func main() {
@@ -316,7 +317,7 @@ func writeEnemy(b *strings.Builder, key, name, drops string, e statsheet.Enemy) 
 		elementalTypeCount, e.Resist[0], e.Resist[1], e.Resist[2], e.Resist[3])
 	fmt.Fprintf(b, "\t\tDrops: %s[%q]", drops, e.Name)
 	if len(e.Skills) > 0 {
-		fmt.Fprintf(b, ", Skills: %s", stringsLiteral(e.Skills))
+		fmt.Fprintf(b, ", Skills: %s", skillUsesLiteral(e.Skills))
 	}
 	b.WriteString("},\n")
 }

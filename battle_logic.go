@@ -433,6 +433,9 @@ func (s *BattleScene) Update(dt float64) Scene {
 				s.pendingPlayerHits2 = nil
 				s.activeAttacker = s.waitingActor
 				s.attackPhaseTimer = 0.0
+				if s.attackAnimType == animSkill {
+					s.restartSkillSE()
+				}
 				return s
 			}
 			s.pendingPlayerHits = nil

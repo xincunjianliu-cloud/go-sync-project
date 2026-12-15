@@ -105,7 +105,7 @@ func TestAllTargetBoxContentsFit(t *testing.T) {
 			cursorX     func(left float64, face text.Face) float64
 			cursorAlign text.Align
 		}{
-			{"メニュー", drawAllTargetRowBoxW, partyNameFontSize,
+			{"メニュー", drawAllTargetRowBoxW, menuAllTargetLabelFontSize,
 				func(w float64) float64 { return drawAllTargetRowBoxW/2 - w/2 },
 				func(l float64, _ text.Face) float64 { return l - 6 }, text.AlignEnd},
 		} {
@@ -181,7 +181,7 @@ func TestEnemyRowsMatchParty(t *testing.T) {
 // 箱の左右に余白が残る。
 func TestAutoHealKeyInsideBox(t *testing.T) {
 	g := gameWithFont(t)
-	w := keyedLabelWidth(g, "H", ctrlLabelFontSize, "全快", partyNameFontSize, true)
+	w := keyedLabelWidth(g, "H", ctrlLabelFontSize, "全快", menuAllTargetLabelFontSize, true)
 	if m := (drawAllTargetRowBoxW - w) / 2; m < 20 {
 		t.Errorf("「H 全快」(幅%.1f)の左右の余白が%.1fしかない", w, m)
 	}

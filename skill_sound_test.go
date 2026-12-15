@@ -50,3 +50,65 @@ func TestSkillSoundCuesPlayAtTheirAnimationFrame(t *testing.T) {
 		t.Fatalf("remaining cues after frame 6 = %d, want 0", len(scene.skillSECues))
 	}
 }
+
+// 技の音は、その技の絵が流れているあいだに鳴り終わること。絵のコマを
+// 削って音の表を直し忘れると、ダメージのあとに音が鳴ってしまう。
+func TestSkillSoundCuesFitInTheAnimation(t *testing.T) {
+	for charIdx, skills := range characterSkillSets {
+		for _, skill := range skills {
+			row, ok := partySkillSpriteRow[charIdx][skill.Name]
+			if !ok {
+				t.Errorf("player%d skill %q has no sprite row", charIdx+1, skill.Name)
+				continue
+			}
+			frames := partySpriteRowFrames[charIdx][row]
+			for _, cue := range partySkillSoundCues[charIdx][skill.Name] {
+				if cue.Frame < 1 || cue.Frame > frames {
+					t.Errorf("player%d skill %q plays %s at frame %d, but the animation has %d frames",
+						charIdx+1, skill.Name, cue.Key, cue.Frame, frames)
+				}
+			}
+		}
+	}
+}
+
+// 巻き戻し中は攻撃技のアニメが2回流れるので、音も2回とも鳴ること。
+func TestRewindSecondHitReplaysSkillSound(t *testing.T) {
+	g := &Game{}
+	for i := range partySize {
+		g.PlayerHP[i] = 100
+		g.PlayerMaxHP[i] = 100
+	}
+	s := &BattleScene{
+		game:                    g,
+		enemies:                 []EnemyUnit{{HP: 1000, MaxHP: 1000}},
+		attackAnimType:          animSkill,
+		activeAttacker:          0,
+		waitingActor:            0,
+		pendingPlayerHits:       []pendingPlayerHit{{slot: 0, dmg: 5}},
+		pendingPlayerHits2:      []pendingPlayerHit{{slot: 0, dmg: 5}},
+		pendingDamage2Scheduled: true,
+	}
+	s.actionFrames[0] = partySpriteRowFrames[0][partySkillSpriteRow[0]["スマッシュ"]]
+	s.startSkillSE(0, 0)
+	total := len(skillSoundCuesFor(0, 0))
+
+	const dt = 1.0 / 60
+	played := total - len(s.skillSECues)
+	left := len(s.skillSECues)
+	for range 600 {
+		s.Update(dt)
+		if len(s.skillSECues) > left { // 2回目の始まりで表が戻った
+			played += total - len(s.skillSECues)
+		} else {
+			played += left - len(s.skillSECues)
+		}
+		left = len(s.skillSECues)
+		if s.activeAttacker < 0 && s.hitStopTimer <= 0 {
+			break
+		}
+	}
+	if played != total*2 {
+		t.Fatalf("skill sounds played %d times over two hits, want %d", played, total*2)
+	}
+}
