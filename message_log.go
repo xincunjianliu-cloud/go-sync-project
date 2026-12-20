@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/hajimehoshi/ebiten/v2"
+	"github.com/hajimehoshi/ebiten/v2/text/v2"
 )
 
 const (
@@ -18,8 +19,11 @@ const (
 	logImageStartX = 200.0
 	logImageStartY = 30.0
 
-	logNameOffsetX = 190.0
-	logNameOffsetY = 4.0
+	// 名前は、箱の絵の上にある平行四辺形の札の左端に、高さは札の真ん中にそろえて描く。
+	logNameOffsetX  = 190.0
+	logNameCenterY  = 10.0
+	logNameFontSize = 20.0
+
 	logTextOffsetX = 180.0
 	logTextOffsetY = 30.0
 
@@ -119,7 +123,7 @@ func drawMessageLog(screen *ebiten.Image, game *Game, log []EventCommand, scroll
 			speakerLabel = "・・・"
 		}
 		logFace := game.FontFace(16)
-		drawText(dst, speakerLabel, logFace, imgX+logNameOffsetX, imgY+logNameOffsetY, logTextColor)
+		drawTextAligned(dst, speakerLabel, game.FontFace(logNameFontSize), imgX+logNameOffsetX, imgY+logNameCenterY, logTextColor, text.AlignStart, text.AlignCenter)
 
 		textX := imgX + logTextOffsetX
 		textY := imgY + logTextOffsetY

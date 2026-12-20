@@ -17,18 +17,36 @@ const (
 	creditFontSize              = 20.0
 	creditFallbackMusicDuration = 90.0
 	endingCreditsClearPause     = 1.5
-	endingLogoFadeInDelay       = 0.8
-	endingLogoFadeInDuration    = 0.8
-	endingLogoHoldDuration      = 3.0
-	endingLogoFadeOutDuration   = 0.8
+	endingLogoFadeInDelay       = 1.2
+	endingLogoFadeInDuration    = 2.0
+	endingLogoHoldDuration      = 4.0
+	endingLogoFadeOutDuration   = 2.0
 	endingLogoFadeOutStart      = endingLogoFadeInDelay + endingLogoFadeInDuration + endingLogoHoldDuration
 	endingLogoDuration          = endingLogoFadeOutStart + endingLogoFadeOutDuration
-	endingBGMFinishBeforeLogo   = 1.5
-	endingCreditTailDuration    = endingCreditsClearPause + endingLogoDuration - endingBGMFinishBeforeLogo
+	// 曲は、ロゴが消え始める0.7秒前に終わる。
+	endingBGMFinishBeforeLogo = endingLogoFadeOutDuration + 0.7
+	endingCreditTailDuration  = endingCreditsClearPause + endingLogoDuration - endingBGMFinishBeforeLogo
 )
 
+// CreditPage はクレジットの1項目。Linesの1つ目が役職名で、その下に残りの名前が並ぶ。
+// どの行も画面の真ん中にそろえる。
 type CreditPage struct {
 	Lines []string `json:"lines"`
+	// NewBlock はこの項目から新しいまとまり(絵、音など)が始まる印。前を広く空ける。
+	NewBlock bool `json:"newBlock"`
+}
+
+// gapBefore は前の項目との間隔。
+func (p CreditPage) gapBefore() float64 {
+	if p.NewBlock {
+		return creditBlockGap
+	}
+	return creditSectionGap
+}
+
+// height は項目の高さ。
+func (p CreditPage) height() float64 {
+	return float64(len(p.Lines)) * creditLineGap
 }
 
 func loadCredits(path string) ([]CreditPage, error) {
@@ -113,30 +131,17 @@ func (s *EndingScene) desiredBGM(transitionDuration float64) (string, float64, b
 }
 
 func creditRollDistance(pages []CreditPage) float64 {
-	lineCount := 0
-	sectionGapDistance := 0.0
+	contentHeight := 0.0
 	for i, page := range pages {
 		if len(page.Lines) == 0 {
 			continue
 		}
-		lineCount += len(page.Lines)
 		if i > 0 {
-			if isWideCreditBlock(page) {
-				sectionGapDistance += creditBlockGap
-			} else {
-				sectionGapDistance += creditSectionGap
-			}
+			contentHeight += page.gapBefore()
 		}
+		contentHeight += page.height()
 	}
-	contentHeight := float64(lineCount)*creditLineGap + sectionGapDistance
 	return float64(gameHeight) + contentHeight
-}
-
-func isWideCreditBlock(page CreditPage) bool {
-	if len(page.Lines) == 0 {
-		return false
-	}
-	return page.Lines[0] == "ENGINE" || page.Lines[0] == "Special Thanks"
 }
 
 func creditScrollProgress(elapsed, duration float64) float64 {
@@ -415,29 +420,29 @@ func (s *EndingScene) Draw(screen *ebiten.Image) {
 		drawSkipHint(screen, s.game)
 		progress := creditScrollProgress(s.creditElapsed, s.creditDuration)
 		scrollOffset := s.creditScrollDistance * progress
-		col := color.RGBA{255, 255, 255, 255}
-		lineY := float64(gameHeight) - scrollOffset
+		pageY := float64(gameHeight) - scrollOffset
 		for pageIndex, page := range s.pages {
 			if len(page.Lines) == 0 {
 				continue
 			}
 			if pageIndex > 0 {
-				if isWideCreditBlock(page) {
-					lineY += creditBlockGap
-				} else {
-					lineY += creditSectionGap
-				}
+				pageY += page.gapBefore()
 			}
-			for _, line := range page.Lines {
-				drawTextAligned(screen, line, s.game.FontFace(creditFontSize), float64(gameWidth)/2, lineY, col, text.AlignCenter, text.AlignStart)
-				lineY += creditLineGap
-			}
+			s.drawCreditPage(screen, page, pageY)
+			pageY += page.height()
 		}
 	}
 	if s.skipConfirm {
 		drawConfirmDialog(screen, s.game,
 			"エンディングをスキップしますか？",
 			s.skipConfirmIdx, confirmImageOffsetX)
+	}
+}
+
+func (s *EndingScene) drawCreditPage(screen *ebiten.Image, page CreditPage, y float64) {
+	face := s.game.FontFace(creditFontSize)
+	for i, line := range page.Lines {
+		drawTextAligned(screen, line, face, float64(gameWidth)/2, y+float64(i)*creditLineGap, color.White, text.AlignCenter, text.AlignStart)
 	}
 }
 

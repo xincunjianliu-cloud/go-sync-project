@@ -3,6 +3,8 @@ package main
 import (
 	"math"
 	"testing"
+
+	"github.com/hajimehoshi/ebiten/v2/text/v2"
 )
 
 func TestCreditScrollProgressUsesMusicTimeline(t *testing.T) {
@@ -30,34 +32,63 @@ func TestCreditScrollProgressUsesMusicTimeline(t *testing.T) {
 func TestCreditRollDistanceIncludesSections(t *testing.T) {
 	pages := []CreditPage{
 		{Lines: []string{"role", "name"}},
-		{Lines: []string{"thanks"}},
+		{Lines: []string{"thanks", "friend 1", "friend 2", "friend 3"}},
+		{Lines: []string{"THE END"}},
 		{Lines: nil},
 	}
-	want := float64(gameHeight) + 3*creditLineGap + creditSectionGap
+	// 役職名も1行に数えるので、2+4+1行になる。
+	want := float64(gameHeight) + 7*creditLineGap + 2*creditSectionGap
 	if got := creditRollDistance(pages); got != want {
 		t.Fatalf("creditRollDistance() = %v, want %v", got, want)
 	}
 }
 
-func TestCreditRollDistanceUsesWideSpecialThanksGap(t *testing.T) {
-	pages := []CreditPage{
-		{Lines: []string{"engine"}},
-		{Lines: []string{"Special Thanks", "friend"}},
-	}
-	want := float64(gameHeight) + 3*creditLineGap + creditBlockGap
-	if got := creditRollDistance(pages); got != want {
-		t.Fatalf("creditRollDistance() = %v, want %v", got, want)
-	}
-}
-
-func TestCreditRollDistanceUsesWideEngineGap(t *testing.T) {
+func TestCreditRollDistanceUsesWideGapForNewBlock(t *testing.T) {
 	pages := []CreditPage{
 		{Lines: []string{"role", "name"}},
-		{Lines: []string{"ENGINE", "Ebitengine"}},
+		{Lines: []string{"ENGINE", "Ebitengine"}, NewBlock: true},
 	}
 	want := float64(gameHeight) + 4*creditLineGap + creditBlockGap
 	if got := creditRollDistance(pages); got != want {
 		t.Fatalf("creditRollDistance() = %v, want %v", got, want)
+	}
+}
+
+func TestCreditsFileLoads(t *testing.T) {
+	pages, err := loadCredits("assets/credits.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	blocks := 0
+	for i, page := range pages {
+		if len(page.Lines) < 2 {
+			t.Errorf("credits page %d = %q, want a role and a name", i, page.Lines)
+		}
+		if page.NewBlock {
+			blocks++
+		}
+	}
+	if blocks == 0 {
+		t.Error("no credits page has newBlock set")
+	}
+}
+
+// 真ん中にそろえた行が、流れる途中で右下の「スキップ」に重ならない。
+func TestCreditLinesFit(t *testing.T) {
+	pages, err := loadCredits("assets/credits.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := gameWithFont(t)
+	face := g.FontFace(creditFontSize)
+	hintX, _ := skipHintCenter(g)
+	limit := 2 * (hintX - skipHintRadius - 8 - float64(gameWidth)/2)
+	for _, page := range pages {
+		for _, line := range page.Lines {
+			if w := text.Advance(line, face); w > limit {
+				t.Errorf("「%s」の幅が%.0fで、%.0fに収まらない", line, w, limit)
+			}
+		}
 	}
 }
 
