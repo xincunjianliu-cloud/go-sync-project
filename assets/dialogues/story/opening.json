@@ -21,9 +21,29 @@
         {
           "speaker": "player4",
           "text": "迎え撃て！！"
+        },
+        {
+          "speaker": "boss1",
+          "text": "テスト"
+        },
+        {
+          "speaker": "boss2",
+          "text": "テスト"
+        },
+        {
+          "speaker": "boss3",
+          "text": "テスト"
+        },
+        {
+          "speaker": "boss4",
+          "text": "テスト"
         }
       ],
       "speakerSlots": {
+        "boss1": 1,
+        "boss2": 0,
+        "boss3": 1,
+        "boss4": 0,
         "player1": 0,
         "player2": 0,
         "player3": 1,
