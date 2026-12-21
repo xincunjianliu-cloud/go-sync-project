@@ -224,7 +224,9 @@ func TestBattleItemRowsFit(t *testing.T) {
 
 // 会話の文章は2行まで画面に収まり、名前や「▼」、画面の右端に重ならない。
 func TestMessageTextFits(t *testing.T) {
-	face := gameWithFont(t).FontFace(msgFontSize)
+	g := gameWithFont(t)
+	face := g.FontFace(msgFontSize)
+	nameFace := g.FontFace(msgNameFontSize)
 	m := face.Metrics()
 	lineH := m.HAscent + m.HDescent
 	if bottom := msgTextStartYRatio*float64(gameHeight) + msgMaxLines*lineH + (msgMaxLines-1)*msgLineSpacingExtra; bottom > msgArrowYRatio*float64(gameHeight) {
@@ -242,6 +244,12 @@ func TestMessageTextFits(t *testing.T) {
 				walk(e, where)
 			}
 		case map[string]any:
+			if name, ok := v["speaker"].(string); ok && name != systemSpeaker {
+				// 名前は下線(window.pngのx=109〜311)の真ん中に揃えるので、下線の幅に収まること。
+				if w := text.Advance(name, nameFace); w > 311-109 {
+					t.Errorf("%s: 名前%qの幅%.0fが名前の下線の幅をこえる", where, name, w)
+				}
+			}
 			if str, ok := v["text"].(string); ok && v["speaker"] != systemSpeaker {
 				lines := wrapMapBubbleText(str, face, msgTextMaxWidth)
 				if len(lines) > msgMaxLines {

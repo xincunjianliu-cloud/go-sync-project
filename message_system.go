@@ -5,6 +5,7 @@ import (
 	"math"
 
 	"github.com/hajimehoshi/ebiten/v2"
+	"github.com/hajimehoshi/ebiten/v2/text/v2"
 )
 
 const (
@@ -20,7 +21,8 @@ const (
 	charaFadeSpeed  = 0.08
 	charaDarkTone   = 0.45
 
-	msgNameXRatio = 160.0 / float64(gameWidth)
+	// msgNameCenterXRatio は名前の横の中心。window.pngの名前の下線(x=109〜311)の真ん中。
+	msgNameCenterXRatio = 210.0 / float64(gameWidth)
 	msgNameYRatio = 407.0 / float64(gameHeight)
 
 	msgTextStartXRatio = 180.0 / float64(gameWidth)
@@ -299,10 +301,10 @@ func (m *MessageSystem) Draw(screen *ebiten.Image, cmd EventCommand, g *Game, si
 	screen.DrawImage(m.WindowImg, winOp)
 
 	if cmd.Speaker != "" && cmd.Speaker != systemSpeaker {
-		nameX := float64(gameWidth) * msgNameXRatio
+		nameX := float64(gameWidth) * msgNameCenterXRatio
 		// 大きくした分だけ上にずらし、文字の縦の中心を元の位置に保つ。
 		nameY := float64(gameHeight)*msgNameYRatio - (msgNameFontSize-size)/2
-		drawText(screen, cmd.Speaker, g.FontFace(msgNameFontSize), nameX, nameY, uiColorText)
+		drawTextAligned(screen, cmd.Speaker, g.FontFace(msgNameFontSize), nameX, nameY, uiColorText, text.AlignCenter, text.AlignStart)
 	}
 
 	runes := []rune(cmd.Text)
