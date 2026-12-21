@@ -149,6 +149,34 @@ func TestBuildFileJSONTitle(t *testing.T) {
 	}
 }
 
+func TestBuildFileJSONWait(t *testing.T) {
+	out, err := buildFileJSON([][]string{
+		{"id", "text", "bgm", "wait"},
+		{"a", "……行こう。", "stop", ""},
+		{"a", "", "", "2秒"},
+		{"a", "そうして僕たちは、/鏡を打ち砕いた。", "", "１．５"},
+		{"a", "", "", "0.5"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "STOP_BGM|……行こう。|WAIT_2||WAIT_1.5|そうして僕たちは、\n鏡を打ち砕いた。|WAIT_0.5|"
+	if got := commandTexts(out["a"].First); got != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+
+	for _, bad := range []string{"0", "-1", "11", "すこし"} {
+		_, err := buildFileJSON([][]string{{"id", "text", "wait"}, {"a", "ok", ""}, {"a", "", bad}})
+		if err == nil || !strings.Contains(err.Error(), "row 3") {
+			t.Errorf("wait %q: want an error naming row 3, got %v", bad, err)
+		}
+	}
+	boss, err := buildBossFileJSON([][]string{{"phase", "text", "wait"}, {"clear", "", "3"}})
+	if err != nil || commandTexts(boss.Clear) != "WAIT_3|" {
+		t.Fatalf("boss tab wait: %v %q", err, commandTexts(boss.Clear))
+	}
+}
+
 func TestBuildFileJSONGroupsByIDAndPhase(t *testing.T) {
 	rows := [][]string{
 		{"id", "phase", "speaker", "expression", "text", "bgm", "side"},

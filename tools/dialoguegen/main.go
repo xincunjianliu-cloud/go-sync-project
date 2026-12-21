@@ -65,6 +65,10 @@
 //	            big lower line, or just one line) shown on a dark screen for
 //	            a few seconds before this row's line. The row's bgm and
 //	            background change under the dark; text may be blank.
+//	wait        A pause in seconds ("1.5" or "1.5秒", up to 10) before this
+//	            row's line: the message window goes away and nothing happens
+//	            for that long. It comes after the row's bgm/background change,
+//	            so "stop" + wait is a silence. text may be blank.
 //
 // Story tabs also have:
 //
@@ -379,7 +383,14 @@ var lineBreakMark = regexp.MustCompile(`[\s　]*[/／][\s　]*`)
 // appendRow adds one row's line, preceded by the BGM and background changes
 // its cells ask for (blank = no change). The first row's background is the
 // group's own background, so it is already up when the conversation opens.
-func (g *dialogueGroup) appendRow(title, bgm, background string, cmd dialogueCommandJSON) error {
+func (g *dialogueGroup) appendRow(title, bgm, background, wait string, cmd dialogueCommandJSON) error {
+	var waitCommand string
+	if wait != "" {
+		var err error
+		if waitCommand, err = parseWait(wait); err != nil {
+			return err
+		}
+	}
 	if title != "" {
 		command, err := parseTitle(title)
 		if err != nil {
@@ -411,9 +422,39 @@ func (g *dialogueGroup) appendRow(title, bgm, background string, cmd dialogueCom
 			g.background = key
 		}
 	}
+	if waitCommand != "" {
+		// 曲・背景を切り替えてから間を置く(stop と同じ行なら無音の間になる)。
+		g.appendSystem(waitCommand)
+	}
 	g.started = true
 	g.commands = append(g.commands, cmd)
 	return nil
+}
+
+// maxWaitSeconds is the longest pause a wait cell may ask for.
+const maxWaitSeconds = 10
+
+// waitPrefix mirrors the game's cmdWaitPrefix: "WAIT_<seconds>" pauses the
+// conversation with the message window hidden.
+const waitPrefix = "WAIT_"
+
+// parseWait turns a wait cell ("1.5" or "1.5秒") into the WAIT_ command.
+func parseWait(cellText string) (string, error) {
+	s := strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(cellText), "秒"))
+	s = strings.Map(func(r rune) rune {
+		switch {
+		case r >= '０' && r <= '９':
+			return r - '０' + '0'
+		case r == '．':
+			return '.'
+		}
+		return r
+	}, s)
+	sec, err := strconv.ParseFloat(s, 64)
+	if err != nil || sec <= 0 || sec > maxWaitSeconds {
+		return "", fmt.Errorf("wait: 0より大きく%d以下の秒数にしてください(例: 1.5): %q", maxWaitSeconds, cellText)
+	}
+	return waitPrefix + strconv.FormatFloat(sec, 'f', -1, 64), nil
 }
 
 // maxTitleWidth is how many characters fit on one title line at the game's
@@ -581,7 +622,13 @@ func stripNote(s string) string {
 }
 
 // lineColumns are the per-line columns both tab kinds share.
-type lineColumns struct{ speaker, expr, side, bgm, bg, title int }
+type lineColumns struct{ speaker, expr, side, bgm, bg, title, wait int }
+
+// hasStep reports whether a row with blank text still adds something to the
+// conversation (a title call or a pause), so it must not be skipped.
+func (c lineColumns) hasStep(row []string) bool {
+	return cell(row, c.title) != "" || cell(row, c.wait) != ""
+}
 
 func findLineColumns(header []string) lineColumns {
 	return lineColumns{
@@ -591,6 +638,7 @@ func findLineColumns(header []string) lineColumns {
 		bgm:     columnIndex(header, "bgm"),
 		bg:      columnIndex(header, "background"),
 		title:   columnIndex(header, "title"),
+		wait:    columnIndex(header, "wait"),
 	}
 }
 
@@ -613,7 +661,7 @@ func (g *dialogueGroup) addLine(row []string, c lineColumns, text string) error 
 		}
 		side = v
 	}
-	if err := g.appendRow(cell(row, c.title), cell(row, c.bgm), cell(row, c.bg), dialogueCommandJSON{Speaker: speaker, Text: text, Expression: expr}); err != nil {
+	if err := g.appendRow(cell(row, c.title), cell(row, c.bgm), cell(row, c.bg), cell(row, c.wait), dialogueCommandJSON{Speaker: speaker, Text: text, Expression: expr}); err != nil {
 		return err
 	}
 	if speaker == "" {
@@ -677,7 +725,7 @@ func buildFileJSON(rows [][]string) (map[string]storyDialogueFileJSON, error) {
 		id := cell(row, idCol)
 		text := cell(row, textCol)
 		battle := cell(row, battleCol)
-		if id == "" && text == "" && battle == "" && cell(row, cols.title) == "" {
+		if id == "" && text == "" && battle == "" && !cols.hasStep(row) {
 			continue // tolerate a stray blank row from the spreadsheet
 		}
 		if id == draftWord {
@@ -778,7 +826,7 @@ func buildBossFileJSON(rows [][]string) (bossDialogueFileJSON, error) {
 		if cell(row, battleCol) != "" {
 			return bossDialogueFileJSON{}, fmt.Errorf("row %d: battle列はボスタブでは使えません(会話の後に自動でボス戦になります)", lineNo)
 		}
-		if phaseCell == "" && text == "" && cell(row, cols.title) == "" {
+		if phaseCell == "" && text == "" && !cols.hasStep(row) {
 			continue // tolerate a stray blank row from the spreadsheet
 		}
 		phase := bossPhaseWords[phaseCell]

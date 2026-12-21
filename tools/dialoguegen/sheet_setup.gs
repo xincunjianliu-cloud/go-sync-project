@@ -8,8 +8,8 @@
 //   4. スプレッドシートに戻ると、各列がプルダウンで選べるようになっている
 //
 // やること(何回実行しても同じ結果になる):
-//   - 見出しに text がある全タブに、足りない列(battle, title など)を右端に足す
-//   - phase / speaker / expression / side / bgm / background をプルダウンにする
+//   - 見出しに text がある全タブに、足りない列(battle, title, wait など)を右端に足す
+//   - phase / speaker / expression / side / bgm / background / wait をプルダウンにする
 //   - 前の書き方(player1, 0, battle など)を言葉(史郎, 通常, 戦闘前 など)に置き換える
 //   - 上の行と同じで書かなくてよい id・phase を消す(ゲームに入る中身は変わらない)
 //   - 話す人ごとに行の色を分け、1行目を固定し、見出しに説明のメモを付ける
@@ -21,7 +21,7 @@
 
 // 仲間(player1〜4の順)とボス(boss1〜4の順)の名前。game.go の PlayerNames / BossNames と同じにする
 const PLAYERS = ['史郎', 'いのり', '慎二', '凛葉'];
-const BOSSES = ['花子さん', '人体模型', 'ボス3', 'ボス4'];
+const BOSSES = ['花子さん', '人体模型', 'ベートーヴェン', 'もう1人の僕'];
 // プルダウンに出すほかの話し手(ここに無い名前も手で書ける)
 const OTHER_SPEAKERS = ['ナレーション'];
 
@@ -40,9 +40,11 @@ const BGMS = [
 ];
 // 背景。assets/images/backgrounds に画像を足したらここにも足す(無くても手で書ける)
 const BACKGROUNDS = ['map(マップに戻す)', '黒背景'];
+// 間(秒)。一覧に無い秒数も手で書ける(10秒まで)
+const WAITS = ['0.5秒', '1秒', '1.5秒', '2秒', '3秒'];
 
-const STORY_COLUMNS = ['id', 'phase', 'speaker', 'expression', 'text', 'bgm', 'side', 'background', 'battle', 'title'];
-const BOSS_COLUMNS = ['phase', 'speaker', 'expression', 'text', 'bgm', 'side', 'background', 'title'];
+const STORY_COLUMNS = ['id', 'phase', 'speaker', 'expression', 'text', 'bgm', 'side', 'background', 'battle', 'title', 'wait'];
+const BOSS_COLUMNS = ['phase', 'speaker', 'expression', 'text', 'bgm', 'side', 'background', 'title', 'wait'];
 
 const NOTES = {
   id: '会話のID。会話の最初の行だけ書けばよい(空欄は上の行と同じ)\n「下書き」と書くと、次のIDまでの行はゲームに入らない',
@@ -55,6 +57,7 @@ const NOTES = {
   background: '背景を変えたい行にだけ選ぶ。空欄は前の背景が続く',
   battle: 'セリフの後に始まる戦闘の敵の名前(例: スライム1,スライム2)',
   title: '章のタイトルコール(例: 第二章/水底の都)',
+  wait: 'この行のセリフの前に置く間(例: 1.5秒)。メッセージ欄が消えて、その秒数だけ何も起きない\n曲・背景の切り替えの後に入る(stop と同じ行なら無音の間)。text は空欄でもよい',
 };
 
 // 行の色(話す人ごと)
@@ -114,6 +117,7 @@ function setupTab(sheet, isBoss) {
   setList(body('side'), SIDES, true);
   setList(body('bgm'), BGMS, true);
   setList(body('background'), BACKGROUNDS, false);
+  setList(body('wait'), WAITS, false);
 
   // 見た目
   const lastCol = lastHeaderColumn(header);
@@ -140,8 +144,8 @@ function setupTab(sheet, isBoss) {
 // (tools/dialoguegen の buildFileJSON / buildBossFileJSON と同じ決まりで判断する)
 function clearRepeats(sheet, col, rows, isBoss) {
   const read = name => col(name) ? sheet.getRange(2, col(name), rows, 1).getValues().map(r => String(r[0]).trim()) : [];
-  const text = read('text'), title = read('title'), battle = read('battle');
-  const hasLine = i => !!(text[i] || title[i] || battle[i]);
+  const text = read('text'), title = read('title'), battle = read('battle'), wait = read('wait');
+  const hasLine = i => !!(text[i] || title[i] || battle[i] || wait[i]);
   const phases = read('phase');
   const phaseWords = isBoss ? { battle: 'battle', '戦闘前': 'battle', clear: 'clear', '撃破後': 'clear' }
                             : { first: 'first', '1回目': 'first', repeat: 'repeat', '2回目以降': 'repeat' };
@@ -160,9 +164,9 @@ function clearRepeats(sheet, col, rows, isBoss) {
       if (phaseCell === DRAFT) { drafting = true; prevPhase = ''; continue; }
       if (!phaseCell && drafting) continue;
       drafting = false;
-      if (!phaseCell && !text[i] && !title[i]) continue;
+      if (!phaseCell && !text[i] && !title[i] && !wait[i]) continue;
       const phase = phaseCell ? phaseWords[phaseCell] : prevPhase;
-      if (phaseCell && phase && phase === prevPhase && (text[i] || title[i] || !others[i])) { phases[i] = ''; phaseChanged = true; }
+      if (phaseCell && phase && phase === prevPhase && (text[i] || title[i] || wait[i] || !others[i])) { phases[i] = ''; phaseChanged = true; }
       if (phase) prevPhase = phase;
       continue;
     }

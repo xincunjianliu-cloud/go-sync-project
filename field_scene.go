@@ -394,6 +394,7 @@ type FieldScene struct {
 	autoMode          bool
 	autoWaitElapsed   float64
 	titleCallElapsed  float64 // 章のタイトルコールを出してからの秒数(field_title_call.go)
+	waitElapsed       float64 // 会話の「間」に入ってからの秒数(field_wait.go)
 	msgLog            []EventCommand
 	isLogActive       bool
 	logScroll         scrollView

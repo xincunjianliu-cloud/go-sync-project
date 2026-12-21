@@ -376,6 +376,10 @@ func (s *FieldScene) Update(dt float64) Scene {
 		if next, ok := s.updateTitleCall(dt); ok {
 			return next
 		}
+		// 会話の「間」も同じく、ボタンでは飛ばせない。
+		if next, ok := s.updateWait(dt); ok {
+			return next
+		}
 
 		if s.msgSkipConfirm {
 			return s.updateMessageSkipConfirm()
@@ -1242,6 +1246,7 @@ func (s *FieldScene) endMessage() {
 	s.autoMode = false
 	s.autoWaitElapsed = 0
 	s.titleCallElapsed = 0
+	s.waitElapsed = 0
 	s.nearExamineEvent = false
 	s.game.Audio.FadeOutThenPlay(s.mapBGM, msgBGMFadeOut, msgBGMFadeIn, false)
 }

@@ -7,6 +7,10 @@
           "text": "PLAY_BGM_talk_peaceful"
         },
         {
+          "speaker": "SYSTEM_COMMAND",
+          "text": "WAIT_3"
+        },
+        {
           "speaker": "player1",
           "text": "ーーここは廃校"
         },
@@ -48,8 +52,7 @@
         "player2": 0,
         "player3": 1,
         "player4": 1
-      },
-      "background": "黒背景"
+      }
     }
   }
 }

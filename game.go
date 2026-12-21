@@ -34,8 +34,8 @@ var PlayerNames = [partySize]string{
 var BossNames = [4]string{
 	"花子さん",
 	"人体模型",
-	"ボス3",
-	"ボス4",
+	"ベートーヴェン",
+	"もう1人の僕",
 }
 
 type Game struct {
