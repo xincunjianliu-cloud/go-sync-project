@@ -139,7 +139,6 @@ const (
 	// Each of these is individually configurable; all default to 5 for now.
 	normalAttackReturnPosition      = 5.0
 	enemyNormalAttackReturnPosition = 5.0
-	itemUseReturnPosition           = 5.0
 	rewindReturnPosition            = 5.0
 	synergyReturnPosition           = 5.0
 	waitCancelReturnPosition        = 5.0

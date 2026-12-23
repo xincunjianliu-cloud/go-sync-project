@@ -443,12 +443,13 @@ func (s *BattleScene) applyEnemyPendingHits() {
 			}
 		}
 
-		if len(s.pendingEnemySkillEffects) > 0 || s.pendingEnemyKnockback > 0 {
+		// 倒れた味方には弱体もノックバックも付けない(生き返ったときに残らないように)。
+		if s.game.PlayerHP[target] > 0 && (len(s.pendingEnemySkillEffects) > 0 || s.pendingEnemyKnockback > 0) {
 			s.applySkillEffects(s.pendingEnemySkillEffects, false, target, s.pendingEnemyIsAll)
 			if s.pendingEnemyKnockback > 0 {
 				s.reduceAtb(false, target, s.pendingEnemyKnockback)
 			}
-			anyDebuff = anyDebuff || s.game.PlayerHP[target] > 0
+			anyDebuff = true
 		}
 
 		if dmg > 0 && s.game.PlayerHP[target] > 0 && s.counterTimer[target] > 0 {
@@ -551,8 +552,10 @@ func (s *BattleScene) checkBattleEnd() bool {
 				}
 			}
 			s.isWon = true
-			s.battlePhase = phaseBattleEnd
 		}
+		// 反撃で倒したときは、敵の行動の待ち時間が切れたところで段階が戻って
+		// からもう一度ここに来るので、勝った後でも必ず終わりの段階にする。
+		s.battlePhase = phaseBattleEnd
 		return true
 	}
 

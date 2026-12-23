@@ -3,8 +3,10 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"syscall/js"
+	"time"
 )
 
 // web版はwasm本体にassetsを埋め込まず、index.htmlと同じ場所に置いた
@@ -33,13 +35,29 @@ func assetURL(path string) string {
 	return path
 }
 
+// assetRetryWait は、取得に失敗した素材をもう一度取りに行くまでの時間。
+const assetRetryWait = time.Second
+
+// loadAssetBytes は素材を取得する。電波が一瞬切れただけで、その画像や曲が遊び
+// 終わるまで出なくなるのを防ぐため、失敗したら1回だけやり直す(ファイルが無いなど、
+// サーバーが断ったものはやり直さない)。
 func loadAssetBytes(path string) ([]byte, error) {
-	data, err := fetchBytes(assetURL(path), nil)
+	url := assetURL(path)
+	data, err := fetchBytes(url, nil)
+	if status := httpStatusError(0); err != nil && !(errors.As(err, &status) && status < 500) {
+		time.Sleep(assetRetryWait)
+		data, err = fetchBytes(url, nil)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("asset読み込み失敗 %s: %w", path, err)
 	}
 	return data, nil
 }
+
+// httpStatusError はサーバーが返した、成功ではないステータスコード。
+type httpStatusError int
+
+func (e httpStatusError) Error() string { return fmt.Sprintf("status %d", int(e)) }
 
 // fetchBytes はurlをブラウザのfetchで取得し、届くまで待つ。optsはfetchの
 // 2番目の引数(無ければnil)。
@@ -53,7 +71,7 @@ func fetchBytes(url string, opts map[string]any) ([]byte, error) {
 		if !resp.Get("ok").Bool() {
 			// 待ちの解除はonBodyで行う(ここで解除すると、続くonBodyが
 			// 解放済みの関数を呼ぶことになる)。
-			fetchErr = fmt.Errorf("status %d", resp.Get("status").Int())
+			fetchErr = httpStatusError(resp.Get("status").Int())
 			return nil
 		}
 		// 本文の受信が途中で失敗した場合も下のcatchに届くよう、Promiseを返す。

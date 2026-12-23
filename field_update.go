@@ -5,6 +5,7 @@ import (
 	"math"
 	"math/rand"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/inpututil"
@@ -21,10 +22,13 @@ func (s *FieldScene) updateAutoSave(dt float64) {
 	}
 	s.autoSaveElapsed += dt
 	if s.autoSaveElapsed < autoSaveIntervalSeconds ||
-		s.isMsgActive || s.isChoiceActive || s.isCutscene || s.cseFadeMode != 0 ||
+		s.isMsgActive || s.isCutscene || s.cseFadeMode != 0 ||
 		s.encounterEffectActive || s.pendingBattleStart != nil ||
 		s.pendingAutoHealMessage != "" || s.isItemGetActive || s.wallFadeActive ||
-		s.isPushingBlock || s.blockStepActive {
+		s.isPushingBlock || s.blockStepActive ||
+		// ボスを倒した後の会話と屋上のカギがまだのとき。ここで保存すると、
+		// 読み込んだときに会話を見られず、カギももらえない。
+		s.justDefeatedBoss > 0 || s.pendingRooftopKey {
 		return
 	}
 
@@ -187,26 +191,6 @@ func (s *FieldScene) Update(dt float64) Scene {
 		s.msg.Tick()
 		s.msg.UpdateCharaAnim(currentSpeaker, currentExpression)
 	}
-	if s.isChoiceActive {
-		if moveListIndex(&s.choiceIndex, menuStepY(), 2) {
-			s.game.Audio.PlaySEByKey("cursor")
-		}
-		tappedIdx, tappedOk := hitTestTapRects(s.choiceRowRects())
-		tapped := tapArmSelectOrConfirm(tappedIdx, tappedOk, &s.choiceIndex, &s.choiceTapArmed, s.game.Audio)
-		if isConfirmKeyPressed() || tapped {
-			s.game.Audio.PlaySEByKey("decide")
-			cb := s.onChoiceConfirm
-			selected := s.choiceIndex
-			s.isChoiceActive = false
-			s.choiceOptions = nil
-			s.onChoiceConfirm = nil
-			if cb != nil {
-				cb(selected)
-			}
-			s.requestAutoSave()
-		}
-		return s
-	}
 
 	if s.wallFadeActive {
 		s.updateWallFade(dt)
@@ -342,7 +326,9 @@ func (s *FieldScene) Update(dt float64) Scene {
 				s.animCount = 0
 			}
 
-			if s.cseFadeMode == 1 && s.cseElapsed >= cseFadeOutDelay {
+			// 道順が短くて待つ時間より先に歩き終わったら、すぐ暗転を始める
+			// (始めないと、会話に進まないまま終わってしまう)。
+			if s.cseFadeMode == 1 && (s.cseElapsed >= cseFadeOutDelay || s.routeIndex >= len(s.cutsceneRoute)) {
 				s.cseFadeMode = 2
 			}
 
@@ -867,8 +853,9 @@ func (s *FieldScene) rectHitsTerrain(left, top, right, bottom float64) bool {
 func (s *FieldScene) rectHitsTerrainWith(left, top, right, bottom float64, allOpen bool) bool {
 	checkPoints := [][2]float64{{left, top}, {right, top}, {left, bottom}, {right, bottom}}
 	for _, pt := range checkPoints {
-		tileX := int(pt[0] / float64(s.tileMap.TileWidth))
-		tileY := int(pt[1] / float64(s.tileMap.TileHeight))
+		// intだけだと0の方へ切り捨てるので、左と上は1マス外まで通れてしまう。
+		tileX := int(math.Floor(pt[0] / float64(s.tileMap.TileWidth)))
+		tileY := int(math.Floor(pt[1] / float64(s.tileMap.TileHeight)))
 		if tileX < 0 || tileY < 0 || tileX >= s.tileMap.Width || tileY >= s.tileMap.Height {
 			return true
 		}
@@ -1265,7 +1252,7 @@ const (
 )
 
 func autoWaitDuration(cmd EventCommand) float64 {
-	return autoBaseSeconds + float64(len([]rune(cmd.Text)))*autoPerCharSeconds
+	return autoBaseSeconds + float64(utf8.RuneCountInString(cmd.Text))*autoPerCharSeconds
 }
 
 func (s *FieldScene) appendMessageLog(cmd EventCommand) {
@@ -1301,13 +1288,7 @@ func (s *FieldScene) continueMessage(playSE bool) Scene {
 	}
 
 	if s.msgIndex >= len(s.msgTexts) {
-		if s.onChoiceConfirm != nil {
-			s.isChoiceActive = true
-			s.choiceIndex = 0
-			s.choiceTapArmed = false
-		} else {
-			s.endMessage()
-		}
+		s.endMessage()
 	}
 	return s
 }
@@ -1371,14 +1352,7 @@ func (s *FieldScene) skipMessage() Scene {
 		}
 		s.msgIndex++
 	}
-	if s.onChoiceConfirm != nil {
-		s.isMsgActive = false
-		s.isChoiceActive = true
-		s.choiceIndex = 0
-		s.choiceTapArmed = false
-	} else {
-		s.endMessage()
-	}
+	s.endMessage()
 	return s
 }
 

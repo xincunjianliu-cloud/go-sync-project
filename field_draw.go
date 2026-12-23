@@ -66,11 +66,6 @@ func (s *FieldScene) Draw(screen *ebiten.Image) {
 
 	s.drawTitleCall(screen)
 
-	if s.isChoiceActive {
-		camX, camY := s.cameraPosition()
-		s.drawChoiceUI(screen, camX+s.screenShakeX, camY+s.screenShakeY)
-	}
-
 	if s.isItemGetActive {
 		s.drawItemGetPopup(screen)
 	}
@@ -80,7 +75,7 @@ func (s *FieldScene) Draw(screen *ebiten.Image) {
 		drawBackButton(screen, s.game)
 	}
 
-	showTouchPad := !s.isMsgActive && !s.isChoiceActive && !s.isCutscene && !s.isItemGetActive && !s.isLogActive && !s.wallFadeActive && !s.skillUpgradeTutorialActive
+	showTouchPad := !s.isMsgActive && !s.isCutscene && !s.isItemGetActive && !s.isLogActive && !s.wallFadeActive && !s.skillUpgradeTutorialActive
 	if s.game.MobileMode {
 		showActionButton := !s.isMsgActive && !s.isItemGetActive && !s.wallFadeActive && !s.skillUpgradeTutorialActive
 		s.drawTouchControls(screen, showTouchPad, showActionButton)
@@ -665,7 +660,7 @@ func (s *FieldScene) drawMapNameBanner(screen *ebiten.Image) {
 // promptLabel は画面下に出す「調べる」などの文字。出さないときは空。
 // 決定を押したときに起きることと同じ順で選ぶ。
 func (s *FieldScene) promptLabel() string {
-	if s.isMsgActive || s.isChoiceActive || s.isCutscene || s.isItemGetActive ||
+	if s.isMsgActive || s.isCutscene || s.isItemGetActive ||
 		s.wallFadeActive || s.skillUpgradeTutorialActive {
 		return ""
 	}
@@ -799,50 +794,5 @@ func (s *FieldScene) drawItemGetPopup(screen *ebiten.Image) {
 
 	if s.itemGetSubLabel != "" {
 		drawText(screen, s.itemGetSubLabel, s.game.FontFace(subLabelFontSize), bx+boxW/2-subW/2, topY+textH+6, uiColorText)
-	}
-}
-
-const (
-	choiceBoxW, choiceBoxH = 160.0, 90.0
-	choiceRowStartY        = 40.0 // 選択肢の1行目の、箱の上端からの位置
-	choiceRowGapY          = 24.0
-)
-
-// choiceBoxPos は選択肢の箱の左上(画面の位置)。
-func (s *FieldScene) choiceBoxPos(camX, camY float64) (bx, by float64) {
-	bx = s.choiceAnchorX + camX - choiceBoxW/2
-	by = s.choiceAnchorY + camY - choiceBoxH - 10
-	bx = max(4, min(bx, gameWidth-4-choiceBoxW))
-	by = max(by, 4)
-	return bx, by
-}
-
-// choiceRowRects は、選択肢1つずつを指で押せる範囲。
-func (s *FieldScene) choiceRowRects() []tapRect {
-	bx, by := s.choiceBoxPos(s.cameraPosition())
-	rects := make([]tapRect, len(s.choiceOptions))
-	for i := range rects {
-		rects[i] = tapRect{x: bx, y: by + choiceRowStartY + float64(i)*choiceRowGapY - choiceRowGapY/4, w: choiceBoxW, h: choiceRowGapY}
-	}
-	return rects
-}
-
-func (s *FieldScene) drawChoiceUI(screen *ebiten.Image, camX, camY float64) {
-	bx, by := s.choiceBoxPos(camX, camY)
-	boxW, boxH := choiceBoxW, choiceBoxH
-
-	fillRect(screen, bx, by, boxW, boxH, uiColorPanelBg)
-
-	face := s.game.FontFace(14)
-
-	drawText(screen, s.choiceQuestion, face, bx+10, by+10, uiColorText)
-
-	choiceArrowGap := text.Advance("▶ ", face)
-	for i, opt := range s.choiceOptions {
-		baseX, baseY := bx+10, by+choiceRowStartY+float64(i)*choiceRowGapY
-		if i == s.choiceIndex {
-			drawSelectCursor(screen, face, baseX, baseY, uiColorText)
-		}
-		drawText(screen, opt, face, baseX+choiceArrowGap, baseY, uiColorText)
 	}
 }

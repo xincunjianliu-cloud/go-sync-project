@@ -80,10 +80,9 @@ func (s *BattleScene) drawEnemyHeader(screen *ebiten.Image) {
 	}
 
 	for _, p := range s.deathParticles {
-		a := uint8(255 * p.Life)
 		size := p.Size
 		fillRect(screen, p.X-size/2+s.shakeX, p.Y-size/2+s.shakeY, size, size,
-			color.RGBA{255, 255, 255, a})
+			scaleAlpha(color.RGBA{255, 255, 255, 255}, p.Life))
 	}
 }
 
@@ -228,14 +227,11 @@ func (s *BattleScene) drawUI(screen *ebiten.Image) {
 		if pop.Timer < 0 {
 			continue
 		}
-		alpha := uint8(255)
+		fade := 1.0
 		if pop.Timer > damagePopHoldTime {
-			fade := 1.0 - (pop.Timer-damagePopHoldTime)/(damagePopLifetime-damagePopHoldTime)
-			if fade < 0 {
-				fade = 0
-			}
-			alpha = uint8(255 * fade)
+			fade = max(1.0-(pop.Timer-damagePopHoldTime)/(damagePopLifetime-damagePopHoldTime), 0)
 		}
+		outline := scaleAlpha(color.RGBA{0, 0, 0, 255}, fade)
 
 		// Hit numbers punch upward once and settle back down (a single
 		// hump, no repeated bouncing); heals keep the classic float-up-
@@ -250,8 +246,7 @@ func (s *BattleScene) drawUI(screen *ebiten.Image) {
 
 		msg := fmt.Sprintf("%d", pop.Value)
 		numFontSize := 52.0
-		base := damagePopColor(pop)
-		mainColor := color.RGBA{base.R, base.G, base.B, alpha}
+		mainColor := scaleAlpha(damagePopColor(pop), fade)
 		if pop.Label != "" {
 			msg = pop.Label
 		} else if pop.IsMiss {
@@ -262,14 +257,14 @@ func (s *BattleScene) drawUI(screen *ebiten.Image) {
 		numFace := s.game.FontFace(numFontSize)
 
 		glyphs := text.AppendGlyphs(nil, msg, numFace, &text.LayoutOptions{PrimaryAlign: text.AlignCenter, SecondaryAlign: text.AlignCenter})
-		drawOutlinedGlyphs(screen, glyphs, pop.X+s.shakeX, drawY+s.shakeY, 2, mainColor, color.RGBA{0, 0, 0, alpha})
+		drawOutlinedGlyphs(screen, glyphs, pop.X+s.shakeX, drawY+s.shakeY, 2, mainColor, outline)
 
 		if pop.IsCrit {
 			critFace := s.game.FontFace(24.0)
 			const critLabelGapY = 48.0
-			drawTextAligned(screen, "CRITICAL", critFace, pop.X+1.0+s.shakeX, drawY-critLabelGapY+s.shakeY, color.RGBA{0, 0, 0, alpha}, text.AlignCenter, text.AlignCenter)
+			drawTextAligned(screen, "CRITICAL", critFace, pop.X+1.0+s.shakeX, drawY-critLabelGapY+s.shakeY, outline, text.AlignCenter, text.AlignCenter)
 
-			drawTextAligned(screen, "CRITICAL", critFace, pop.X+s.shakeX, drawY-critLabelGapY-1.0+s.shakeY, color.RGBA{255, 130, 40, alpha}, text.AlignCenter, text.AlignCenter)
+			drawTextAligned(screen, "CRITICAL", critFace, pop.X+s.shakeX, drawY-critLabelGapY-1.0+s.shakeY, scaleAlpha(popColorCrit, fade), text.AlignCenter, text.AlignCenter)
 		}
 	}
 
@@ -351,7 +346,7 @@ var (
 	popColorMiss   = color.RGBA{170, 170, 170, 255} // miss
 )
 
-// damagePopColor picks the popup color for pop (alpha is applied by the caller).
+// damagePopColor picks the popup color for pop (the caller fades it).
 func damagePopColor(pop DamagePop) color.RGBA {
 	switch {
 	case pop.IsMiss:

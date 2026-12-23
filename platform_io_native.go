@@ -10,15 +10,27 @@ import (
 	"path/filepath"
 )
 
+// runtimeFileDir は、セーブデータや設定を置くフォルダ。空なら今のフォルダ
+// (exeと同じ場所)。テストは一時フォルダに変えて、本物の記録に触らない。
+var runtimeFileDir string
+
+func runtimeFilePath(path string) string {
+	if runtimeFileDir == "" || filepath.IsAbs(path) {
+		return path
+	}
+	return filepath.Join(runtimeFileDir, path)
+}
+
 func readRuntimeFile(path string) ([]byte, error) {
-	return os.ReadFile(path)
+	return os.ReadFile(runtimeFilePath(path))
 }
 
 func writeRuntimeFile(path string, data []byte) error {
-	return os.WriteFile(path, data, 0644)
+	return os.WriteFile(runtimeFilePath(path), data, 0644)
 }
 
 func writeRuntimeFileAtomic(path string, data []byte) error {
+	path = runtimeFilePath(path)
 	dir := filepath.Dir(path)
 	tmp, err := os.CreateTemp(dir, "."+filepath.Base(path)+".tmp-*")
 	if err != nil {
@@ -64,6 +76,6 @@ func saveRuntimePNG(path string, pixels []byte, width, height int) {
 }
 
 func runtimeFileExists(path string) bool {
-	_, err := os.Stat(path)
+	_, err := os.Stat(runtimeFilePath(path))
 	return err == nil
 }

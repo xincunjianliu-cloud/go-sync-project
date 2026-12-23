@@ -133,17 +133,11 @@ const (
 const (
 	trackX         = 20.0
 	trackY         = 53.0
-	trackH         = 8.0
 	iconSize       = 58.0 // must match timeline icon PNG width; atbIconSpacing uses it
 	timelineStartX = trackX + 10.0
 
 	logPanelY = 390.0
 	logPanelH = 28.0
-	cmdPanelX = 600.0
-	cmdPanelY = 380.0
-	cmdPanelW = 280.0
-	cmdPanelH = 120.0
-	hintY     = 524.0
 
 	// partyNameBaseX/Y is the party member's name draw position (i=0). Every
 	// other status-block element is positioned relative to this point via
@@ -327,8 +321,6 @@ var gaugeStageColors = [gaugeMaxStage]color.RGBA{
 const (
 	gaugeTriX = 15.0
 	gaugeTriY = 100.0
-	gaugeTriW = 90.0
-	gaugeTriH = 60.0
 )
 
 const (
@@ -520,7 +512,7 @@ type BattleScene struct {
 	battleLog   string
 	gameOverIdx int
 
-	fleeSucceeded          bool
+	fleeSucceeded bool
 	// autoGuardArmed/autoGuarded は、オートを始めた時点でHPに余裕があった
 	// 味方(updateAutoBattleGuardで見張る)。オートが止まるとarmedはfalseに戻る。
 	autoGuardArmed         bool

@@ -63,10 +63,9 @@ const (
 	statusRightBoxY = 50.0
 	statusRightRowH = 55.0
 
-	statusPartyIconY         = 440.0
-	statusPartyIconGap       = 90.0
-	statusPartyIconStartX    = 610.0
-	statusPartyIconFallbackR = 30.0
+	statusPartyIconY      = 440.0
+	statusPartyIconGap    = 90.0
+	statusPartyIconStartX = 610.0
 
 	statusLeftLineOffsetY  = statusFontSize + 4.0
 	statusRightLineOffsetY = statusFontSize + 4.0
@@ -101,6 +100,15 @@ func drawStatusRow(screen *ebiten.Image, g *Game, label, value string, labelX, v
 	fillRect(screen, lineX, y+lineOffsetY, lineW, 1, statusLineColor)
 }
 
+// statusExpText はステータス画面の経験値。最大レベルには次のレベルが無いので、
+// リザルト画面と同じくMAXと出す。
+func statusExpText(g *Game, i int) string {
+	if g.PlayerLv[i] >= maxPlayerLevel {
+		return "MAX"
+	}
+	return fmt.Sprintf("%d/%d", g.PlayerEXP[i], g.PlayerNextEXP[i])
+}
+
 func (m *MenuScene) drawStatusScreen(screen *ebiten.Image) {
 	g := m.game
 	i := m.statusCharIndex
@@ -118,7 +126,7 @@ func (m *MenuScene) drawStatusScreen(screen *ebiten.Image) {
 		statusLevelX, statusLeftValueX, statusLvY, statusLeftLineX, statusLeftLineW,
 		statusFontSize, statusLeftLineOffsetY)
 
-	drawStatusRow(screen, g, "EXP", fmt.Sprintf("%d/%d", g.PlayerEXP[i], g.PlayerNextEXP[i]),
+	drawStatusRow(screen, g, "EXP", statusExpText(g, i),
 		statusLeftLabelX, statusLeftValueX, statusExpY, statusLeftLineX, statusLeftLineW,
 		statusFontSize, statusLeftLineOffsetY)
 

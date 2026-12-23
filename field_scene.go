@@ -448,15 +448,6 @@ type FieldScene struct {
 	cseElapsed     float64
 	cseDarkElapsed float64
 
-	isChoiceActive  bool
-	choiceQuestion  string
-	choiceOptions   []string
-	choiceIndex     int
-	choiceTapArmed  bool // 選択肢を1回タップして選んだか(2回目で決定)
-	onChoiceConfirm func(selected int)
-	choiceAnchorX   float64
-	choiceAnchorY   float64
-
 	isItemGetActive       bool
 	itemGetName           string
 	itemGetSubLabel       string
@@ -593,7 +584,7 @@ func newRoomScene(game *Game, mapPath string, startX, startY float64, targetSpaw
 			continue
 		}
 
-		if bossID, ok := objPropInt(obj, "bossid"); ok && p["type"] == "boss" && !isBossDefeated(game, bossID) {
+		if bossID, ok := objPropInt(obj, "bossid"); ok && p["type"] == evTypeBoss && !isBossDefeated(game, bossID) {
 			roomEnemies = append(roomEnemies, &EnemyField{
 				x:    obj.X,
 				y:    obj.Y,
@@ -1149,7 +1140,7 @@ func (s *FieldScene) updateDarkness() {
 	s.isDarknessActive = false
 
 	for obj, p := range eventObjects(s.tileMap.Layers) {
-		if p["type"] != "darkness" {
+		if p["type"] != evTypeDarkness {
 			continue
 		}
 		if leverID := p["lever"]; leverID != "" && s.game.RaisedLevers[leverID] {

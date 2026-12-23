@@ -323,11 +323,6 @@ func (m *MenuScene) drawContent(screen *ebiten.Image) {
 		if isDead {
 			textColor = uiColorDead
 		}
-		alpha := 1.0
-		if isDead {
-			alpha = 0.4
-		}
-
 		img := m.game.PartyIconImgs[i]
 		iw := float64(img.Bounds().Dx())
 		ih := float64(img.Bounds().Dy())
@@ -350,7 +345,7 @@ func (m *MenuScene) drawContent(screen *ebiten.Image) {
 		iconOp := &ebiten.DrawImageOptions{}
 		iconOp.GeoM.Translate(iconX, iconY)
 		if isDead {
-			iconOp.ColorScale.Scale(1, 1, 1, float32(alpha))
+			iconOp.ColorScale.ScaleAlpha(0.4)
 		}
 		screen.DrawImage(img, iconOp)
 
@@ -380,10 +375,12 @@ func (m *MenuScene) drawContent(screen *ebiten.Image) {
 			valueColor = uiColorDead
 		}
 
+		// 倒れている仲間は色(valueColorと灰色のバー)だけで暗くする。さらに薄くすると
+		// 数字が背景に沈んで読めない。
 		drawStatusBox(screen, m.game, menuStatusLayout, statusX, itemY, statusBlockW,
 			m.game.PlayerHP[i], m.game.PlayerMaxHP[i],
 			m.game.PlayerMP[i], m.game.PlayerMaxMP[i],
-			alpha, valueColor, isDead)
+			1, valueColor, isDead)
 	}
 
 	m.drawAllTargetRow(screen, statusX)

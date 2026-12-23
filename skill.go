@@ -462,9 +462,10 @@ func SumDebuffPercent(list []Debuff, t StatKind) int {
 	return total
 }
 
-// TickDebuffSeconds counts down timed debuffs by dt seconds.
+// TickDebuffSeconds counts down timed debuffs by dt seconds. It reuses list,
+// so the caller must replace its slice with the result.
 func TickDebuffSeconds(list []Debuff, dt float64) []Debuff {
-	var alive []Debuff
+	alive := list[:0]
 	for _, d := range list {
 		if d.Seconds > 0 {
 			d.Seconds -= dt
@@ -500,9 +501,9 @@ func SumBuffPercent(list []Buff, t StatKind) int {
 }
 
 // TickBuffSeconds counts down timed buffs by dt seconds. Cover buffs have
-// no Seconds and are left alone.
+// no Seconds and are left alone. Like TickDebuffSeconds, it reuses list.
 func TickBuffSeconds(list []Buff, dt float64) []Buff {
-	var alive []Buff
+	alive := list[:0]
 	for _, b := range list {
 		if b.Seconds > 0 {
 			b.Seconds -= dt

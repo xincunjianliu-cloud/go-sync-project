@@ -277,9 +277,11 @@ func (s *BattleScene) drawBottomDescription(screen *ebiten.Image, desc string) {
 // descGlyphs はdrawBottomDescriptionが使い回す文字の並び。
 var descGlyphs []text.Glyph
 
+// scaleAlpha はcをfactor倍の濃さにする。color.RGBAのR・G・BはAを掛けた後の値
+// なので、Aだけ下げると薄くならずに光ってしまう。4つとも同じだけ下げる。
 func scaleAlpha(c color.RGBA, factor float64) color.RGBA {
-	c.A = uint8(float64(c.A) * factor)
-	return c
+	scale := func(v uint8) uint8 { return uint8(float64(v) * factor) }
+	return color.RGBA{scale(c.R), scale(c.G), scale(c.B), scale(c.A)}
 }
 
 // drawStatusValue はHPやMPの「今の値 / 最大値」を縁取り付きで描く。数字の下端が
@@ -299,7 +301,7 @@ func drawStatusValue(screen *ebiten.Image, g *Game, layout statusLayout, x, inkB
 	restX := x + text.Advance(curStr, faceLarge)
 
 	outline := color.RGBA{0, 0, 0, uint8(255 * alpha)}
-	textColor.A = outline.A
+	textColor = scaleAlpha(textColor, alpha)
 	drawOutlinedGlyphs(screen, cur, x, y, 1, textColor, outline)
 	drawOutlinedGlyphs(screen, rest, restX, y+restOffsetY, 1, textColor, outline)
 }
@@ -326,8 +328,8 @@ func drawSlantedStatusBar(screen *ebiten.Image, x, y, w, h, slant, ratio float64
 // statusX/itemY). This is the single place that lays out the status box
 // content itself; battle_draw_hud.go and menu_draw.go both call this instead
 // of re-implementing it, so the two screens cannot drift apart. alpha is a
-// plain fade multiplier (intro fade-in in battle, dead-row dimming in the
-// menu); isDead switches the bar palette to gray and the value text to
+// plain fade multiplier (intro fade-in in battle; always 1 in the menu);
+// isDead switches the bar palette to gray and the value text to
 // valueColor, matching the original battle behavior.
 // statusLayout は、HP・MPの数字の大きさ、バーの太さ、名前の位置からバーまでの
 // ずれ。メニュー(menuStatusLayout)と戦闘(battleStatusLayout)で違う。
@@ -431,7 +433,7 @@ func (s *BattleScene) drawPartyName(screen *ebiten.Image, i int, xPos, winY, alp
 	op.ColorScale.ScaleAlpha(float32(alpha))
 	screen.DrawImage(lineImg, op)
 
-	nameCol.A = uint8(float64(nameCol.A) * alpha)
+	nameCol = scaleAlpha(nameCol, alpha)
 	glyphs := text.AppendGlyphs(nil, PlayerNames[i], s.game.FontFace(battlePartyNameFontSize), nil)
 	drawOutlinedGlyphs(screen, glyphs, baseX+partyNameOffsetX, baseY+partyNameOffsetY, 1, nameCol, color.RGBA{0, 0, 0, uint8(255 * alpha)})
 

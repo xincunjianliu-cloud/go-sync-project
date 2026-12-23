@@ -3,6 +3,7 @@ package main
 import (
 	"maps"
 	"math"
+	"unicode/utf8"
 
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/text/v2"
@@ -23,7 +24,7 @@ const (
 
 	// msgNameCenterXRatio は名前の横の中心。window.pngの名前の下線(x=109〜311)の真ん中。
 	msgNameCenterXRatio = 210.0 / float64(gameWidth)
-	msgNameYRatio = 407.0 / float64(gameHeight)
+	msgNameYRatio       = 407.0 / float64(gameHeight)
 
 	msgTextStartXRatio = 180.0 / float64(gameWidth)
 	msgTextStartYRatio = 450.0 / float64(gameHeight)
@@ -105,14 +106,12 @@ func (m *MessageSystem) Tick() {
 }
 
 func (m *MessageSystem) IsFinished(cmd EventCommand) bool {
-	runes := []rune(cmd.Text)
 	count := (m.ticks - m.msgStart) / m.speed()
-	return count >= len(runes)
+	return count >= utf8.RuneCountInString(cmd.Text)
 }
 
 func (m *MessageSystem) SkipToEnd(cmd EventCommand) {
-	runes := []rune(cmd.Text)
-	m.msgStart = m.ticks - len(runes)*m.speed()
+	m.msgStart = m.ticks - utf8.RuneCountInString(cmd.Text)*m.speed()
 }
 
 func (m *MessageSystem) UpdateCharaAnim(currentSpeaker string, currentExpression int) {

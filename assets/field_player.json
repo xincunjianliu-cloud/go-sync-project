@@ -16,7 +16,7 @@
   "collision": {
     "width": 20,
     "height": 12,
-    "offsetX": 0,
+    "offsetX": 6,
     "offsetY": -4,
     "left": { "offsetX": 1 },
     "right": { "offsetX": 10 }

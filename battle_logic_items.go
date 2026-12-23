@@ -174,6 +174,10 @@ func (s *BattleScene) applyItemToTargetInBattle(def ItemDef, target int) bool {
 	if def.NextActionCTReduction > 0 {
 		return s.game.PlayerHP[target] > 0
 	}
+	// 全体に使ったとき、倒れている味方には生き返らせるアイテムしか効かない。
+	if !def.Revive && s.game.PlayerHP[target] <= 0 {
+		return false
+	}
 	_, _, applied := applyItemEffect(s.game, def, target)
 	if def.CureDebuff {
 		s.PlayerDebuffs[target] = nil

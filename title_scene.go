@@ -31,7 +31,7 @@ type TitleScene struct {
 }
 
 func NewTitleScene(game *Game) *TitleScene {
-	hasSave := hasManualSaveFile()
+	hasSave := hasSaveData()
 
 	initialIndex := 0
 	if hasSave {
@@ -45,13 +45,16 @@ func NewTitleScene(game *Game) *TitleScene {
 	}
 }
 
-func hasManualSaveFile() bool {
+// hasSaveData は「つづきから」で読み込めるものがあるか。手動セーブをしていなくても、
+// 読めるオートセーブがあれば続きから遊べる。
+func hasSaveData() bool {
 	for i := 1; i <= maxSaveSlots; i++ {
 		if runtimeFileExists(saveFilePath(i)) {
 			return true
 		}
 	}
-	return false
+	_, err := LoadGame(0)
+	return err == nil
 }
 
 // desiredBGM はゲームオーバーからタイトルに戻る場合など、画面フェードを

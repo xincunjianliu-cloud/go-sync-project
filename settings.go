@@ -52,6 +52,13 @@ func LoadSettings() GameSettings {
 		s.WindowHeight = defaultWindowHeight
 	}
 	s.ScreenBrightness = clampScreenBrightness(s.ScreenBrightness)
+	// 0〜2(遅い・普通・速い)の外だと、オプション画面を開いたところで落ちる。
+	if s.MessageSpeed < 0 || s.MessageSpeed > 2 {
+		s.MessageSpeed = defaultMessageSpeed
+	}
+	s.BGMVolume = clampVolume(s.BGMVolume)
+	s.SEVolume = clampVolume(s.SEVolume)
+	s.MasterVolume = clampVolume(s.MasterVolume)
 	return s
 }
 
