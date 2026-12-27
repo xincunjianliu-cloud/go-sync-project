@@ -168,6 +168,10 @@ func run() error {
 		fmt.Printf("itemsURL is empty: %s left as it is\n", itemOutputPath)
 	} else if err := writeGenerated(itemOutputPath, func() ([]byte, error) { return generateItems(data.Items) }); err != nil {
 		return err
+	} else {
+		for _, line := range itemChanges(gameItems, data.Items) {
+			fmt.Println(line)
+		}
 	}
 	if data.Drops == nil {
 		fmt.Printf("no ドロップ columns in the enemy and boss sheets: %s left as it is\n", dropOutputPath)

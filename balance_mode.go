@@ -185,8 +185,8 @@ func sheetDrops(rows map[string][]statsheet.Drop) (enemy, boss map[string][]Item
 	return enemy, boss
 }
 
-// builtinItems はゲームに入っているアイテム。IDはセーブデータや宝箱と
-// つながっているので、お試しモードでもシートから消せない。
+// builtinItems はゲームに入っているアイテム。シートの名前にIDを当てはめるのに
+// 使う。セーブデータに残っているので、お試しモードでもシートから消せない。
 var builtinItems = func() []statsheet.GameItem {
 	out := make([]statsheet.GameItem, len(ItemDatabase))
 	for i, it := range ItemDatabase {

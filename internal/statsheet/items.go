@@ -1,14 +1,16 @@
 package statsheet
 
 import (
+	"fmt"
 	"regexp"
 	"strconv"
 	"strings"
 	"unicode/utf8"
 )
 
+// アイテムのシートにIDの列は無い(前の形のシートにあっても読まない)。
 var (
-	itemColumns = cols("ID", "名前", "対象", "HP回復", "MP回復", "ゲージ", "CT", "使える場所", "効果", "説明")
+	itemColumns = cols("名前", "対象", "HP回復", "MP回復", "ゲージ", "CT", "使える場所", "効果", "説明")
 )
 
 // ItemNameMaxLen はアイテムの名前の文字数の上限。戦闘の画面は、全角でこの文字数が
@@ -50,13 +52,12 @@ type Drop struct {
 	Percent, Min, Max int
 }
 
-// GameItem はゲームに今入っているアイテム。
+// GameItem はゲームに今入っているアイテム。IDはセーブデータに残るもので、
+// シートには書かない(assignItemIDs が名前から当てはめる)。
 type GameItem struct{ ID, Name string }
 
-var itemIDRe = regexp.MustCompile(`^[a-z0-9_]+$`)
-
-// items はアイテムのシートを読む。gameItems のIDはセーブデータや宝箱と
-// つながっているので、どれも消せない(名前は変えられる)。
+// items はアイテムのシートを読む。gameItems はセーブデータに残っているので、
+// どれも消せない(名前は1つずつ変えられる)。
 func (p *parser) items(s *sheet, gameItems []GameItem) []Item {
 	if s == nil {
 		return nil
@@ -65,26 +66,19 @@ func (p *parser) items(s *sheet, gameItems []GameItem) []Item {
 		p.add("%s: 1行もありません", s.name)
 		return nil
 	}
-	ids, names := map[string]int{}, map[string]int{}
+	names := map[string]int{}
+	namesOK := true
 	out := []Item{}
 	for _, r := range s.rows {
-		it := Item{ID: s.get(r, "ID"), Name: s.get(r, "名前"), Description: s.get(r, "説明")}
+		it := Item{Name: s.get(r, "名前"), Description: s.get(r, "説明")}
 		label := it.Name
-		switch {
-		case it.ID == "":
-			p.add("%s %d行目: IDが空です", s.name, r.line)
-		case !itemIDRe.MatchString(it.ID):
-			p.add("%s %d行目: IDの「%s」は英小文字・数字・_ で書いてください(例: super_potion)", s.name, r.line, it.ID)
-		case ids[it.ID] != 0:
-			p.add("%s %d行目: IDの「%s」は%d行目にもあります", s.name, r.line, it.ID, ids[it.ID])
-		}
-		ids[it.ID] = r.line
 		switch {
 		case it.Name == "":
 			p.add("%s %d行目: 名前が空です", s.name, r.line)
-			label = it.ID
+			namesOK = false
 		case names[it.Name] != 0:
 			p.add("%s %d行目: 名前の「%s」は%d行目にもあります", s.name, r.line, it.Name, names[it.Name])
+			namesOK = false
 		case strings.ContainsAny(it.Name, itemNameSeparators):
 			p.add("%s %d行目: 名前の「%s」に 、 , / は使えません(ドロップでアイテムを区切る文字です)", s.name, r.line, it.Name)
 		case utf8.RuneCountInString(it.Name) > ItemNameMaxLen:
@@ -102,15 +96,56 @@ func (p *parser) items(s *sheet, gameItems []GameItem) []Item {
 		effects(p, s, r, label, "効果", itemEffectRules, &it)
 		out = append(out, it)
 	}
-	for _, g := range gameItems {
-		if ids[g.ID] == 0 {
-			p.add("%s: IDが「%s」(今の名前: %s)の行がありません。IDはセーブデータや宝箱とつながっているので消せません(名前は変えられます)",
-				s.name, g.ID, g.Name)
-		}
+	if namesOK {
+		p.assignItemIDs(s.name, out, gameItems)
 	}
 	return out
 }
 
+// assignItemIDs はシートの行に、名前でIDを当てはめる。ゲームに無い名前は、
+// 消えた名前と1つずつなら名前の変更(IDはそのまま)、消えた名前が無ければ
+// 新しいアイテム(IDは item_14 のように付ける)。どれの名前を変えたのか
+// 決められないときは、持ち物が入れかわらないように止める。
+func (p *parser) assignItemIDs(sheetName string, items []Item, gameItems []GameItem) {
+	ids, used := map[string]string{}, map[string]bool{}
+	for _, g := range gameItems {
+		ids[g.Name], used[g.ID] = g.ID, true
+	}
+	var added []*Item
+	var addedNames, gone []string
+	for i := range items {
+		it := &items[i]
+		if it.ID = ids[it.Name]; it.ID == "" {
+			added = append(added, it)
+			addedNames = append(addedNames, it.Name)
+		}
+		delete(ids, it.Name)
+	}
+	for _, g := range gameItems {
+		if ids[g.Name] != "" {
+			gone = append(gone, g.Name)
+		}
+	}
+	switch {
+	case len(gone) == 0:
+		n := len(gameItems)
+		for _, it := range added {
+			for it.ID == "" || used[it.ID] {
+				n++
+				it.ID = fmt.Sprintf("item_%d", n)
+			}
+			used[it.ID] = true
+		}
+	case len(added) == 0:
+		p.add("%s: 「%s」の行がありません。前からあるアイテムはセーブデータに残っているので消せません(名前は変えられます)",
+			sheetName, strings.Join(gone, "」「"))
+	case len(gone) == 1 && len(added) == 1:
+		added[0].ID = ids[gone[0]]
+	default:
+		p.add("%s: 前からある「%s」が無くなって、「%s」が増えています。どれの名前を変えたのか分からないので、いったん元の名前に戻して、1つ変えるごとに取り込んでください(新しいアイテムを足すのも別に)",
+			sheetName, strings.Join(gone, "」「"), strings.Join(addedNames, "」「"))
+	}
+}
 func (p *parser) itemTarget(s *sheet, r row, label string) string {
 	cell := s.get(r, "対象")
 	var names []string

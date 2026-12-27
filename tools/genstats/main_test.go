@@ -166,10 +166,10 @@ func TestGeneratePartySkills(t *testing.T) {
 // The アイテム and ドロップ seeds generate Go that loadGameItems reads back,
 // and the committed items_generated.go can be read too.
 func TestGenerateItemsAndDrops(t *testing.T) {
-	gameItems, err := loadGameItems("../../" + itemOutputPath)
-	if err != nil {
+	if _, err := loadGameItems("../../" + itemOutputPath); err != nil {
 		t.Fatal(err)
 	}
+	gameItems := []statsheet.GameItem{{ID: "phoenix_down", Name: "不死鳥の息吹缶"}}
 	cfg := seedConfig()
 	data, err := statsheet.Load(cfg, os.ReadFile, statsheet.Game{Items: gameItems})
 	if err != nil {
@@ -216,5 +216,15 @@ func TestGenerateItemsAndDrops(t *testing.T) {
 		if !strings.Contains(string(src), want) {
 			t.Errorf("generated drops missing %s", want)
 		}
+	}
+}
+
+// itemChanges names the renamed and the new items, and nothing else.
+func TestItemChanges(t *testing.T) {
+	before := []statsheet.GameItem{{ID: "potion", Name: "絆創膏"}, {ID: "ether", Name: "エナドリ"}}
+	after := []statsheet.Item{{ID: "potion", Name: "ばんそうこう"}, {ID: "ether", Name: "エナドリ"}, {ID: "item_3", Name: "メガばんそう"}}
+	want := []string{"アイテムの名前を変えました: 「絆創膏」→「ばんそうこう」", "新しいアイテム: 「メガばんそう」"}
+	if got := itemChanges(before, after); !reflect.DeepEqual(got, want) {
+		t.Errorf("itemChanges = %q, want %q", got, want)
 	}
 }

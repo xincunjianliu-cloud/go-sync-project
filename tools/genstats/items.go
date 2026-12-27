@@ -41,6 +41,25 @@ func loadGameItems(path string) ([]statsheet.GameItem, error) {
 	return items, nil
 }
 
+// itemChanges lists the items the sheet renamed or added. The sheet has no
+// IDs, so this shows what a name the game did not know was taken for.
+func itemChanges(before []statsheet.GameItem, after []statsheet.Item) []string {
+	names := map[string]string{}
+	for _, g := range before {
+		names[g.ID] = g.Name
+	}
+	var out []string
+	for _, it := range after {
+		switch old, ok := names[it.ID]; {
+		case !ok:
+			out = append(out, fmt.Sprintf("新しいアイテム: 「%s」", it.Name))
+		case old != it.Name:
+			out = append(out, fmt.Sprintf("アイテムの名前を変えました: 「%s」→「%s」", old, it.Name))
+		}
+	}
+	return out
+}
+
 // itemTargetConsts maps the アイテム sheet's 対象 to the game's SkillTarget.
 var itemTargetConsts = map[string]string{
 	statsheet.TargetSingle: "TargetSingle",
