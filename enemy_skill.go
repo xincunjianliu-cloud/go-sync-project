@@ -50,10 +50,10 @@ type EnemySkill struct {
 	// InvincibleSeconds > 0 makes every party attack do nothing to the user.
 	InvincibleSeconds float64
 	// For WeakSeconds the user's defenses are 1 (DefToOne) and the damage it
-	// takes is multiplied by DamageTimes.
-	WeakSeconds float64
-	DefToOne    bool
-	DamageTimes int
+	// takes is DamagePercent% of the usual (1000 = ten times).
+	WeakSeconds   float64
+	DefToOne      bool
+	DamagePercent int
 
 	// GaugeToZero empties the party's synergy gauge (TP).
 	GaugeToZero bool

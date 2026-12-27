@@ -400,7 +400,7 @@ func TestEveryEnemySkillRunsThroughBattle(t *testing.T) {
 				break
 			}
 		}
-		if s.enemyIsActing || (s.enemies[0].HP <= 0) != (sk.SelfLoss > 0) {
+		if s.enemyIsActing || (s.enemies[0].HP <= 0) != (sk.SelfLoss > 0 || sk.SelfLossPercent >= 100) {
 			t.Errorf("技「%s」の後に番が終わらない", name)
 		}
 	}

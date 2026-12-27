@@ -39,7 +39,7 @@ func (s *BattleScene) applyEnemySkillToEnemies(skill EnemySkill, slot, dealt int
 		e.InvincibleTimer = skill.InvincibleSeconds
 	}
 	if skill.WeakSeconds > 0 {
-		e.WeakTimer, e.WeakDefToOne, e.WeakTimes = skill.WeakSeconds, skill.DefToOne, skill.DamageTimes
+		e.WeakTimer, e.WeakDefToOne, e.WeakDamagePercent = skill.WeakSeconds, skill.DefToOne, skill.DamagePercent
 	}
 	if skill.GaugeToZero {
 		s.consumeAllGaugePoints()
@@ -79,8 +79,8 @@ func (s *BattleScene) enemyDamageTaken(slot, dmg int) int {
 	}
 	if e := &s.enemies[slot]; e.InvincibleTimer > 0 {
 		return 0
-	} else if e.WeakTimer > 0 && e.WeakTimes > 1 {
-		return dmg * e.WeakTimes
+	} else if e.WeakTimer > 0 && e.WeakDamagePercent > 0 && dmg > 0 {
+		return max(dmg*e.WeakDamagePercent/100, 1)
 	}
 	return dmg
 }

@@ -304,7 +304,7 @@ func sheetEnemySkill(sk statsheet.EnemySkill) EnemySkill {
 		TeamHealPercent: sk.TeamHealPercent, TeamEffects: sheetStatEffects(sk.Team),
 		CounterSeconds: float64(sk.CounterSeconds), CounterBonus: sk.CounterBonus, CounterSkill: sk.CounterSkill,
 		InvincibleSeconds: float64(sk.InvincibleSeconds),
-		WeakSeconds:       float64(sk.WeakSeconds), DefToOne: sk.DefToOne, DamageTimes: sk.DamageTimes,
+		WeakSeconds:       float64(sk.WeakSeconds), DefToOne: sk.DefToOne, DamagePercent: sk.DamagePercent,
 		GaugeToZero: sk.GaugeToZero,
 		MinHP:       sk.MinHP, BelowHP: sk.BelowHP, OnceBelow: sk.OnceBelow, After: sk.After,
 	}

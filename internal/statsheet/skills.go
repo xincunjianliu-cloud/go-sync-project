@@ -56,10 +56,10 @@ type EnemySkill struct {
 	InvincibleSeconds int // 使った敵に攻撃が何も効かなくなる秒数
 
 	// WeakSeconds の間、使った敵の物防・魔防が1になり(DefToOne)、受ける
-	// ダメージが DamageTimes 倍になる。
-	WeakSeconds int
-	DefToOne    bool
-	DamageTimes int
+	// ダメージがいつもの DamagePercent%になる(1000なら10倍)。
+	WeakSeconds   int
+	DefToOne      bool
+	DamagePercent int
 
 	GaugeToZero bool // 味方のTPゲージを0にする
 
@@ -215,7 +215,7 @@ func (p *parser) enemySkills(s *sheet) []EnemySkill {
 		if sk.MaxHPPercent > 100 {
 			p.add("%s %d行目(%s): 最大HPは元より大きくできません", s.name, r.line, name)
 		}
-		if sk.WeakSeconds == 0 && (sk.DefToOne || sk.DamageTimes > 0) {
+		if sk.WeakSeconds == 0 && (sk.DefToOne || sk.DamagePercent > 0) {
 			sk.WeakSeconds = EnemyTimedDefault
 		}
 		out = append(out, p.checkEnemySkill(s, r, sk))
@@ -594,7 +594,7 @@ var enemyEffectRules = []effectRule[EnemySkill]{
 		sk.DefToOne, sk.WeakSeconds = true, max(sk.WeakSeconds, n[1])
 	}),
 	rule(`受けるダメージが(\d+)倍になる(?:\((\d+)秒\))?`, func(w []string, n []int, sk *EnemySkill) {
-		sk.DamageTimes, sk.WeakSeconds = n[1], max(sk.WeakSeconds, n[2])
+		sk.DamagePercent, sk.WeakSeconds = n[1]*100, max(sk.WeakSeconds, n[2])
 	}),
 	rule(`(\d+)秒カウンター(?:\(威力\+(\d+)%\))?`, func(w []string, n []int, sk *EnemySkill) { sk.CounterSeconds, sk.CounterBonus = n[1], n[2] }),
 	rule(`(?:対象を)?(\d+)ノックバック`, func(w []string, n []int, sk *EnemySkill) { sk.Knockback = n[1] }),

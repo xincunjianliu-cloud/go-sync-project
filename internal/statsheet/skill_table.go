@@ -56,7 +56,11 @@ func (p *parser) openSkills(name string, data []byte, text, table []column) *she
 
 // tableNum は空なら0の、0以上の整数の列を読む。「30%」と書いてもよい。
 func (p *parser) tableNum(s *sheet, r row, key, label string) int {
-	cell := strings.TrimSuffix(halfWidth.Replace(s.get(r, key)), "%")
+	return p.tableInt(s, r, key, label, strings.TrimSuffix(halfWidth.Replace(s.get(r, key)), "%"))
+}
+
+// tableInt は、列keyから単位を取った数cellを読む。
+func (p *parser) tableInt(s *sheet, r row, key, label, cell string) int {
 	if cell == "" {
 		return 0
 	}
@@ -66,6 +70,27 @@ func (p *parser) tableNum(s *sheet, r row, key, label string) int {
 		return 0
 	}
 	return v
+}
+
+// tableUnits は、効果の数と秒の後ろに付く単位。
+var tableUnits = []string{"%", "HP", "MP", "秒", "回"}
+
+// tableUnitCell は、効果nameの数や秒のマスを、単位を取って返す。単位は無くても
+// よいが、その効果の単位unit(空なら単位なし)とちがうものはまちがいにする。
+func (p *parser) tableUnitCell(s *sheet, r row, key, label, name, unit string) string {
+	cell := halfWidth.Replace(s.get(r, key))
+	for _, u := range tableUnits {
+		num, ok := strings.CutSuffix(cell, u)
+		if !ok {
+			continue
+		}
+		num = strings.TrimSpace(num)
+		if u != unit {
+			p.add("%s %d行目(%s): 「%s」の %s は「%s」ではなく「%s%s」のように書いてください", s.name, r.line, label, name, key, cell, num, unit)
+		}
+		return num
+	}
+	return cell
 }
 
 // tableNeed は、その効果で数や秒の列を使うか。
@@ -82,29 +107,48 @@ const (
 type tableKind struct {
 	kind, who, arg string
 	num, sec       tableNeed
+	amount         string // 数が%ではない効果の単位(HP・MP・noUnit)
+	times          bool   // 秒の列に、秒ではなく回数を書く
 }
 
-// tableCell は表の1組の効果。all は全員に使ったときの数。
+const noUnit = "単位なし"
+
+// units は、数の列と秒の列の単位。
+func (k tableKind) units() (num, sec string) {
+	num, sec = "%", "秒"
+	if k.amount == noUnit {
+		num = ""
+	} else if k.amount != "" {
+		num = k.amount
+	}
+	if k.times {
+		sec = "回"
+	}
+	return num, sec
+}
+
+// tableCell は表の1組の効果。all は全員に使ったときの数。exact は HP吸収 の
+// 小数のままの%(numは切り上げ)。
 type tableCell struct {
 	tableKind
 	slot          string
 	num, all, sec int
+	exact         float64
 }
 
 var (
 	enemyTableKinds = []tableKind{
-		{kind: "全能力ダウン", num: needed, sec: needed}, {kind: "HP回復%", num: needed},
-		{kind: "自分のHP減", num: needed}, {kind: "自分のHP減%", num: needed},
-		{kind: "HP吸収%", num: needed}, {kind: "HP吸収の上限", num: needed},
-		{kind: "HPを1にする"}, {kind: "最大HPダウン%", num: needed}, {kind: "TPを0にする"},
+		{kind: "全能力ダウン", num: needed, sec: needed}, {kind: "HP回復", num: needed}, {kind: "自分のHP減", num: needed},
+		{kind: "HP吸収", num: needed}, {kind: "HP吸収の上限", num: needed, amount: "HP"},
+		{kind: "HPを1にする"}, {kind: "最大HPダウン", num: needed}, {kind: "TPを0にする"},
 		{kind: "たたかうだけ", sec: needed}, {kind: "無敵", sec: needed},
-		{kind: "自分の防御1", sec: needed}, {kind: "被ダメージ倍", num: needed, sec: needed},
+		{kind: "自分の防御1", sec: needed}, {kind: "被ダメージ", num: needed, sec: needed},
 	}
 	partyTableKinds = []tableKind{
-		{kind: "かばう", sec: needed}, {kind: "カウンター", num: optional, sec: needed},
-		{kind: "復活HP%", num: needed}, {kind: "MP吸収%", num: needed}, {kind: "MP吸収の上限", num: needed},
-		{kind: "即死ふせぎHP%", num: needed, sec: needed},
-		{kind: "調べる"}, {kind: "倒せない"}, {kind: "物防ダウン中なら会心"}, {kind: "ノック+(TGごと)", num: needed},
+		{kind: "かばう", sec: needed, times: true}, {kind: "カウンター", num: optional, sec: needed},
+		{kind: "復活HP", num: needed}, {kind: "MP吸収", num: needed}, {kind: "MP吸収の上限", num: needed, amount: "MP"},
+		{kind: "即死ふせぎHP", num: needed, sec: needed, times: true},
+		{kind: "調べる"}, {kind: "倒せない"}, {kind: "物防ダウン中なら会心"}, {kind: "ノック+(TGごと)", num: needed, amount: noUnit},
 	}
 	tableTGRe = regexp.MustCompile(`^TG(\d+)で(倍率|MP回復)$`)
 )
@@ -126,8 +170,8 @@ func tableStat(name string) (stat string, up, ok bool) {
 	return stat, false, ok && slices.Contains(DebuffStats, stat)
 }
 
-// enemyTableKind は敵の技の効果の名前を読む。能力の上げ下げとHP回復%は、
-// 対象とちがう相手に使うとき「自分の物攻アップ」「敵全員のHP回復%」と書ける。
+// enemyTableKind は敵の技の効果の名前を読む。能力の上げ下げとHP回復は、
+// 対象とちがう相手に使うとき「自分の物攻アップ」「敵全員のHP回復」と書ける。
 func enemyTableKind(name string) (tableKind, bool) {
 	if k, ok := findKind(enemyTableKinds, name); ok {
 		return k, true
@@ -145,7 +189,7 @@ func enemyTableKind(name string) (tableKind, bool) {
 		k.num, k.sec = needed, needed
 		return k, true
 	}
-	if k.who != "" && (k.kind == "全能力ダウン" || k.kind == "HP回復%") {
+	if k.who != "" && (k.kind == "全能力ダウン" || k.kind == "HP回復") {
 		known, _ := findKind(enemyTableKinds, k.kind)
 		known.who = k.who
 		return known, true
@@ -162,7 +206,11 @@ func partyTableKind(name string) (tableKind, bool) {
 		// 秒が空なのは、かばうと一緒のときだけよい(partySkillLevel で調べる)。
 		return tableKind{kind: name, num: needed, sec: optional}, true
 	}
-	return tableKind{kind: name, num: needed}, tableTGRe.MatchString(name)
+	k := tableKind{kind: name, num: needed}
+	if strings.HasSuffix(name, "MP回復") {
+		k.amount = "MP"
+	}
+	return k, tableTGRe.MatchString(name)
 }
 
 var tableNameMarks = strings.NewReplacer("：", ":", " ", "", "　", "")
@@ -182,16 +230,20 @@ func (p *parser) tableCells(s *sheet, r row, label string, find func(string) (ta
 			}
 			continue
 		}
-		kind, ok := find(name)
+		kind, ok := find(strings.TrimSuffix(name, "%")) // 前の書き方の「HP回復%」でもよい
 		if !ok {
 			p.unsupported = append(p.unsupported, s.name+" "+strconv.Itoa(r.line)+"行目("+label+"): "+nameKey+"の「"+name+"」はゲームがまだできません")
 			continue
 		}
-		c := tableCell{tableKind: kind, slot: slot, all: p.tableNum(s, r, allKey, label), sec: p.tableNum(s, r, secKey, label)}
-		if kind.kind == "HP吸収%" {
-			c.num = int(math.Ceil(p.tablePercent(s, r, numKey, label))) // 小数はdrainで読む
+		numUnit, secUnit := kind.units()
+		cell := func(key, unit string) string { return p.tableUnitCell(s, r, key, label, name, unit) }
+		c := tableCell{tableKind: kind, slot: slot,
+			all: p.tableInt(s, r, allKey, label, cell(allKey, numUnit)), sec: p.tableInt(s, r, secKey, label, cell(secKey, secUnit))}
+		if kind.kind == "HP吸収" {
+			c.exact = p.tablePercent(s, r, numKey, label, cell(numKey, numUnit))
+			c.num = int(math.Ceil(c.exact))
 		} else {
-			c.num = p.tableNum(s, r, numKey, label)
+			c.num = p.tableInt(s, r, numKey, label, cell(numKey, numUnit))
 		}
 		if kind.num == needed && c.num == 0 && c.all == 0 {
 			p.add("%s %d行目(%s): 「%s」の %s を1以上にしてください", s.name, r.line, label, name, numKey)
@@ -210,15 +262,14 @@ func (p *parser) tableCells(s *sheet, r row, label string, find func(string) (ta
 	return out
 }
 
-// tablePercent は 33.3 のような小数でもよい%を読む。空なら0。
-func (p *parser) tablePercent(s *sheet, r row, key, label string) float64 {
-	cell := strings.TrimSuffix(halfWidth.Replace(s.get(r, key)), "%")
+// tablePercent は、列keyから単位を取った 33.3 のような小数でもよい%を読む。空なら0。
+func (p *parser) tablePercent(s *sheet, r row, key, label, cell string) float64 {
 	if cell == "" {
 		return 0
 	}
 	v, err := strconv.ParseFloat(cell, 64)
 	if err != nil || !(v >= 0 && v <= 1000) {
-		p.add("%s %d行目(%s): %s の「%s」は 50 か 33.3 のような数にしてください", s.name, r.line, label, key, s.get(r, key))
+		p.add("%s %d行目(%s): %s の「%s」は 50%% か 33.3%% のようにしてください", s.name, r.line, label, key, s.get(r, key))
 		return 0
 	}
 	return v
@@ -309,11 +360,11 @@ func (p *parser) enemySkillTable(s *sheet, r row, name string) EnemySkill {
 		}
 		weak := func() {
 			if sk.WeakSeconds > 0 && sk.WeakSeconds != c.sec {
-				bad("自分の防御1 と 被ダメージ倍 は、同じ秒にしてください")
+				bad("自分の防御1 と 被ダメージ は、同じ秒にしてください")
 			}
 			sk.WeakSeconds = c.sec
 		}
-		if !atParty && slices.Contains([]string{"HPを1にする", "最大HPダウン%", "たたかうだけ"}, c.kind) {
+		if !atParty && slices.Contains([]string{"HPを1にする", "最大HPダウン", "たたかうだけ"}, c.kind) {
 			bad("「%s」は、対象が%sだと使えません", c.kind, target)
 			continue
 		}
@@ -321,31 +372,29 @@ func (p *parser) enemySkillTable(s *sheet, r row, name string) EnemySkill {
 		case "全能力ダウン":
 			stat("攻撃", false)
 			stat("防御", false)
-		case "HP回復%":
+		case "HP回復":
 			switch who {
 			case "自分":
 				sk.SelfHealPercent = c.num
 			case "敵全員":
 				sk.TeamHealPercent = c.num
 			default:
-				bad("「HP回復%%」は、対象が%sだと使えません(対象を自分か敵全員にするか、「自分のHP回復%%」と書いてください)", target)
+				bad("「HP回復」は、対象が%sだと使えません(対象を自分か敵全員にするか、「自分のHP回復」と書いてください)", target)
 			}
 		case "自分のHP減":
-			sk.SelfLoss = c.num
-		case "自分のHP減%":
 			sk.SelfLossPercent = c.num
-		case "HP吸収%":
+		case "HP吸収":
 			if sk.Power == 0 {
-				bad("HP吸収%% は、倍率のある技で使います")
+				bad("HP吸収 は、倍率のある技で使います")
 			}
-			sk.DrainNum, sk.DrainDen = percentFraction(p.tablePercent(s, r, "数"+c.slot, name))
+			sk.DrainNum, sk.DrainDen = percentFraction(c.exact)
 		case "HP吸収の上限":
 			sk.DrainMax = c.num
 		case "HPを1にする":
 			sk.HPToOne = true
-		case "最大HPダウン%":
+		case "最大HPダウン":
 			if c.num >= 100 {
-				bad("最大HPダウン%% は1〜99にしてください")
+				bad("最大HPダウン は1%%〜99%%にしてください")
 			}
 			sk.MaxHPPercent = max(100-c.num, 1)
 		case "TPを0にする":
@@ -357,8 +406,8 @@ func (p *parser) enemySkillTable(s *sheet, r row, name string) EnemySkill {
 		case "自分の防御1":
 			sk.DefToOne = true
 			weak()
-		case "被ダメージ倍":
-			sk.DamageTimes = c.num
+		case "被ダメージ":
+			sk.DamagePercent = c.num
 			weak()
 		case "カウンター":
 			sk.CounterSkill, sk.CounterBonus, sk.CounterSeconds = c.arg, c.num, c.sec
@@ -368,7 +417,7 @@ func (p *parser) enemySkillTable(s *sheet, r row, name string) EnemySkill {
 		}
 	}
 	if sk.DrainMax > 0 && sk.DrainNum == 0 {
-		bad("HP吸収の上限 は、HP吸収%% と一緒に使います")
+		bad("HP吸収の上限 は、HP吸収 と一緒に使います")
 	}
 	return sk
 }
@@ -437,13 +486,13 @@ func (p *parser) partySkillTable(s *sheet, r row, label string, l *PartySkillLev
 			l.CoverCount = c.sec
 		case "カウンター":
 			l.CounterBonus, l.CounterSeconds = c.num, c.sec
-		case "復活HP%":
+		case "復活HP":
 			l.ReviveHPPercent = c.num
-		case "MP吸収%":
+		case "MP吸収":
 			l.DrainPercent = c.num
 		case "MP吸収の上限":
 			l.DrainMax = c.num
-		case "即死ふせぎHP%":
+		case "即死ふせぎHP":
 			l.GuardHPPercent, l.GuardCount = c.num, c.sec
 		case "調べる":
 			l.Scan = true
@@ -468,7 +517,7 @@ func (p *parser) partySkillTable(s *sheet, r row, label string, l *PartySkillLev
 		}
 	}
 	if (l.DrainPercent > 0) != (l.DrainMax > 0) {
-		bad("MP吸収%% と MP吸収の上限 は、両方書いてください")
+		bad("MP吸収 と MP吸収の上限 は、両方書いてください")
 	}
 	l.Description = p.describe(s, r, label, *l, cells)
 }

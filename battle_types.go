@@ -458,11 +458,11 @@ type EnemyUnit struct {
 	CounterBonus int
 	CounterSkill string
 	// InvincibleTimer > 0: party attacks do nothing. WeakTimer > 0: defenses
-	// are 1 if WeakDefToOne, and damage taken is multiplied by WeakTimes.
-	InvincibleTimer float64
-	WeakTimer       float64
-	WeakDefToOne    bool
-	WeakTimes       int
+	// are 1 if WeakDefToOne, and damage taken is WeakDamagePercent% (0 = as usual).
+	InvincibleTimer   float64
+	WeakTimer         float64
+	WeakDefToOne      bool
+	WeakDamagePercent int
 	// OnceUsed holds the names of the once-a-battle skills already used (or
 	// skipped).
 	OnceUsed map[string]bool

@@ -275,7 +275,7 @@ func TestLoadEnemySkillEffects(t *testing.T) {
 		{"物攻を50%下げる", EnemySkill{Debuffs: []Debuff{{"物攻", 50, EnemyTimedDefault}}}},
 		{"物攻・魔攻・魔防を20%下げる(15秒)", EnemySkill{Debuffs: []Debuff{{"攻撃", 20, 15}, {"魔防", 20, 15}}}},
 		{"20秒カウンター(威力+25%)カウンター攻撃は噛みつきで/対象:自分", EnemySkill{CounterSeconds: 20, CounterBonus: 25, CounterSkill: "噛みつき"}},
-		{"物防・魔防を1にする(20秒)、受けるダメージが10倍になる/対象:自分", EnemySkill{WeakSeconds: 20, DefToOne: true, DamageTimes: 10}},
+		{"物防・魔防を1にする(20秒)、受けるダメージが10倍になる/対象:自分", EnemySkill{WeakSeconds: 20, DefToOne: true, DamagePercent: 1000}},
 		{"無敵状態にする(20秒)/対象:自分", EnemySkill{InvincibleSeconds: 20}},
 		{"噛みつきの発動後だけ発動、最大HPを3/4にする", EnemySkill{After: "噛みつき", MaxHPPercent: 75}},
 		{"残りHPが80%未満の時は発動しない", EnemySkill{MinHP: 80}},

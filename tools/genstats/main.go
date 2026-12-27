@@ -302,7 +302,7 @@ func writeEnemySkillExtras(b *strings.Builder, sk statsheet.EnemySkill) error {
 	if sk.DefToOne {
 		b.WriteString(", DefToOne: true")
 	}
-	num("DamageTimes", sk.DamageTimes)
+	num("DamagePercent", sk.DamagePercent)
 	if sk.GaugeToZero {
 		b.WriteString(", GaugeToZero: true")
 	}

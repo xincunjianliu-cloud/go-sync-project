@@ -90,13 +90,13 @@ func partySkillSheetCSV() []byte {
 					{d.TGMPHealLevel > 0, fmt.Sprintf("TG%dでMP回復", d.TGMPHealLevel), d.MPHealSingle, d.MPHealAll, 0},
 					{d.Scan, "調べる", 0, 0, 0},
 					{d.NonLethal, "倒せない", 0, 0, 0},
-					{d.ReviveHPPercent > 0, "復活HP%", d.ReviveHPPercent, 0, 0},
-					{d.DrainPercent > 0, "MP吸収%", d.DrainPercent, 0, 0},
+					{d.ReviveHPPercent > 0, "復活HP", d.ReviveHPPercent, 0, 0},
+					{d.DrainPercent > 0, "MP吸収", d.DrainPercent, 0, 0},
 					{d.DrainPercent > 0, "MP吸収の上限", d.DrainMax, 0, 0},
 					{d.CritVsDefDown, "物防ダウン中なら会心", 0, 0, 0},
 					{d.CoverCount > 0, "かばう", 0, 0, float64(d.CoverCount)},
 					{d.CounterSeconds > 0, "カウンター", d.CounterBonus, 0, d.CounterSeconds},
-					{d.GuardHPPercent > 0, "即死ふせぎHP%", d.GuardHPPercent, 0, float64(d.GuardCount)},
+					{d.GuardHPPercent > 0, "即死ふせぎHP", d.GuardHPPercent, 0, float64(d.GuardCount)},
 				} {
 					if e.on {
 						effect(e.name, e.n, e.all, e.sec)
