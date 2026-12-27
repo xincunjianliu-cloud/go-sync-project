@@ -1,6 +1,7 @@
 package statsheet
 
 import (
+	"cmp"
 	"reflect"
 	"regexp"
 	"slices"
@@ -320,9 +321,9 @@ func (p *parser) waitAttack(s *sheet, r row) *PartySkillLevel {
 	case l.Ally || l.Target != TargetSingle && l.Target != TargetAll:
 		bad("対象は 敵1人 か 敵全員 にしてください")
 	case l.PowerSingle+l.PowerAll == 0:
-		bad("倍率(敵全員なら「全員」の列)を1以上にしてください")
+		bad("「1人の倍率」(敵全員なら「全員の倍率」)を1以上にしてください")
 	}
-	for _, key := range []string{"Lv", "習得", "MP", "SP", "HP+", "MP+", "物攻+", "魔攻+", "物防+", "魔防+", "速+", "運+"} {
+	for _, key := range []string{"Lv", "習得", "MP", "SP", "HP+", "MP+", "物攻+", "魔攻+", "物防+", "魔防+", "素早さ+", "運+"} {
 		if s.get(r, key) != "" {
 			bad("%s は使いません(空にしてください)", key)
 		}
@@ -379,7 +380,7 @@ func (p *parser) partySkillRow(s *sheet, r row, label string) PartySkillLevel {
 	p.mpCT(s, r, label, l.MP, l.CT)
 	for _, e := range l.Effects {
 		if e.Seconds == 0 && l.CoverCount == 0 {
-			p.add("%s %d行目(%s): 効果の%sに秒数を書いてください", s.name, r.line, label, e.Stat)
+			p.add("%s %d行目(%s): 効果の%sに秒数を書いてください", s.name, r.line, label, cmp.Or(statPairs[e.Stat], e.Stat))
 		}
 	}
 	return l

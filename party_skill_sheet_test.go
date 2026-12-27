@@ -8,6 +8,7 @@ import (
 	"os"
 	"reflect"
 	"strconv"
+	"strings"
 	"testing"
 
 	"my-rpg/internal/statsheet"
@@ -18,15 +19,16 @@ import (
 func partySkillSheetCSV() []byte {
 	elemName := map[Element]string{ElemFire: "火", ElemLightning: "雷", ElemIce: "氷", ElemWind: "風"}
 	effectNames := map[EffectType]string{}
+	pair := strings.NewReplacer("攻撃", "物攻・魔攻", "防御", "物防・魔防")
 	for k, v := range sheetDebuffs {
-		effectNames[v] = k + "ダウン"
+		effectNames[v] = pair.Replace(k) + "ダウン"
 	}
 	for k, v := range sheetBuffs {
-		effectNames[v] = k + "アップ"
+		effectNames[v] = pair.Replace(k) + "アップ"
 	}
-	header := []string{"キャラ", "技名", "Lv", "習得", "対象", "物魔", "属性", "倍率", "全員", "MP", "CT", "ゲージ", "SP", "ノック",
-		"効果1", "数1", "全員1", "秒1", "効果2", "数2", "全員2", "秒2", "効果3", "数3", "全員3", "秒3",
-		"HP+", "MP+", "物攻+", "魔攻+", "物防+", "魔防+", "速+", "運+", "説明"}
+	header := []string{"キャラ", "技名", "Lv", "習得", "対象", "物魔", "属性", "1人の倍率", "全員の倍率", "MP", "CT", "ゲージ", "SP", "ノック",
+		"効果1", "数1", "全員の数1", "秒・回1", "効果2", "数2", "全員の数2", "秒・回2", "効果3", "数3", "全員の数3", "秒・回3",
+		"HP+", "MP+", "物攻+", "魔攻+", "物防+", "魔防+", "素早さ+", "運+", "説明"}
 	var buf bytes.Buffer
 	w := csv.NewWriter(&buf)
 	w.Write(header)
@@ -47,8 +49,8 @@ func partySkillSheetCSV() []byte {
 			cells["物魔"] = "物"
 		}
 		cells["属性"] = elemName[d.Element]
-		num("倍率", float64(d.PowerSingle)+math.Round(d.HealMultiplierSingle*100))
-		num("全員", float64(d.PowerAll)+math.Round(d.HealMultiplierAll*100))
+		num("1人の倍率", float64(d.PowerSingle)+math.Round(d.HealMultiplierSingle*100))
+		num("全員の倍率", float64(d.PowerAll)+math.Round(d.HealMultiplierAll*100))
 		num("MP", float64(d.MPCost))
 		cells["CT"] = strconv.Itoa(int(atbMax - d.ReturnPosition))
 		num("ゲージ", float64(d.GaugePoint))
@@ -56,7 +58,7 @@ func partySkillSheetCSV() []byte {
 		num("ノック", d.Knockback)
 		b := d.StatBonus
 		for i, v := range []int{b.HP, b.MP, b.PhysAtk, b.MagicAtk, b.PhysDef, b.MagicDef, b.Spd, b.Luck} {
-			num([]string{"HP+", "MP+", "物攻+", "魔攻+", "物防+", "魔防+", "速+", "運+"}[i], float64(v))
+			num([]string{"HP+", "MP+", "物攻+", "魔攻+", "物防+", "魔防+", "素早さ+", "運+"}[i], float64(v))
 		}
 		slot := 0
 		effect := func(name string, n, all int, sec float64) {
@@ -64,8 +66,8 @@ func partySkillSheetCSV() []byte {
 			s := strconv.Itoa(slot)
 			cells["効果"+s] = name
 			num("数"+s, float64(n))
-			num("全員"+s, float64(all))
-			num("秒"+s, sec)
+			num("全員の数"+s, float64(all))
+			num("秒・回"+s, sec)
 		}
 		for _, e := range d.Effects {
 			effect(effectNames[e.Type], e.Percent, e.PercentAll, e.Seconds)

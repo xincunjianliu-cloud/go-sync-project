@@ -17,15 +17,26 @@ var (
 	enemyTableColumns = append(cols("技名", "対象", "物魔", "倍率", "回数", "CT", "ノック",
 		"効果1", "数1", "秒1", "効果2", "数2", "秒2", "HP以上", "HP未満", "出し方"),
 		optionalCols("効果3", "数3", "秒3")...)
-	partyTableColumns = append(cols("キャラ", "技名", "Lv", "習得", "対象", "物魔", "属性", "倍率", "全員",
-		"MP", "CT", "ゲージ", "SP", "ノック", "効果1", "数1", "全員1", "秒1", "効果2", "数2", "秒2",
-		"HP+", "物攻+", "魔攻+", "物防+", "魔防+", "速+", "説明"),
-		optionalCols("全員2", "効果3", "数3", "全員3", "秒3", "MP+", "運+")...)
+	partyTableColumns = withOld(append(cols("キャラ", "技名", "Lv", "習得", "対象", "物魔", "属性", "1人の倍率", "全員の倍率",
+		"MP", "CT", "ゲージ", "SP", "ノック", "効果1", "数1", "全員の数1", "秒・回1", "効果2", "数2", "秒・回2",
+		"HP+", "物攻+", "魔攻+", "物防+", "魔防+", "素早さ+", "説明"),
+		optionalCols("全員の数2", "効果3", "数3", "全員の数3", "秒・回3", "MP+", "運+")...), map[string]string{
+		"1人の倍率": "倍率", "全員の倍率": "全員", "素早さ+": "速+",
+		"全員の数1": "全員1", "全員の数2": "全員2", "全員の数3": "全員3", "秒・回1": "秒1", "秒・回2": "秒2", "秒・回3": "秒3",
+	})
 
 	// EnemyTableTargets は敵の技の対象の列に書ける言葉。味方はプレイヤー側、
 	// 敵は敵側のことで、味方の技の対象と同じ言い方にそろえてある。
 	EnemyTableTargets = []string{"味方1人", "味方全員", "自分", "敵全員"}
 )
+
+// withOld は列に前の見出しを付ける(olds は今の見出し→前の見出し)。
+func withOld(columns []column, olds map[string]string) []column {
+	for i := range columns {
+		columns[i].old = olds[columns[i].key]
+	}
+	return columns
+}
 
 func optionalCols(keys ...string) []column {
 	out := cols(keys...)
@@ -93,13 +104,13 @@ type tableKind struct {
 	kind, who, arg string
 	num, sec       tableNeed
 	amount         string // 数が%ではない効果の単位(HP・MP・noUnit)
-	times          bool   // 秒の列に、秒ではなく回数を書く
+	times          bool   // 秒・回の列に、秒ではなく回数を書く
 	either         bool   // 数は%でもHPの量でもよい(わかるように単位が要る)
 }
 
 const noUnit = "単位なし"
 
-// units は、数の列と秒の列の単位。
+// units は、数の列と秒・回の列の単位。
 func (k tableKind) units() (num, sec string) {
 	num, sec = "%", "秒"
 	if k.amount == noUnit {
@@ -125,7 +136,7 @@ type tableCell struct {
 
 var (
 	enemyTableKinds = []tableKind{
-		{kind: "全能力ダウン", num: needed, sec: needed}, {kind: "HP回復", num: needed}, {kind: "自分のHP減", num: needed, either: true},
+		{kind: allStatsDown, num: needed, sec: needed}, {kind: "HP回復", num: needed}, {kind: "自分のHP減", num: needed, either: true},
 		{kind: "HP吸収", num: needed}, {kind: "HP吸収の上限", num: needed, amount: "HP"},
 		{kind: "HPを1にする"}, {kind: "最大HPダウン", num: needed}, {kind: "ゲージを0にする"},
 		{kind: "たたかうしか使えない", sec: needed}, {kind: "無敵", sec: needed},
@@ -148,18 +159,33 @@ func findKind(kinds []tableKind, name string) (tableKind, bool) {
 	return kinds[i], true
 }
 
-// tableStat は「物攻アップ」「防御ダウン」のような能力の上げ下げを読む。
+// allStatsDown は攻撃と防御の両方を下げる効果。
+const allStatsDown = "物攻・魔攻・物防・魔防ダウン"
+
+// statPairs は2つの能力をまとめた名前の、シートでの書き方。
+var statPairs = map[string]string{"攻撃": "物攻・魔攻", "防御": "物防・魔防"}
+
+// tableStat は「物攻アップ」「物防・魔防ダウン」のような能力の上げ下げを読む。
+// 「防御ダウン」のような前の書き方もよい。
 func tableStat(name string) (stat string, up, ok bool) {
-	if stat, ok = strings.CutSuffix(name, "アップ"); ok {
+	if stat, up = strings.CutSuffix(name, "アップ"); !up {
+		stat, ok = strings.CutSuffix(name, "ダウン")
+	}
+	for short, pair := range statPairs {
+		if stat == pair {
+			stat = short
+		}
+	}
+	if up {
 		return stat, true, slices.Contains(BuffStats, stat)
 	}
-	stat, ok = strings.CutSuffix(name, "ダウン")
 	return stat, false, ok && slices.Contains(DebuffStats, stat)
 }
 
 // enemyTableKind は敵の技の効果の名前を読む。能力の上げ下げとHP回復は、
 // 対象とちがう相手に使うとき「自分の物攻アップ」「敵全員のHP回復」と書ける。
 func enemyTableKind(name string) (tableKind, bool) {
+	name = strings.Replace(name, "全能力ダウン", allStatsDown, 1) // 前の書き方
 	if k, ok := findKind(enemyTableKinds, name); ok {
 		return k, true
 	}
@@ -176,7 +202,7 @@ func enemyTableKind(name string) (tableKind, bool) {
 		k.num, k.sec = needed, needed
 		return k, true
 	}
-	if k.who != "" && (k.kind == "全能力ダウン" || k.kind == "HP回復") {
+	if k.who != "" && (k.kind == allStatsDown || k.kind == "HP回復") {
 		known, _ := findKind(enemyTableKinds, k.kind)
 		known.who = k.who
 		return known, true
@@ -207,7 +233,10 @@ var tableNameMarks = strings.NewReplacer("：", ":", " ", "", "　", "")
 func (p *parser) tableCells(s *sheet, r row, label string, find func(string) (tableKind, bool)) []tableCell {
 	var out []tableCell
 	for _, slot := range tableEffectSlots {
-		nameKey, numKey, allKey, secKey := "効果"+slot, "数"+slot, "全員"+slot, "秒"+slot
+		nameKey, numKey, allKey, secKey := "効果"+slot, "数"+slot, "全員の数"+slot, "秒"+slot
+		if s.has("秒・回" + slot) { // 味方の技には、回数で終わる効果がある
+			secKey = "秒・回" + slot
+		}
 		name := tableNameMarks.Replace(halfWidth.Replace(s.get(r, nameKey)))
 		if name == "" {
 			for _, key := range []string{numKey, allKey, secKey} {
@@ -364,7 +393,7 @@ func (p *parser) enemySkillTable(s *sheet, r row, name string) EnemySkill {
 			continue
 		}
 		switch c.kind {
-		case "全能力ダウン":
+		case allStatsDown:
 			stat("攻撃", false)
 			stat("防御", false)
 		case "HP回復":
@@ -448,16 +477,16 @@ func (p *parser) partySkillTable(s *sheet, r row, label string, l *PartySkillLev
 	bad := func(format string, args ...any) {
 		p.add("%s %d行目(%s): "+format, append([]any{s.name, r.line, label}, args...)...)
 	}
-	single, all := p.tableNum(s, r, "倍率", label), p.tableNum(s, r, "全員", label)
+	single, all := p.tableNum(s, r, "1人の倍率", label), p.tableNum(s, r, "全員の倍率", label)
 	switch {
 	case single+all > 0 && l.Target == TargetSelf:
 		bad("対象が自分の技に倍率は使えません")
 	case all > 0 && l.Target == TargetSingle:
-		bad("対象が1人の技に「全員」の数は使えません(「倍率」に書きます)")
+		bad("対象が1人の技に「全員の倍率」は使えません(「1人の倍率」に書きます)")
 	case single > 0 && l.Target == TargetAll:
-		bad("対象が全員の技に「倍率」の数は使えません(「全員」に書きます)")
+		bad("対象が全員の技に「1人の倍率」は使えません(「全員の倍率」に書きます)")
 	case l.Target == TargetBoth && (single > 0) != (all > 0):
-		bad("1人か全員かを選ぶ技なので、「倍率」と「全員」の両方に書いてください")
+		bad("1人か全員かを選ぶ技なので、「1人の倍率」と「全員の倍率」の両方に書いてください")
 	}
 	if l.Ally {
 		l.HealSingle, l.HealAll = float64(single)/100, float64(all)/100
@@ -476,7 +505,7 @@ func (p *parser) partySkillTable(s *sheet, r row, label string, l *PartySkillLev
 		HP: p.tableNum(s, r, "HP+", label), MP: p.tableNum(s, r, "MP+", label),
 		PhysAtk: p.tableNum(s, r, "物攻+", label), MagicAtk: p.tableNum(s, r, "魔攻+", label),
 		PhysDef: p.tableNum(s, r, "物防+", label), MagicDef: p.tableNum(s, r, "魔防+", label),
-		Spd: p.tableNum(s, r, "速+", label), Luck: p.tableNum(s, r, "運+", label),
+		Spd: p.tableNum(s, r, "素早さ+", label), Luck: p.tableNum(s, r, "運+", label),
 	}
 	cells := p.tableCells(s, r, label, partyTableKind)
 	for _, c := range cells {
@@ -504,6 +533,9 @@ func (p *parser) partySkillTable(s *sheet, r row, label string, l *PartySkillLev
 		default:
 			if m := tableTGRe.FindStringSubmatch(c.kind); m != nil {
 				lv, _ := strconv.Atoi(m[1])
+				if l.Target == TargetAll && c.all == 0 {
+					c.num, c.all = 0, c.num // 全員にしか使わない技は「数」に書く
+				}
 				if m[2] == "倍率" {
 					l.TGPowerLevel, l.TGPowerSingle, l.TGPowerAll = lv, c.num, c.all
 				} else {

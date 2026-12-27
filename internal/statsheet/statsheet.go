@@ -101,7 +101,8 @@ func (p Problems) Error() string { return strings.Join(p, "\n") }
 // メモ)は読まない。
 type column struct {
 	key      string
-	optional bool // 無くてもよい列
+	optional bool   // 無くてもよい列
+	old      string // 前の見出し(まだ直していないシートも読めるように)
 }
 
 func cols(keys ...string) []column {
@@ -280,7 +281,7 @@ func (p *parser) open(name string, data []byte, columns []column) *sheet {
 	for i, h := range records[0] {
 		h = headerName(h)
 		for _, c := range columns {
-			if c.key != h {
+			if c.key != h && (c.old == "" || c.old != h) {
 				continue
 			}
 			if j, dup := s.at[c.key]; dup {
