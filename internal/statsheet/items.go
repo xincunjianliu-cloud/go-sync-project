@@ -8,7 +8,7 @@ import (
 )
 
 var (
-	itemColumns = cols("ID", "名前", "対象", "HP回復", "MP回復", "TP", "CT", "使える場所", "効果", "説明")
+	itemColumns = cols("ID", "名前", "対象", "HP回復", "MP回復", "ゲージ", "CT", "使える場所", "効果", "説明")
 )
 
 // ItemNameMaxLen はアイテムの名前の文字数の上限。戦闘の画面は、全角でこの文字数が
@@ -95,7 +95,7 @@ func (p *parser) items(s *sheet, gameItems []GameItem) []Item {
 		it.Target = p.itemTarget(s, r, label)
 		it.HealHP, it.HealHPPercent = p.heal(s, r, "HP回復", label)
 		it.HealMP, it.HealMPPercent = p.heal(s, r, "MP回復", label)
-		it.TP = p.optNum(s, r, "TP", label)
+		it.TP = p.optNum(s, r, "ゲージ", label)
 		it.CT = p.num(s, r, "CT", label)
 		p.mpCT(s, r, label, 0, it.CT)
 		it.Field, it.Battle = p.itemPlace(s, r, label)

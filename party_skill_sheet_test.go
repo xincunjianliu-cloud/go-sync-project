@@ -24,7 +24,7 @@ func partySkillSheetCSV() []byte {
 	for k, v := range sheetBuffs {
 		effectNames[v] = k + "アップ"
 	}
-	header := []string{"キャラ", "技名", "Lv", "習得", "対象", "物魔", "属性", "倍率", "全員", "MP", "CT", "TP", "SP", "ノック",
+	header := []string{"キャラ", "技名", "Lv", "習得", "対象", "物魔", "属性", "倍率", "全員", "MP", "CT", "ゲージ", "SP", "ノック",
 		"効果1", "数1", "全員1", "秒1", "効果2", "数2", "全員2", "秒2", "効果3", "数3", "全員3", "秒3",
 		"HP+", "MP+", "物攻+", "魔攻+", "物防+", "魔防+", "速+", "運+", "説明"}
 	var buf bytes.Buffer
@@ -60,7 +60,7 @@ func partySkillSheetCSV() []byte {
 				num("全員", float64(d.PowerAll)+math.Round(d.HealMultiplierAll*100))
 				num("MP", float64(d.MPCost))
 				cells["CT"] = strconv.Itoa(int(atbMax - d.ReturnPosition))
-				num("TP", float64(d.GaugePoint))
+				num("ゲージ", float64(d.GaugePoint))
 				num("SP", float64(d.UpgradeSP))
 				num("ノック", d.Knockback)
 				b := d.StatBonus
@@ -85,18 +85,18 @@ func partySkillSheetCSV() []byte {
 					n, all int
 					sec    float64
 				}{
-					{d.KnockbackPerTG > 0, "ノック+(TGごと)", int(d.KnockbackPerTG), 0, 0},
-					{d.TGPowerLevel > 0, fmt.Sprintf("TG%dで倍率", d.TGPowerLevel), d.TGPowerSingle, d.TGPowerAll, 0},
-					{d.TGMPHealLevel > 0, fmt.Sprintf("TG%dでMP回復", d.TGMPHealLevel), d.MPHealSingle, d.MPHealAll, 0},
-					{d.Scan, "調べる", 0, 0, 0},
-					{d.NonLethal, "倒せない", 0, 0, 0},
+					{d.KnockbackPerTG > 0, "ゲージLvごとにノック+", int(d.KnockbackPerTG), 0, 0},
+					{d.TGPowerLevel > 0, fmt.Sprintf("ゲージLv%dで倍率", d.TGPowerLevel), d.TGPowerSingle, d.TGPowerAll, 0},
+					{d.TGMPHealLevel > 0, fmt.Sprintf("ゲージLv%dでMP回復", d.TGMPHealLevel), d.MPHealSingle, d.MPHealAll, 0},
+					{d.Scan, "HPと弱点を調べる", 0, 0, 0},
+					{d.NonLethal, "HPを1残す", 0, 0, 0},
 					{d.ReviveHPPercent > 0, "復活HP", d.ReviveHPPercent, 0, 0},
 					{d.DrainPercent > 0, "MP吸収", d.DrainPercent, 0, 0},
 					{d.DrainPercent > 0, "MP吸収の上限", d.DrainMax, 0, 0},
-					{d.CritVsDefDown, "物防ダウン中なら会心", 0, 0, 0},
+					{d.CritVsDefDown, "物防ダウン中の敵にクリティカル", 0, 0, 0},
 					{d.CoverCount > 0, "かばう", 0, 0, float64(d.CoverCount)},
 					{d.CounterSeconds > 0, "カウンター", d.CounterBonus, 0, d.CounterSeconds},
-					{d.GuardHPPercent > 0, "即死ふせぎHP", d.GuardHPPercent, 0, float64(d.GuardCount)},
+					{d.GuardHPPercent > 0, "HPがこれ以下になる攻撃を無効", d.GuardHPPercent, 0, float64(d.GuardCount)},
 				} {
 					if e.on {
 						effect(e.name, e.n, e.all, e.sec)

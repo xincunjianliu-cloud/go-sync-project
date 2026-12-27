@@ -89,9 +89,9 @@ var Player3Skills = []SkillDef{
 		{Description: "敵1人に極大ダメージの雷のパンチ", Target: TargetSingle, Element: ElemLightning, Physical: true, PowerSingle: 300, MPCost: 32, ReturnPosition: 20, GaugePoint: 3, UpgradeSP: 320, StatBonus: PlayerStats{PhysAtk: 40}},
 	}},
 	{Name: "黒蹴爆裂", UnlockLevel: 1, Levels: []SkillLevelData{
-		{Description: "小ダメージのキック。物防が下がった敵には必ずクリティカル", Target: TargetSingle, Element: ElemPhysicalNone, PowerSingle: 130, MPCost: 9, ReturnPosition: 50, GaugePoint: 2, CritVsDefDown: true},
-		{Description: "中ダメージのキック。物防が下がった敵には必ずクリティカル", Target: TargetSingle, Element: ElemPhysicalNone, PowerSingle: 180, MPCost: 17, ReturnPosition: 35, GaugePoint: 2, UpgradeSP: 100, StatBonus: PlayerStats{PhysAtk: 20}, CritVsDefDown: true},
-		{Description: "極大ダメージのキック。物防が下がった敵には必ずクリティカル", Target: TargetSingle, Element: ElemPhysicalNone, PowerSingle: 250, MPCost: 27, ReturnPosition: 20, GaugePoint: 3, UpgradeSP: 300, StatBonus: PlayerStats{PhysAtk: 40}, CritVsDefDown: true},
+		{Description: "敵1人に小ダメージのキック。物防が下がった敵には必ずクリティカル", Target: TargetSingle, Element: ElemPhysicalNone, PowerSingle: 130, MPCost: 9, ReturnPosition: 50, GaugePoint: 2, CritVsDefDown: true},
+		{Description: "敵1人に中ダメージのキック。物防が下がった敵には必ずクリティカル", Target: TargetSingle, Element: ElemPhysicalNone, PowerSingle: 180, MPCost: 17, ReturnPosition: 35, GaugePoint: 2, UpgradeSP: 100, StatBonus: PlayerStats{PhysAtk: 20}, CritVsDefDown: true},
+		{Description: "敵1人に極大ダメージのキック。物防が下がった敵には必ずクリティカル", Target: TargetSingle, Element: ElemPhysicalNone, PowerSingle: 250, MPCost: 27, ReturnPosition: 20, GaugePoint: 3, UpgradeSP: 300, StatBonus: PlayerStats{PhysAtk: 40}, CritVsDefDown: true},
 	}},
 	{Name: "守りの祈り", UnlockLevel: 25, Levels: []SkillLevelData{
 		{Description: "味方1人のHPが10%以下になる攻撃を1回だけ無効にする", Target: TargetSingle, Element: ElemPhysicalNone, MPCost: 12, Ally: true, ReturnPosition: 40, GaugePoint: 2, GuardHPPercent: 10, GuardCount: 1},

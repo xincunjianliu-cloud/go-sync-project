@@ -70,12 +70,12 @@ func TestLoadEnemySkillTable(t *testing.T) {
 		{"対象=味方1人 物魔=物 倍率=150 効果1=HP吸収 数1=33.3%", EnemySkill{Power: 150, DrainNum: 1, DrainDen: 3}},
 		{"対象=味方1人 物魔=物 倍率=150 効果1=HP吸収 数1=12.5", EnemySkill{Power: 150, DrainNum: 1, DrainDen: 8}},
 		{"対象=味方全員 効果1=最大HPダウン 数1=25% 出し方=噛みつきの次", EnemySkill{All: true, MaxHPPercent: 75, After: "噛みつき"}},
-		{"対象=味方1人 効果1=たたかうだけ 秒1=60", EnemySkill{SealSeconds: 60}},
+		{"対象=味方1人 効果1=たたかうしか使えない 秒1=60", EnemySkill{SealSeconds: 60}},
 		{"対象=自分 効果1=無敵 秒1=20", EnemySkill{InvincibleSeconds: 20}},
-		{"対象=自分 効果1=自分の防御1 秒1=20 効果2=被ダメージ 数2=1000% 秒2=20秒", EnemySkill{WeakSeconds: 20, DefToOne: true, DamagePercent: 1000}},
+		{"対象=自分 効果1=自分の防御を1にする 秒1=20 効果2=受けるダメージ 数2=1000% 秒2=20秒", EnemySkill{WeakSeconds: 20, DefToOne: true, DamagePercent: 1000}},
 		{"対象=自分 効果1=カウンター：噛みつき 数1=25 秒1=20", EnemySkill{CounterSeconds: 20, CounterBonus: 25, CounterSkill: "噛みつき"}},
 		{"対象=味方1人 HP以上=60 HP未満=80 出し方=確率", EnemySkill{MinHP: 60, BelowHP: 80}},
-		{"対象=自分 HP未満=20 出し方=１回だけ 効果1=TPを0にする 効果3=防御アップ 数3=30 秒3=180",
+		{"対象=自分 HP未満=20 出し方=１回だけ 効果1=ゲージを0にする 効果3=防御アップ 数3=30 秒3=180",
 			EnemySkill{OnceBelow: 20, GaugeToZero: true, Self: []StatEffect{{Stat: "防御", Up: true, Percent: 30, Seconds: 180}}}},
 	} {
 		d, err := enemyTable(c.row)
@@ -130,15 +130,15 @@ func TestLoadEnemySkillTableProblems(t *testing.T) {
 
 func partyTable(lv1, lv2, lv3 string) string {
 	return tableCSV(partyTableColumns, "キャラ=男1 技名=スマッシュ Lv=1 習得=1 CT=50 "+lv1, "Lv=2 CT=60 SP=100 "+lv2, "Lv=3 CT=70 SP=300 "+lv3,
-		"技名=みやぶる Lv=1 習得=5 対象=敵1人 CT=0 効果1=調べる", "Lv=2 対象=自分 CT=0 SP=1", "Lv=3 対象=自分 CT=0 SP=1")
+		"技名=みやぶる Lv=1 習得=5 対象=敵1人 CT=0 効果1=HPと弱点を調べる", "Lv=2 対象=自分 CT=0 SP=1", "Lv=3 対象=自分 CT=0 SP=1")
 }
 
 // 上と同じキャラと技名は空でよい。説明の〈 〉は、その行の数字から決まる。
 func TestLoadPartySkillTable(t *testing.T) {
 	files := sheets()
 	files["s"] = partyTable(
-		"対象=敵1人か全員 物魔=魔 属性=火 倍率=170 全員=120 MP=11 TP=2 効果1=魔防ダウン 数1=30% 全員1=5% 秒1=10 効果2=ノック+(TGごと) 数2=2 説明=〈威力〉で魔防を〈強さ1〉ダウン〈秒1〉秒",
-		"対象=味方1人か全員 倍率=50 全員=30 HP+=30 速+=5 運+=1 効果1=TG4でMP回復 数1=10MP 全員1=5MP 説明=〈回復〉回復",
+		"対象=敵1人か全員 物魔=魔 属性=火 倍率=170 全員=120 MP=11 ゲージ=2 効果1=魔防ダウン 数1=30% 全員1=5% 秒1=10 効果2=ゲージLvごとにノック+ 数2=2 説明=〈威力〉で魔防を〈強さ1〉ダウン〈秒1〉秒",
+		"対象=味方1人か全員 倍率=50 全員=30 HP+=30 速+=5 運+=1 効果1=ゲージLv4でMP回復 数1=10MP 全員1=5MP 説明=〈回復〉回復",
 		"対象=味方1人 物魔=物 ノック=7 効果1=かばう 秒1=3回 効果2=物防アップ 数2=20 説明=〈回1〉回かばい〈強さ2〉アップ")
 	d, err := load(files)
 	if err != nil {
@@ -176,10 +176,10 @@ func TestLoadPartySkillTableEffects(t *testing.T) {
 		{"対象=味方1人 効果1=復活HP 数1=25% 効果2=物攻アップ 数2=30 秒2=10", PartySkillLevel{Target: TargetSingle, Ally: true, ReviveHPPercent: 25,
 			Effects: []StatEffect{{Stat: "物攻", Up: true, Percent: 30, Seconds: 10}}}},
 		{"対象=敵1人 物魔=物 倍率=200 効果1=MP吸収 数1=5% 効果2=MP吸収の上限 数2=10MP", PartySkillLevel{Target: TargetSingle, PowerSingle: 200, DrainPercent: 5, DrainMax: 10}},
-		{"対象=自分 効果1=即死ふせぎHP 数1=10% 秒1=1回", PartySkillLevel{Target: TargetSelf, GuardHPPercent: 10, GuardCount: 1}},
-		{"対象=敵全員 物魔=魔 全員=200 効果1=TG5で倍率 全員1=300% 効果2=倒せない", PartySkillLevel{Target: TargetAll, Magic: true, PowerAll: 200,
+		{"対象=自分 効果1=HPがこれ以下になる攻撃を無効 数1=10% 秒1=1回", PartySkillLevel{Target: TargetSelf, GuardHPPercent: 10, GuardCount: 1}},
+		{"対象=敵全員 物魔=魔 全員=200 効果1=ゲージLv5で倍率 全員1=300% 効果2=HPを1残す", PartySkillLevel{Target: TargetAll, Magic: true, PowerAll: 200,
 			TGPowerLevel: 5, TGPowerAll: 300, NonLethal: true}},
-		{"対象=敵1人 物魔=物 倍率=100 効果1=物防ダウン中なら会心 効果2=調べる", PartySkillLevel{Target: TargetSingle, PowerSingle: 100, CritVsDefDown: true, Scan: true}},
+		{"対象=敵1人 物魔=物 倍率=100 効果1=物防ダウン中の敵にクリティカル 効果2=HPと弱点を調べる", PartySkillLevel{Target: TargetSingle, PowerSingle: 100, CritVsDefDown: true, Scan: true}},
 	} {
 		files := sheets()
 		files["s"] = partyTable("対象=自分", "対象=自分", c.row)
@@ -238,7 +238,7 @@ func TestLoadPartySkillTableProblems(t *testing.T) {
 		{lv1 + " 習得=51", lv2, lv3, "習得は1〜50に"},
 		{lv1, lv2, "対象=敵1人 効果1=物防ダウン 数1=10", "効果の物防に秒数を"},
 		{lv1, lv2, "対象=敵1人 効果1=MP吸収 数1=5", "MP吸収の上限 は、両方書いて"},
-		{lv1, lv2, "対象=敵1人 効果1=ノック+(TGごと) 数1=2%", "「ノック+(TGごと)」の 数1 は「2%」ではなく「2」のように"},
+		{lv1, lv2, "対象=敵1人 効果1=ゲージLvごとにノック+ 数1=2%", "「ゲージLvごとにノック+」の 数1 は「2%」ではなく「2」のように"},
 		{lv1, lv2, "対象=自分 効果1=かばう 秒1=3秒", "「かばう」の 秒1 は「3秒」ではなく「3回」のように"},
 		{lv1, lv2, "対象=自分 説明=〈威力〉ダメージ", "説明の「〈威力〉」に入れる数がこの行にありません"},
 		{lv1, lv2, "対象=自分 説明=〈いりょく〉", "説明の「〈いりょく〉」に"},

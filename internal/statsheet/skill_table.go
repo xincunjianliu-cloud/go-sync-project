@@ -18,7 +18,7 @@ var (
 		"効果1", "数1", "秒1", "効果2", "数2", "秒2", "HP以上", "HP未満", "出し方"),
 		optionalCols("効果3", "数3", "秒3")...)
 	partyTableColumns = append(cols("キャラ", "技名", "Lv", "習得", "対象", "物魔", "属性", "倍率", "全員",
-		"MP", "CT", "TP", "SP", "ノック", "効果1", "数1", "全員1", "秒1", "効果2", "数2", "秒2",
+		"MP", "CT", "ゲージ", "SP", "ノック", "効果1", "数1", "全員1", "秒1", "効果2", "数2", "秒2",
 		"HP+", "物攻+", "魔攻+", "物防+", "魔防+", "速+", "説明"),
 		optionalCols("全員2", "効果3", "数3", "全員3", "秒3", "MP+", "運+")...)
 
@@ -127,17 +127,17 @@ var (
 	enemyTableKinds = []tableKind{
 		{kind: "全能力ダウン", num: needed, sec: needed}, {kind: "HP回復", num: needed}, {kind: "自分のHP減", num: needed, either: true},
 		{kind: "HP吸収", num: needed}, {kind: "HP吸収の上限", num: needed, amount: "HP"},
-		{kind: "HPを1にする"}, {kind: "最大HPダウン", num: needed}, {kind: "TPを0にする"},
-		{kind: "たたかうだけ", sec: needed}, {kind: "無敵", sec: needed},
-		{kind: "自分の防御1", sec: needed}, {kind: "被ダメージ", num: needed, sec: needed},
+		{kind: "HPを1にする"}, {kind: "最大HPダウン", num: needed}, {kind: "ゲージを0にする"},
+		{kind: "たたかうしか使えない", sec: needed}, {kind: "無敵", sec: needed},
+		{kind: "自分の防御を1にする", sec: needed}, {kind: "受けるダメージ", num: needed, sec: needed},
 	}
 	partyTableKinds = []tableKind{
 		{kind: "かばう", sec: needed, times: true}, {kind: "カウンター", num: optional, sec: needed},
 		{kind: "復活HP", num: needed}, {kind: "MP吸収", num: needed}, {kind: "MP吸収の上限", num: needed, amount: "MP"},
-		{kind: "即死ふせぎHP", num: needed, sec: needed, times: true},
-		{kind: "調べる"}, {kind: "倒せない"}, {kind: "物防ダウン中なら会心"}, {kind: "ノック+(TGごと)", num: needed, amount: noUnit},
+		{kind: "HPがこれ以下になる攻撃を無効", num: needed, sec: needed, times: true},
+		{kind: "HPと弱点を調べる"}, {kind: "HPを1残す"}, {kind: "物防ダウン中の敵にクリティカル"}, {kind: "ゲージLvごとにノック+", num: needed, amount: noUnit},
 	}
-	tableTGRe = regexp.MustCompile(`^TG(\d+)で(倍率|MP回復)$`)
+	tableTGRe = regexp.MustCompile(`^ゲージLv(\d+)で(倍率|MP回復)$`)
 )
 
 func findKind(kinds []tableKind, name string) (tableKind, bool) {
@@ -355,11 +355,11 @@ func (p *parser) enemySkillTable(s *sheet, r row, name string) EnemySkill {
 		}
 		weak := func() {
 			if sk.WeakSeconds > 0 && sk.WeakSeconds != c.sec {
-				bad("自分の防御1 と 被ダメージ は、同じ秒にしてください")
+				bad("自分の防御を1にする と 受けるダメージ は、同じ秒にしてください")
 			}
 			sk.WeakSeconds = c.sec
 		}
-		if !atParty && slices.Contains([]string{"HPを1にする", "最大HPダウン", "たたかうだけ"}, c.kind) {
+		if !atParty && slices.Contains([]string{"HPを1にする", "最大HPダウン", "たたかうしか使えない"}, c.kind) {
 			bad("「%s」は、対象が%sだと使えません", c.kind, target)
 			continue
 		}
@@ -396,16 +396,16 @@ func (p *parser) enemySkillTable(s *sheet, r row, name string) EnemySkill {
 				bad("最大HPダウン は1%%〜99%%にしてください")
 			}
 			sk.MaxHPPercent = max(100-c.num, 1)
-		case "TPを0にする":
+		case "ゲージを0にする":
 			sk.GaugeToZero = true
-		case "たたかうだけ":
+		case "たたかうしか使えない":
 			sk.SealSeconds = c.sec
 		case "無敵":
 			sk.InvincibleSeconds = c.sec
-		case "自分の防御1":
+		case "自分の防御を1にする":
 			sk.DefToOne = true
 			weak()
-		case "被ダメージ":
+		case "受けるダメージ":
 			sk.DamagePercent = c.num
 			weak()
 		case "カウンター":
@@ -469,7 +469,7 @@ func (p *parser) partySkillTable(s *sheet, r row, label string, l *PartySkillLev
 	}
 	l.MP = p.tableNum(s, r, "MP", label)
 	l.CT = p.num(s, r, "CT", label)
-	l.TP = p.tableNum(s, r, "TP", label)
+	l.TP = p.tableNum(s, r, "ゲージ", label)
 	l.SP = p.tableNum(s, r, "SP", label)
 	l.Knockback = p.tableNum(s, r, "ノック", label)
 	l.StatBonus = Player{
@@ -491,15 +491,15 @@ func (p *parser) partySkillTable(s *sheet, r row, label string, l *PartySkillLev
 			l.DrainPercent = c.num
 		case "MP吸収の上限":
 			l.DrainMax = c.num
-		case "即死ふせぎHP":
+		case "HPがこれ以下になる攻撃を無効":
 			l.GuardHPPercent, l.GuardCount = c.num, c.sec
-		case "調べる":
+		case "HPと弱点を調べる":
 			l.Scan = true
-		case "倒せない":
+		case "HPを1残す":
 			l.NonLethal = true
-		case "物防ダウン中なら会心":
+		case "物防ダウン中の敵にクリティカル":
 			l.CritVsDefDown = true
-		case "ノック+(TGごと)":
+		case "ゲージLvごとにノック+":
 			l.KnockbackPerTG = c.num
 		default:
 			if m := tableTGRe.FindStringSubmatch(c.kind); m != nil {

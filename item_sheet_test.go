@@ -29,7 +29,7 @@ func itemSheetCSV() []byte {
 	}
 	var buf bytes.Buffer
 	w := csv.NewWriter(&buf)
-	w.Write([]string{"ID", "名前", "対象", "HP回復", "MP回復", "TP", "CT", "使える場所", "効果", "説明"})
+	w.Write([]string{"ID", "名前", "対象", "HP回復", "MP回復", "ゲージ", "CT", "使える場所", "効果", "説明"})
 	for _, it := range ItemDatabase {
 		target := ""
 		for _, t := range statsheet.ItemTargetNames {
