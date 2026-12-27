@@ -375,7 +375,7 @@ func (s *BattleScene) Update(dt float64) Scene {
 
 			maxDmg := 0
 			totalDmg := 0
-			anyCrit := false
+			anyCrit, anyInvincible := false, false
 			for _, hit := range s.pendingPlayerHits {
 				if hit.slot >= 0 && hit.slot < len(s.enemies) && s.enemies[hit.slot].HP > 0 {
 					if hit.nonLethal {
@@ -391,6 +391,10 @@ func (s *BattleScene) Update(dt float64) Scene {
 					maxDmg = hit.dmg
 				}
 				if hit.dmg <= 0 {
+					if s.enemyInvincible(hit.slot) {
+						s.showEnemyInvincible(hit.slot)
+						anyInvincible = true
+					}
 					continue
 				}
 				anyCrit = anyCrit || hit.crit
@@ -417,6 +421,8 @@ func (s *BattleScene) Update(dt float64) Scene {
 				s.game.Audio.PlaySEByKey("critical")
 			} else if maxDmg > 0 && s.attackAnimType == animNormal {
 				s.game.Audio.PlaySEByKey("attack_hit")
+			} else if anyInvincible {
+				s.game.Audio.PlaySEByKey("guard")
 			}
 
 			if maxDmg > 0 {
@@ -438,6 +444,7 @@ func (s *BattleScene) Update(dt float64) Scene {
 				}
 				return s
 			}
+			s.enemyCounterAttacks(s.pendingPlayerHits)
 			s.pendingPlayerHits = nil
 			s.pendingPlayerHits2 = nil
 

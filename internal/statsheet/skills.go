@@ -1,6 +1,7 @@
 package statsheet
 
 import (
+	"fmt"
 	"regexp"
 	"slices"
 	"strconv"
@@ -11,7 +12,9 @@ import (
 const SkillLevels = 3
 
 var (
-	enemySkillColumns = append(cols("技名", "倍率", "対象", "属性", "MP", "CT", "効果"), column{key: "発動条件", optional: true})
+	// 効果2は効果の続き(自分や敵全体への効果を分けて書く用)。読み方は効果と同じ。
+	enemySkillColumns = append(cols("技名", "倍率", "対象", "属性", "MP", "CT", "効果"),
+		column{key: "効果2", optional: true}, column{key: "発動条件", optional: true})
 	partySkillColumns = cols("キャラ", "技名", "技Lv", "習得レベル", "対象", "物魔", "属性",
 		"倍率1人", "倍率全員", "回復1人", "回復全員", "MP", "CT", "TP", "必要SP", "ステータス変化", "効果", "説明")
 )
@@ -19,7 +22,7 @@ var (
 // EnemySkill は敵の技のシートの1行。
 type EnemySkill struct {
 	Name      string
-	Power     int  // 倍率(%)
+	Power     int  // 倍率(%)。0ならダメージなし(効果だけ・何も起きない技)
 	All       bool // 対象が全員
 	Magic     bool // 魔攻と魔防で計算する
 	MP        int
@@ -27,9 +30,67 @@ type EnemySkill struct {
 	Knockback int // 当たった味方の行動順を下げる量(0〜100)
 	Repeat    bool
 	Debuffs   []Debuff
+
+	SealSeconds int  // 当たった味方が「たたかう」しか使えなくなる秒数
+	HPToOne     bool // 当たった味方のHPを1にする
+
+	MaxHPPercent int // 当たった味方の最大HPを、戦闘の間だけ元のこの%にする
+
+	DrainNum, DrainDen int // 与えたダメージの DrainNum/DrainDen だけ、使った敵のHPを回復
+	DrainMax           int // その上限(0なら無し)
+
+	SelfHealPercent int // 使った敵のHPを最大HPのこの%回復
+	SelfLoss        int // 使った敵のHPを減らす量
+	SelfLossPercent int // 使った敵のHPを最大HPのこの%減らす
+	TeamHealPercent int // 敵全体のHPを、それぞれの最大HPのこの%回復
+
+	Self []StatEffect // 使った敵の能力の上げ下げ
+	Team []StatEffect // 敵全体の能力の上げ下げ
+
+	// CounterSeconds の間、使った敵は味方の攻撃に CounterSkill で反撃する
+	// (空なら通常攻撃)。CounterBonus はその威力を上げる%。
+	CounterSeconds int
+	CounterBonus   int
+	CounterSkill   string
+
+	InvincibleSeconds int // 使った敵に攻撃が何も効かなくなる秒数
+
+	// WeakSeconds の間、使った敵の物防・魔防が1になり(DefToOne)、受ける
+	// ダメージが DamageTimes 倍になる。
+	WeakSeconds int
+	DefToOne    bool
+	DamageTimes int
+
+	GaugeToZero bool // 味方のTPゲージを0にする
+
+	// いつ使うか。残りHPが MinHP%以上 BelowHP%未満のときだけ使う(BelowHP が
+	// 0なら上は無し)。OnceBelow は、残りHPがこの%を下回った次の番に、戦闘で
+	// 1回だけ使う。After は、この技を使った次の番に必ず使う。
+	MinHP, BelowHP int
+	OnceBelow      int
+	After          string
+
 	// Chance は、敵・ボスの技の列に%を書かなかったときに使う確率(%)。
 	// 0 なら決まりの値は無く、技の列に%を書く。
 	Chance int
+}
+
+// SkillRule は、敵・ボスの技の列を読むときに要る、技のいつ使うかの決まり。
+// Chance は発動条件の%(0なら無し)。ほかは EnemySkill と同じ。
+type SkillRule struct {
+	Chance, MinHP, BelowHP, OnceBelow int
+	After                             string
+}
+
+func (sk EnemySkill) rule() SkillRule {
+	return SkillRule{Chance: sk.Chance, MinHP: sk.MinHP, BelowHP: sk.BelowHP, OnceBelow: sk.OnceBelow, After: sk.After}
+}
+
+// random は、確率で選ばれる技か(続きの技と、1回だけの技は確率を使わない)。
+func (r SkillRule) random() bool { return r.After == "" && r.OnceBelow == 0 }
+
+func (r SkillRule) usableAt(hpPercent int) bool {
+	return hpPercent >= r.MinHP && (r.BelowHP == 0 || hpPercent < r.BelowHP)
 }
 
 // Debuff は技が当たった味方の能力を下げる効果。Stat は DebuffStats のどれか。
@@ -103,6 +164,7 @@ func (p *parser) enemySkills(s *sheet) []EnemySkill {
 		return nil
 	}
 	seen := map[string]int{}
+	var noTarget []string
 	out := []EnemySkill{}
 	for _, r := range s.rows {
 		name := s.get(r, "技名")
@@ -121,10 +183,17 @@ func (p *parser) enemySkills(s *sheet) []EnemySkill {
 		sk := EnemySkill{
 			Name:  name,
 			Power: p.num(s, r, "倍率", name),
-			All:   p.choice(s, r, "対象", name, []string{"単", "単体"}, []string{"全", "全体"}),
 			Magic: p.choice(s, r, "属性", name, []string{"物", "物理"}, []string{"魔", "魔法"}),
 			MP:    p.num(s, r, "MP", name),
 			CT:    p.num(s, r, "CT", name),
+		}
+		if s.get(r, "対象") != "" {
+			sk.All = p.choice(s, r, "対象", name, []string{"単", "単体"}, []string{"全", "全体"})
+		} else if enemyScopeRe.MatchString(s.get(r, "効果") + "、" + s.get(r, "効果2")) {
+			// 自分や敵全体に使う技は味方を攻撃しないので、倍率は使わない。
+			sk.Power = 0
+		} else {
+			noTarget = append(noTarget, fmt.Sprintf("%d行目(%s)", r.line, name))
 		}
 		if s.get(r, "発動条件") != "" {
 			before := len(p.problems)
@@ -133,17 +202,88 @@ func (p *parser) enemySkills(s *sheet) []EnemySkill {
 				sk.Chance = -1 // 書きまちがい。敵の技の列で「確率がありません」と重ねて言わない
 			}
 		}
-		if sk.Power < 1 {
-			p.add("%s %d行目(%s): 倍率は1以上にしてください(0だと「0」のダメージが出ます)", s.name, r.line, name)
+		if sk.Power < 0 {
+			p.add("%s %d行目(%s): 倍率は0以上にしてください(0ならダメージなし)", s.name, r.line, name)
 		}
 		p.mpCT(s, r, name, sk.MP, sk.CT)
-		effects(p, s, r, name, enemyEffectRules, &sk)
+		for _, key := range []string{"効果", "効果2"} {
+			effectText(p, s, r, name, key, enemyEffectText(s.get(r, key)), enemyEffectRules, &sk)
+		}
 		if sk.Knockback > 100 {
 			p.add("%s %d行目(%s): ノックバックは100までにしてください", s.name, r.line, name)
 		}
+		if sk.BelowHP > 0 && sk.MinHP >= sk.BelowHP {
+			p.add("%s %d行目(%s): 残りHPの書き方だと、使えるときがありません(60%%以上80%%未満の間だけ使うなら「残りHPが80%%以上60%%未満の時は発動しない」)", s.name, r.line, name)
+		}
+		if sk.MaxHPPercent > 100 {
+			p.add("%s %d行目(%s): 最大HPは元より大きくできません", s.name, r.line, name)
+		}
+		if sk.WeakSeconds == 0 && (sk.DefToOne || sk.DamageTimes > 0) {
+			sk.WeakSeconds = EnemyTimedDefault
+		}
 		out = append(out, sk)
 	}
+	if n := len(noTarget); n > 0 {
+		// 見出しのまちがいだと何十行も同じことになるので、1つにまとめる。
+		if n > 3 {
+			noTarget = append(noTarget[:3], fmt.Sprintf("ほか%d行", n-3))
+		}
+		p.add("%s %s: 対象が空です(単 か 全。自分や敵全体に使う技なら、「効果2」の列に「対象:自分」「対象:敵全体」と書きます。右の列の見出しが「メモ」なら「効果2」に直してください)", s.name, strings.Join(noTarget, "、"))
+	}
+	for i := range out {
+		sk := &out[i]
+		if sk.CounterSkill != "" && seen[sk.CounterSkill] == 0 {
+			// 「スマッシュ」とだけ書いて「スマッシュ=Ω」を指してもよい。
+			for _, other := range out {
+				if strings.HasPrefix(other.Name, sk.CounterSkill+"=") {
+					sk.CounterSkill = other.Name
+					break
+				}
+			}
+		}
+		if sk.CounterSkill != "" && seen[sk.CounterSkill] == 0 {
+			p.add("%s %d行目(%s): カウンター攻撃の「%s」という技はありません", s.name, seen[sk.Name], sk.Name, sk.CounterSkill)
+		}
+		if sk.After != "" && seen[sk.After] == 0 {
+			p.add("%s %d行目(%s): 「%sの発動後だけ発動」の「%s」という技はありません", s.name, seen[sk.Name], sk.Name, sk.After, sk.After)
+		}
+	}
 	return out
+}
+
+var (
+	// enemyScopeRe は、その列の効果をだれに使うかの書き方。
+	enemyScopeRe = regexp.MustCompile(`[/／、]?\s*対象[:：](自分|敵全体)`)
+
+	statNames      = `(?:` + strings.Join(DebuffStats, "|") + `)`
+	scopedStatRe   = regexp.MustCompile(`(?:自身の|敵全体の|対象の)?(` + statNames + `(?:・` + statNames + `)*を\d+%)`)
+	scopedMaxHPRe  = regexp.MustCompile(`(?:自身の|敵全体の)?最大HP[のを](\d+%)`)
+	severalStatsRe = regexp.MustCompile(`(自身の|敵全体の|対象の)?(` + statNames + `(?:・` + statNames + `)+)(を\d+%(?:下げる|ダウン|上げる|アップ)(?:\(\d+秒\))?)`)
+)
+
+// enemyEffectText は敵の技の効果の列を、enemyEffectRules の言い方にそろえる。
+// 「物防を90%下げる/対象:自分」は「自身の物防を90%下げる」に、「物攻・魔攻・
+// 魔防を20%下げる」は1つずつに分ける。
+func enemyEffectText(text string) string {
+	text = halfWidth.Replace(text)
+	if m := enemyScopeRe.FindStringSubmatch(text); m != nil {
+		who := "自身の"
+		if m[1] == "敵全体" {
+			who = "敵全体の"
+		}
+		text = enemyScopeRe.ReplaceAllString(text, "")
+		text = scopedStatRe.ReplaceAllString(text, who+"$1")
+		text = scopedMaxHPRe.ReplaceAllString(text, who+"HPを$1")
+	}
+	text = bothStats.Replace(text)
+	return severalStatsRe.ReplaceAllStringFunc(text, func(match string) string {
+		m := severalStatsRe.FindStringSubmatch(match)
+		stats := strings.Split(m[2], "・")
+		for i, stat := range stats {
+			stats[i] = m[1] + stat + m[3]
+		}
+		return strings.Join(stats, "、")
+	})
 }
 
 func (p *parser) mpCT(s *sheet, r row, label string, mp, ct int) {
@@ -274,7 +414,7 @@ func (p *parser) partySkillLevel(s *sheet, r row, label string) PartySkillLevel 
 		p.add("%s %d行目(%s): 必要SPを1以上にしてください", s.name, r.line, label)
 	}
 	p.statBonus(s, r, label, &l.StatBonus)
-	effects(p, s, r, label, partyEffectRules, &l)
+	effects(p, s, r, label, "効果", partyEffectRules, &l)
 	for _, e := range l.Effects {
 		if e.Seconds == 0 && l.CoverCount == 0 {
 			p.add("%s %d行目(%s): 効果の%sに秒数を書いてください(例: %sを10%%上げる(20秒))", s.name, r.line, label, e.Stat, e.Stat)
@@ -365,11 +505,20 @@ func rule[T any](pattern string, apply func(w []string, n []int, sk *T)) effectR
 	return effectRule[T]{regexp.MustCompile(pattern), apply}
 }
 
-// effects は効果の列を読む。いくつか書くときは「、」か改行で区切る。
+// bothStats は「物攻・魔攻」のように2つ並べた書き方を、両方を表す1語に直す。
+var bothStats = strings.NewReplacer(
+	"物攻・魔攻", "攻撃", "魔攻・物攻", "攻撃",
+	"物防・魔防", "防御", "魔防・物防", "防御",
+)
+
+// effects は効果の列(key)を読む。いくつか書くときは「、」か改行で区切る。
 // rules に無い言い方は、ゲームがまだできないものとして p.unsupported に
 // 入れる(その効果は無いものとして読み進める)。
-func effects[T any](p *parser, s *sheet, r row, label string, rules []effectRule[T], sk *T) {
-	text := halfWidth.Replace(s.get(r, "効果"))
+func effects[T any](p *parser, s *sheet, r row, label, key string, rules []effectRule[T], sk *T) {
+	effectText(p, s, r, label, key, bothStats.Replace(halfWidth.Replace(s.get(r, key))), rules, sk)
+}
+
+func effectText[T any](p *parser, s *sheet, r row, label, key, text string, rules []effectRule[T], sk *T) {
 	for _, rl := range rules {
 		text = rl.re.ReplaceAllStringFunc(text, func(match string) string {
 			w := rl.re.FindStringSubmatch(match)
@@ -384,20 +533,72 @@ func effects[T any](p *parser, s *sheet, r row, label string, rules []effectRule
 	for _, rest := range strings.FieldsFunc(text, func(c rune) bool {
 		return strings.ContainsRune("、。,. 　\t\r\n・", c)
 	}) {
-		p.unsupported = append(p.unsupported, s.name+" "+strconv.Itoa(r.line)+"行目("+label+"): 効果の「"+rest+"」はゲームがまだできません")
+		p.unsupported = append(p.unsupported, s.name+" "+strconv.Itoa(r.line)+"行目("+label+"): "+key+"の「"+rest+"」はゲームがまだできません")
 	}
 }
 
 var (
 	debuffPattern = `(?:対象の)?(` + strings.Join(DebuffStats, "|") + `)を(\d+)%(?:\(全員なら(\d+)%\))?(?:下げる|ダウン)(?:\((\d+)秒\))?`
 	buffPattern   = `(?:対象の)?(` + strings.Join(BuffStats, "|") + `)を(\d+)%(?:\(全員なら(\d+)%\))?(?:上げる|アップ)(?:\((\d+)秒\))?`
+
+	// 敵の技だけの言い方。敵が能力を上げるのは自分か敵全体なので、
+	// 「自身の」を省いた「上げる」も自分のこと。
+	enemyTeamUpPattern   = `敵全体の(` + strings.Join(BuffStats, "|") + `)を(\d+)%(?:上げる|アップ)(?:\((\d+)秒\))?`
+	enemySelfUpPattern   = `(?:自身の)?(` + strings.Join(BuffStats, "|") + `)を(\d+)%(?:上げる|アップ)(?:\((\d+)秒\))?`
+	enemySelfDownPattern = `自身の(` + strings.Join(DebuffStats, "|") + `)を(\d+)%(?:下げる|ダウン)(?:\((\d+)秒\))?`
 )
 
+// EnemyTimedDefault は、敵の技の効果に秒数を書かなかったときの秒数。
+const EnemyTimedDefault = 15
+
+func secondsOr(n int) int {
+	if n == 0 {
+		return EnemyTimedDefault
+	}
+	return n
+}
+
 var enemyEffectRules = []effectRule[EnemySkill]{
+	rule(`残りHPが(\d+)%以上(\d+)%未満の時は発動しない`, func(w []string, n []int, sk *EnemySkill) { sk.BelowHP, sk.MinHP = n[1], n[2] }),
+	rule(`残りHPが(\d+)%未満の時は発動しない`, func(w []string, n []int, sk *EnemySkill) { sk.MinHP = n[1] }),
+	rule(`残りHPが(\d+)%以上の時は発動しない`, func(w []string, n []int, sk *EnemySkill) { sk.BelowHP = n[1] }),
+	rule(`残りHPが(\d+)%未満になった時に1回だけ発動`, func(w []string, n []int, sk *EnemySkill) { sk.OnceBelow = n[1] }),
+	rule(`([^、,\s]+)の発動後だけ発動`, func(w []string, n []int, sk *EnemySkill) { sk.After = w[1] }),
+	rule(`最大HPを(\d+)/(\d+)にする`, func(w []string, n []int, sk *EnemySkill) { sk.MaxHPPercent = n[1] * 100 / max(n[2], 1) }),
+	rule(`TPを0にする`, func(w []string, n []int, sk *EnemySkill) { sk.GaugeToZero = true }),
+	rule(`(?:自身を)?無敵状態にする(?:\((\d+)秒\))?`, func(w []string, n []int, sk *EnemySkill) { sk.InvincibleSeconds = secondsOr(n[1]) }),
+	rule(`(?:自身の)?防御を1にする(?:\((\d+)秒\))?`, func(w []string, n []int, sk *EnemySkill) {
+		sk.DefToOne, sk.WeakSeconds = true, max(sk.WeakSeconds, n[1])
+	}),
+	rule(`受けるダメージが(\d+)倍になる(?:\((\d+)秒\))?`, func(w []string, n []int, sk *EnemySkill) {
+		sk.DamageTimes, sk.WeakSeconds = n[1], max(sk.WeakSeconds, n[2])
+	}),
+	rule(`(\d+)秒カウンター(?:\(威力\+(\d+)%\))?`, func(w []string, n []int, sk *EnemySkill) { sk.CounterSeconds, sk.CounterBonus = n[1], n[2] }),
 	rule(`(?:対象を)?(\d+)ノックバック`, func(w []string, n []int, sk *EnemySkill) { sk.Knockback = n[1] }),
 	rule(`(?:この技をした直後[、,]?)?もう(?:1|一)回この技を(?:やる|使う)`, func(w []string, n []int, sk *EnemySkill) { sk.Repeat = true }),
+	rule(`(?:対象を)?通常攻撃しか使えないようにする(?:\((\d+)秒\))?`, func(w []string, n []int, sk *EnemySkill) { sk.SealSeconds = secondsOr(n[1]) }),
+	rule(`(?:対象の)?HPを1にする`, func(w []string, n []int, sk *EnemySkill) { sk.HPToOne = true }),
+	rule(`与ダメージの(\d+)%を回復(?:する)?`, func(w []string, n []int, sk *EnemySkill) { sk.DrainNum, sk.DrainDen = n[1], 100 }),
+	rule(`(?:与えた)?ダメージの(\d+)/(\d+)のHPを回復(?:する)?(?:\(最大(\d+)\))?`, func(w []string, n []int, sk *EnemySkill) {
+		sk.DrainNum, sk.DrainDen, sk.DrainMax = n[1], max(n[2], 1), n[3]
+	}),
+	rule(`敵全体のHPを(\d+)%回復(?:する)?`, func(w []string, n []int, sk *EnemySkill) { sk.TeamHealPercent = n[1] }),
+	rule(`自身のHPを(\d+)%回復(?:する)?`, func(w []string, n []int, sk *EnemySkill) { sk.SelfHealPercent = n[1] }),
+	rule(`自身のHP[をの](\d+)%を?(?:下げる|減らす)`, func(w []string, n []int, sk *EnemySkill) { sk.SelfLossPercent = n[1] }),
+	rule(`(?:この技を使った直後[、,]?)?自身のHPを(\d+)(?:下げる|減らす)`, func(w []string, n []int, sk *EnemySkill) { sk.SelfLoss = n[1] }),
+	rule(`自身をカウンター状態にする(?:\((\d+)秒\))?`, func(w []string, n []int, sk *EnemySkill) { sk.CounterSeconds = secondsOr(n[1]) }),
+	rule(`カウンター攻撃は([^、\s]+)で`, func(w []string, n []int, sk *EnemySkill) { sk.CounterSkill = w[1] }),
+	rule(enemyTeamUpPattern, func(w []string, n []int, sk *EnemySkill) {
+		sk.Team = append(sk.Team, StatEffect{Stat: w[1], Up: true, Percent: n[2], Seconds: secondsOr(n[3])})
+	}),
+	rule(enemySelfUpPattern, func(w []string, n []int, sk *EnemySkill) {
+		sk.Self = append(sk.Self, StatEffect{Stat: w[1], Up: true, Percent: n[2], Seconds: secondsOr(n[3])})
+	}),
+	rule(enemySelfDownPattern, func(w []string, n []int, sk *EnemySkill) {
+		sk.Self = append(sk.Self, StatEffect{Stat: w[1], Percent: n[2], Seconds: secondsOr(n[3])})
+	}),
 	rule(debuffPattern, func(w []string, n []int, sk *EnemySkill) {
-		sk.Debuffs = append(sk.Debuffs, Debuff{Stat: w[1], Percent: n[2], Seconds: n[4]})
+		sk.Debuffs = append(sk.Debuffs, Debuff{Stat: w[1], Percent: n[2], Seconds: secondsOr(n[4])})
 	}),
 }
 
@@ -434,6 +635,15 @@ var (
 		"対象を20ノックバック",
 		"この技をした直後、もう1回この技をやる",
 		"物防を10%下げる(10秒)  ※物攻・魔攻・攻撃(両方)・物防・魔防・防御(両方)",
+		"通常攻撃しか使えないようにする(15秒) / HPを1にする",
+		"与ダメージの50%を回復 / 自身のHPを20%回復 / 敵全体のHPを30%回復",
+		"自身のHPを200減らす / 自身のHPを10%下げる",
+		"自身の物攻を100%上げる(30秒) / 自身の防御を50%下げる(15秒) / 敵全体の攻撃を30%上げる(15秒)",
+		"20秒カウンター(威力+25%)カウンター攻撃は剣撃で/対象:自分",
+		"物攻・魔攻を30%上げる(15秒)/対象:敵全体 / 最大HPの30%回復/対象:自分  ※「/対象:自分」「/対象:敵全体」でだれに使うかを書く",
+		"与えたダメージの1/2のHPを回復(最大100) / 最大HPを3/4にする / TPを0にする",
+		"無敵状態にする(20秒)/対象:自分 / 物防・魔防を1にする(20秒)、受けるダメージが10倍になる/対象:自分",
+		"剣撃の発動後だけ発動 / 残りHPが80%以上60%未満の時は発動しない / 残りHPが20%未満になった時に1回だけ発動",
 	}
 	PartyEffectExamples = []string{
 		"魔防を10%下げる(10秒) / 魔防を10%(全員なら5%)下げる(10秒)  ※物攻・魔攻・攻撃・物防・魔防・防御",

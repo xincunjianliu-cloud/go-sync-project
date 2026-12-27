@@ -43,7 +43,11 @@ func battleCommandLabel(cmd int) string {
 }
 
 // battleCommandEnabled は、いま選んで使えるか。使えないコマンドは灰色で描く。
+// 金縛りの間は「たたかう」だけ。
 func (s *BattleScene) battleCommandEnabled(cmd int) bool {
+	if p := s.waitingActor; p >= 0 && p < partySize && s.sealTimer[p] > 0 {
+		return cmd == cmdNormalAttack
+	}
 	switch cmd {
 	case cmdItem:
 		return s.hasAnyBattleUsableItem()

@@ -449,17 +449,25 @@ func effectStats(t EffectType) (stats []StatKind, isBuff bool, ok bool) {
 	return nil, false, false
 }
 
-func SumDebuffPercent(list []Debuff, t StatKind) int {
-	total := 0
+// Buffs and debuffs on the same stat do not add up: only the strongest one of
+// each counts, so using one again just makes it last longer. There is no cap on
+// either side; damage divides by defense, taken as at least 1, so lowering
+// defense by 100% makes hits enormous.
+
+// modifiedStat is base with up% and down% applied, never below 0.
+func modifiedStat(base, up, down int) int {
+	return max(int(float64(base)*(1.0+float64(up)/100.0-float64(down)/100.0)), 0)
+}
+
+// DebuffPercent is how much list lowers t: its strongest debuff.
+func DebuffPercent(list []Debuff, t StatKind) int {
+	strongest := 0
 	for _, d := range list {
 		if d.Type == t {
-			total += d.Percent
+			strongest = max(strongest, d.Percent)
 		}
 	}
-	if total > 80 {
-		total = 80
-	}
-	return total
+	return strongest
 }
 
 // TickDebuffSeconds counts down timed debuffs by dt seconds. It reuses list,
@@ -487,17 +495,15 @@ type Buff struct {
 	Cover   bool
 }
 
-func SumBuffPercent(list []Buff, t StatKind) int {
-	total := 0
+// BuffPercent is how much list raises t: its strongest buff.
+func BuffPercent(list []Buff, t StatKind) int {
+	strongest := 0
 	for _, b := range list {
 		if b.Type == t {
-			total += b.Percent
+			strongest = max(strongest, b.Percent)
 		}
 	}
-	if total > 80 {
-		total = 80
-	}
-	return total
+	return strongest
 }
 
 // TickBuffSeconds counts down timed buffs by dt seconds. Cover buffs have

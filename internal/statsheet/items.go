@@ -99,7 +99,7 @@ func (p *parser) items(s *sheet, gameItems []GameItem) []Item {
 		it.CT = p.num(s, r, "CT", label)
 		p.mpCT(s, r, label, 0, it.CT)
 		it.Field, it.Battle = p.itemPlace(s, r, label)
-		effects(p, s, r, label, itemEffectRules, &it)
+		effects(p, s, r, label, "効果", itemEffectRules, &it)
 		out = append(out, it)
 	}
 	for _, g := range gameItems {

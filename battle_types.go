@@ -72,6 +72,8 @@ type pendingEnemyHit struct {
 	target int
 	dmg    int
 	evaded bool
+	// noDamage is a skill that only brings its effects: no number, no flinch.
+	noDamage bool
 }
 
 type pendingPlayerHit struct {
@@ -88,6 +90,8 @@ type pendingPlayerHit struct {
 type rewindSnapshot struct {
 	valid           bool
 	playerHP        [partySize]int
+	playerMaxHP     [partySize]int
+	baseMaxHP       [partySize]int
 	playerBuffs     [partySize][]Buff
 	playerDebuffs   [partySize][]Debuff
 	partyATB        [partySize]float64
@@ -96,6 +100,7 @@ type rewindSnapshot struct {
 	counterBonus    [partySize]int
 	guardHPPercent  [partySize]int
 	guardCount      [partySize]int
+	sealTimer       [partySize]float64
 	waitStance      [partySize]bool
 	waitOrder       []int
 	waitCancelOrder []int
@@ -446,6 +451,21 @@ type EnemyUnit struct {
 	LastSkill     int
 	Drops         []ItemDrop
 	Debuffs       []Debuff
+	Buffs         []Buff
+	// CounterTimer is the remaining counter-stance time from the enemy's own
+	// skill; CounterSkill is what it answers with ("" = a normal attack).
+	CounterTimer float64
+	CounterBonus int
+	CounterSkill string
+	// InvincibleTimer > 0: party attacks do nothing. WeakTimer > 0: defenses
+	// are 1 if WeakDefToOne, and damage taken is multiplied by WeakTimes.
+	InvincibleTimer float64
+	WeakTimer       float64
+	WeakDefToOne    bool
+	WeakTimes       int
+	// OnceUsed holds the names of the once-a-battle skills already used (or
+	// skipped).
+	OnceUsed map[string]bool
 	// Scanned is set once みやぶる reveals this enemy's HP and weaknesses.
 	Scanned bool
 
@@ -541,12 +561,15 @@ type BattleScene struct {
 	enemyHitStopTimer float64
 	playerFlashTimer  [partySize]float64
 
-	pendingEnemyHits          []pendingEnemyHit
-	pendingEnemyHitTier       hitTier
-	pendingEnemySkillName     string
-	pendingEnemySkillEffects  []SkillEffect
-	pendingEnemyKnockback     float64
-	pendingEnemyIsAll         bool
+	pendingEnemyHits         []pendingEnemyHit
+	pendingEnemyHitTier      hitTier
+	pendingEnemySkillName    string
+	pendingEnemySkillEffects []SkillEffect
+	pendingEnemyKnockback    float64
+	pendingEnemyIsAll        bool
+	// pendingEnemySkill は出している技そのもの(通常攻撃なら空)。金縛りや、
+	// 使った敵・敵全体への効果をここから読む。
+	pendingEnemySkill         EnemySkill
 	enemyActionReturnPosition float64
 
 	damagePops []DamagePop
@@ -644,6 +667,12 @@ type BattleScene struct {
 	// charges on each party member.
 	guardHPPercent [partySize]int
 	guardCount     [partySize]int
+	// sealTimer is how much longer each party member can only use たたかう
+	// (金縛り).
+	sealTimer [partySize]float64
+	// baseMaxHP is the real max HP of the party members whose max HP an enemy
+	// skill lowered (0 = not lowered); restoreMaxHP puts it back.
+	baseMaxHP [partySize]int
 
 	// forceCrit makes the next rollDamage a guaranteed critical hit.
 	forceCrit bool

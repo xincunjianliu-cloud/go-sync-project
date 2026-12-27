@@ -41,20 +41,41 @@ const (
 	configPath           = "tools/genstats/config.json"
 )
 
-// skillEntryRe matches one generated enemySkillTable entry: its name and
-// its Chance, which genSkills always writes last on the same line.
-var skillEntryRe = regexp.MustCompile(`(?m)^\t"([^"]+)":\s*\{Name: .*Chance: (\d+)\},$`)
+var (
+	// skillEntryRe matches one generated enemySkillTable entry: its name and
+	// its Chance, which generateSkills always writes last on the same line.
+	skillEntryRe = regexp.MustCompile(`(?m)^\t"([^"]+)":\s*\{Name: .*Chance: (\d+)\},$`)
+	// skillRuleRe matches the fields of an entry that say when it is used.
+	skillRuleRe  = regexp.MustCompile(`, (MinHP|BelowHP|OnceBelow): (\d+)`)
+	skillAfterRe = regexp.MustCompile(`, After: "([^"]+)"`)
+)
 
 // loadGameSkills reads the skills already in enemy_skills_generated.go as
-// name → 発動条件 (%).
-func loadGameSkills(path string) (map[string]int, error) {
+// name → when it is used.
+func loadGameSkills(path string) (map[string]statsheet.SkillRule, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}
-	skills := map[string]int{}
-	for _, m := range skillEntryRe.FindAllSubmatch(data, -1) {
-		skills[string(m[1])], _ = strconv.Atoi(string(m[2]))
+	skills := map[string]statsheet.SkillRule{}
+	for _, m := range skillEntryRe.FindAllStringSubmatch(string(data), -1) {
+		var rule statsheet.SkillRule
+		rule.Chance, _ = strconv.Atoi(m[2])
+		for _, f := range skillRuleRe.FindAllStringSubmatch(m[0], -1) {
+			v, _ := strconv.Atoi(f[2])
+			switch f[1] {
+			case "MinHP":
+				rule.MinHP = v
+			case "BelowHP":
+				rule.BelowHP = v
+			case "OnceBelow":
+				rule.OnceBelow = v
+			}
+		}
+		if after := skillAfterRe.FindStringSubmatch(m[0]); after != nil {
+			rule.After = after[1]
+		}
+		skills[m[1]] = rule
 	}
 	if len(skills) == 0 {
 		return nil, fmt.Errorf("%s: no skills found in enemySkillTable", path)
@@ -210,6 +231,9 @@ func generateSkills(skills []statsheet.EnemySkill) ([]byte, error) {
 		if sk.Repeat {
 			b.WriteString(", Repeat: true")
 		}
+		if err := writeEnemySkillExtras(&b, sk); err != nil {
+			return nil, err
+		}
 		fmt.Fprintf(&b, ", Chance: %d},\n", sk.Chance)
 	}
 	b.WriteString("}\n")
@@ -218,6 +242,77 @@ func generateSkills(skills []statsheet.EnemySkill) ([]byte, error) {
 		return nil, fmt.Errorf("gofmt: %w (this is a bug in genstats)", err)
 	}
 	return out, nil
+}
+
+// writeEnemySkillExtras writes the fields only some skills have, in
+// EnemySkill's order, leaving out the ones that are not set.
+func writeEnemySkillExtras(b *strings.Builder, sk statsheet.EnemySkill) error {
+	num := func(field string, v int) {
+		if v != 0 {
+			fmt.Fprintf(b, ", %s: %d", field, v)
+		}
+	}
+	stats := func(field string, list []statsheet.StatEffect) error {
+		if len(list) == 0 {
+			return nil
+		}
+		fmt.Fprintf(b, ", %s: []SkillEffect{", field)
+		for i, e := range list {
+			consts := debuffConsts
+			if e.Up {
+				consts = buffConsts
+			}
+			c, ok := consts[e.Stat]
+			if !ok {
+				return fmt.Errorf("no EffectType for %q (up: %v)", e.Stat, e.Up)
+			}
+			if i > 0 {
+				b.WriteString(", ")
+			}
+			fmt.Fprintf(b, "{Type: %s, Percent: %d, Seconds: %d}", c, e.Percent, e.Seconds)
+		}
+		b.WriteString("}")
+		return nil
+	}
+	num("SealSeconds", sk.SealSeconds)
+	if sk.HPToOne {
+		b.WriteString(", HPToOne: true")
+	}
+	num("MaxHPPercent", sk.MaxHPPercent)
+	num("DrainNum", sk.DrainNum)
+	num("DrainDen", sk.DrainDen)
+	num("DrainMax", sk.DrainMax)
+	num("SelfHealPercent", sk.SelfHealPercent)
+	num("SelfLoss", sk.SelfLoss)
+	num("SelfLossPercent", sk.SelfLossPercent)
+	if err := stats("SelfEffects", sk.Self); err != nil {
+		return err
+	}
+	num("TeamHealPercent", sk.TeamHealPercent)
+	if err := stats("TeamEffects", sk.Team); err != nil {
+		return err
+	}
+	num("CounterSeconds", sk.CounterSeconds)
+	num("CounterBonus", sk.CounterBonus)
+	if sk.CounterSkill != "" {
+		fmt.Fprintf(b, ", CounterSkill: %q", sk.CounterSkill)
+	}
+	num("InvincibleSeconds", sk.InvincibleSeconds)
+	num("WeakSeconds", sk.WeakSeconds)
+	if sk.DefToOne {
+		b.WriteString(", DefToOne: true")
+	}
+	num("DamageTimes", sk.DamageTimes)
+	if sk.GaugeToZero {
+		b.WriteString(", GaugeToZero: true")
+	}
+	num("MinHP", sk.MinHP)
+	num("BelowHP", sk.BelowHP)
+	num("OnceBelow", sk.OnceBelow)
+	if sk.After != "" {
+		fmt.Fprintf(b, ", After: %q", sk.After)
+	}
+	return nil
 }
 
 func anySkills(rows []statsheet.Enemy) bool {

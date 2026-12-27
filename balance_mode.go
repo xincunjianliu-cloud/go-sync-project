@@ -273,14 +273,21 @@ func sheetPartySkillLevel(l statsheet.PartySkillLevel) SkillLevelData {
 	case l.Magic:
 		d.Element = ElemMagicNone
 	}
-	for _, e := range l.Effects {
+	d.Effects = sheetStatEffects(l.Effects)
+	return d
+}
+
+// sheetStatEffects は能力の上げ下げを、ゲームの効果にする。無ければnil。
+func sheetStatEffects(list []statsheet.StatEffect) []SkillEffect {
+	var out []SkillEffect
+	for _, e := range list {
 		t := sheetDebuffs[e.Stat]
 		if e.Up {
 			t = sheetBuffs[e.Stat]
 		}
-		d.Effects = append(d.Effects, SkillEffect{Type: t, Percent: e.Percent, PercentAll: e.PercentAll, Seconds: float64(e.Seconds)})
+		out = append(out, SkillEffect{Type: t, Percent: e.Percent, PercentAll: e.PercentAll, Seconds: float64(e.Seconds)})
 	}
-	return d
+	return out
 }
 
 // sheetEnemySkill は敵の技のシートの1行を、取り込み(tools/genstats)と同じ
@@ -290,6 +297,16 @@ func sheetEnemySkill(sk statsheet.EnemySkill) EnemySkill {
 		Name: sk.Name, Target: TargetSingle, Element: ElemPhysicalNone,
 		Power: sk.Power, MPCost: sk.MP, ReturnPosition: float64(100 - sk.CT),
 		Knockback: float64(sk.Knockback), Repeat: sk.Repeat, Chance: sk.Chance,
+		SealSeconds: float64(sk.SealSeconds), HPToOne: sk.HPToOne,
+		MaxHPPercent: sk.MaxHPPercent, DrainNum: sk.DrainNum, DrainDen: sk.DrainDen, DrainMax: sk.DrainMax,
+		SelfHealPercent: sk.SelfHealPercent,
+		SelfLoss:        sk.SelfLoss, SelfLossPercent: sk.SelfLossPercent, SelfEffects: sheetStatEffects(sk.Self),
+		TeamHealPercent: sk.TeamHealPercent, TeamEffects: sheetStatEffects(sk.Team),
+		CounterSeconds: float64(sk.CounterSeconds), CounterBonus: sk.CounterBonus, CounterSkill: sk.CounterSkill,
+		InvincibleSeconds: float64(sk.InvincibleSeconds),
+		WeakSeconds:       float64(sk.WeakSeconds), DefToOne: sk.DefToOne, DamageTimes: sk.DamageTimes,
+		GaugeToZero: sk.GaugeToZero,
+		MinHP:       sk.MinHP, BelowHP: sk.BelowHP, OnceBelow: sk.OnceBelow, After: sk.After,
 	}
 	if sk.All {
 		out.Target = TargetAll
@@ -533,9 +550,9 @@ func defaultBalanceEnemy() string {
 // gameSheetInfo はゲームに今入っている技。シートと照らし合わせるのに使う。
 // 味方の技の名前は、絵と音の表(partySkillSpriteRow)にあるもの。
 func gameSheetInfo() statsheet.Game {
-	game := statsheet.Game{EnemySkills: make(map[string]int, len(enemySkillTable)), Items: builtinItems}
+	game := statsheet.Game{EnemySkills: make(map[string]statsheet.SkillRule, len(enemySkillTable)), Items: builtinItems}
 	for name, sk := range enemySkillTable {
-		game.EnemySkills[name] = sk.Chance
+		game.EnemySkills[name] = statsheet.SkillRule{Chance: sk.Chance, MinHP: sk.MinHP, BelowHP: sk.BelowHP, OnceBelow: sk.OnceBelow, After: sk.After}
 	}
 	for i, rows := range partySkillSpriteRow {
 		names := slices.Collect(maps.Keys(rows))

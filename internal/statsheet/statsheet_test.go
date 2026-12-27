@@ -10,7 +10,7 @@ import (
 
 // game はゲームに今入っている技。敵の技は、敵の技のシートを読まないときに使う。
 var game = Game{
-	EnemySkills: map[string]int{"体当たり": 30, "噛みつき": 30},
+	EnemySkills: map[string]SkillRule{"体当たり": {Chance: 30}, "噛みつき": {Chance: 30}},
 	PartySkills: [PartySize][]string{{"スマッシュ", "みやぶる"}},
 }
 
@@ -109,6 +109,8 @@ func TestLoadSkillChances(t *testing.T) {
 		{"体当たり20%/噛みつき", []SkillUse{{"体当たり", 20}, {"噛みつき", 70}}},
 		{"体当たり（２０％）、噛みつき:5", []SkillUse{{"体当たり", 20}, {"噛みつき", 5}}},
 		{"体当たり　0%\n噛みつき 100%", []SkillUse{{"体当たり", 0}, {"噛みつき", 100}}},
+		{"体当たり 20% 噛みつき 10%", []SkillUse{{"体当たり", 20}, {"噛みつき", 10}}},
+		{"体当たり=20%、噛みつき 10", []SkillUse{{"体当たり", 20}, {"噛みつき", 10}}},
 	} {
 		files := sheets()
 		files["e"] = strings.Replace(files["e"], "体当たり、噛みつき", c.cell, 1)
@@ -145,8 +147,13 @@ func TestLoadProblems(t *testing.T) {
 		{"技の確率が100%こえ", "k", "30%,", "31%,", []string{"敵シート 2行目(スライム): 技の確率を足すと101%"}},
 		{"対象", "k", "115,単,", "115,横,", []string{"対象の「横」がわかりません(単 か 全)"}},
 		{"属性", "k", "単,物,", "単,火,", []string{"属性の「火」がわかりません(物 か 魔)"}},
+		{"対象が空", "k", "115,単,", "115,,", []string{"(体当たり): 対象が空です"}},
+		{"続きの技の元が無い", "k", "0,95,,", "0,95,無い技の発動後だけ発動,", []string{"「無い技」という技はありません"}},
+		{"使えるときが無い", "k", "0,95,,", "0,95,残りHPが20%以上80%未満の時は発動しない,", []string{"残りHPの書き方だと、使えるときがありません"}},
 		{"発動条件", "k", "30%,", "たまに,", []string{"発動条件の「たまに」は 70% のように"}},
 		{"CT", "k", "0,95,", "0,120,", []string{"CTは0〜100に"}},
+		{"倍率がマイナス", "k", "体当たり,115", "体当たり,-1", []string{"倍率は0以上に"}},
+		{"カウンターの技が無い", "k", "0,95,,", "0,95,カウンター攻撃は無い技で,", []string{"カウンター攻撃の「無い技」という技はありません"}},
 		{"技名がかぶる", "k", "噛みつき,105", "体当たり,105", []string{"「体当たり」は2行目にもあります", "技の「噛みつき」はありません"}},
 		{"発動条件の列が無い", "k", "発動条件", "確率", []string{"敵シート 2行目(スライム): 技の「体当たり」の確率がありません", "技の「噛みつき」の確率がありません"}},
 		{"敵の技の列の確率", "e", "体当たり、噛みつき", "体当たり 101%、噛みつき", []string{"技の確率の「101%」は0〜100%に"}},
@@ -233,6 +240,93 @@ func TestLoadPartySkills(t *testing.T) {
 	}
 	if l := my[2]; l.HealSingle != 1.5 || l.HealAll != 0.5 || l.TGMPHealLevel != 4 || l.MPHealSingle != 10 || l.MPHealAll != 5 || !l.NonLethal {
 		t.Errorf("みやぶるLv3 = %+v", l)
+	}
+}
+
+// 敵の技だけの効果(使った敵・敵全体・金縛りなど)と、効果2の列、倍率0。
+func TestLoadEnemySkillEffects(t *testing.T) {
+	for _, c := range []struct {
+		text string
+		want EnemySkill
+	}{
+		{"物防・魔防を50%下げる(7秒)", EnemySkill{Debuffs: []Debuff{{"防御", 50, 7}}}},
+		{"与ダメージの50%を回復", EnemySkill{DrainNum: 50, DrainDen: 100}},
+		{"通常攻撃しか使えないようにする", EnemySkill{SealSeconds: EnemyTimedDefault}},
+		{"通常攻撃しか使えないようにする(8秒)", EnemySkill{SealSeconds: 8}},
+		{"自身のHPを200減らす", EnemySkill{SelfLoss: 200}},
+		{"自身のHPを10%下げる", EnemySkill{SelfLossPercent: 10}},
+		{"自身のHPを7%回復する", EnemySkill{SelfHealPercent: 7}},
+		{"敵全体のHPを30%回復", EnemySkill{TeamHealPercent: 30}},
+		{"HPを1にする", EnemySkill{HPToOne: true}},
+		{"敵全体の物攻・魔攻を30%上げる(15秒)", EnemySkill{Team: []StatEffect{{Stat: "攻撃", Up: true, Percent: 30, Seconds: 15}}}},
+		{"自身の物防・魔防を1000%下げる(15秒)", EnemySkill{Self: []StatEffect{{Stat: "防御", Percent: 1000, Seconds: 15}}}},
+		{"自身の物攻を100%上げる(30秒)、自身のHPの30%を減らす",
+			EnemySkill{SelfLossPercent: 30, Self: []StatEffect{{Stat: "物攻", Up: true, Percent: 100, Seconds: 30}}}},
+		{"自身をカウンター状態にする、物攻を50%上げる(15秒)カウンター攻撃は噛みつきで",
+			EnemySkill{CounterSeconds: EnemyTimedDefault, CounterSkill: "噛みつき", Self: []StatEffect{{Stat: "物攻", Up: true, Percent: 50, Seconds: 15}}}},
+		{"与えたダメージの1/2のHPを回復(最大100)", EnemySkill{DrainNum: 1, DrainDen: 2, DrainMax: 100}},
+		{"対象を通常攻撃しか使えないようにする(60秒)", EnemySkill{SealSeconds: 60}},
+		{"この技を使った直後、自身のHPを999減らす/対象:自分", EnemySkill{SelfLoss: 999}},
+		{"物攻・魔攻を60%上げる(15秒)/対象:敵全体", EnemySkill{Team: []StatEffect{{Stat: "攻撃", Up: true, Percent: 60, Seconds: 15}}}},
+		{"最大HPの30%回復する/対象:自分", EnemySkill{SelfHealPercent: 30}},
+		{"最大HPの30%回復／対象：敵全体", EnemySkill{TeamHealPercent: 30}},
+		{"最大HPの10%下げる/対象:自分", EnemySkill{SelfLossPercent: 10}},
+		{"対象:自分", EnemySkill{}},
+		{"物攻を50%下げる", EnemySkill{Debuffs: []Debuff{{"物攻", 50, EnemyTimedDefault}}}},
+		{"物攻・魔攻・魔防を20%下げる(15秒)", EnemySkill{Debuffs: []Debuff{{"攻撃", 20, 15}, {"魔防", 20, 15}}}},
+		{"20秒カウンター(威力+25%)カウンター攻撃は噛みつきで/対象:自分", EnemySkill{CounterSeconds: 20, CounterBonus: 25, CounterSkill: "噛みつき"}},
+		{"物防・魔防を1にする(20秒)、受けるダメージが10倍になる/対象:自分", EnemySkill{WeakSeconds: 20, DefToOne: true, DamageTimes: 10}},
+		{"無敵状態にする(20秒)/対象:自分", EnemySkill{InvincibleSeconds: 20}},
+		{"噛みつきの発動後だけ発動、最大HPを3/4にする", EnemySkill{After: "噛みつき", MaxHPPercent: 75}},
+		{"残りHPが80%未満の時は発動しない", EnemySkill{MinHP: 80}},
+		{"残りHPが80%以上60%未満の時は発動しない", EnemySkill{MinHP: 60, BelowHP: 80}},
+		{"残りHPが6%以上の時は発動しない", EnemySkill{BelowHP: 6}},
+		{"残りHPが20%未満になった時に1回だけ発動、TPを0にする、物防・魔防を30%上げる(180秒)/対象:自分",
+			EnemySkill{OnceBelow: 20, GaugeToZero: true, Self: []StatEffect{{Stat: "防御", Up: true, Percent: 30, Seconds: 180}}}},
+	} {
+		files := sheets()
+		files["k"] = "技名,倍率,対象,属性,MP,CT,効果,効果2\n体当たり,0,単,物,0,95,対象を5ノックバック," + c.text + "\n噛みつき,1,単,物,0,0,,\n"
+		files["e"] = strings.Replace(files["e"], "体当たり、噛みつき", "体当たり 1%", 1)
+		d, err := load(files)
+		if err != nil {
+			t.Errorf("%s: %v", c.text, err)
+			continue
+		}
+		c.want.Name, c.want.CT, c.want.Knockback = "体当たり", 95, 5
+		if len(d.Unsupported) > 0 || !reflect.DeepEqual(d.EnemySkills[0], c.want) {
+			t.Errorf("%s: %+v\nwant %+v (unsupported %q)", c.text, d.EnemySkills[0], c.want, d.Unsupported)
+		}
+	}
+}
+
+// 「対象」が空で「対象:自分」とある技は味方を攻撃しない(倍率は0になる)。
+// 「スマッシュ」は「スマッシュ=Ω」のこと。技名が数字や「=」入りでも、技の列を
+// 読める。続きの技と1回だけの技には%が要らず、残りHPで分かれた技の確率は
+// 別々に足す。
+func TestLoadBossStyleSkills(t *testing.T) {
+	files := sheets()
+	files["k"] = "技名,倍率,対象,属性,MP,CT,効果,効果2\n" +
+		"構え,200,,物,0,80,,20秒カウンター(威力+25%)カウンター攻撃はスマッシュで/対象:自分\n" +
+		"スマッシュ=Ω,150,単,物,0,80,,残りHPが80%未満の時は発動しない\n" +
+		"5,0,,物,0,40,,残りHPが80%以上6%未満の時は発動しない/対象:自分\n" +
+		"4,0,,物,0,40,,5の発動後だけ発動/対象:自分\n" +
+		"割れた…！,0,,物,0,0,,残りHPが6%未満になった時に1回だけ発動/対象:自分\n" +
+		"抵抗,10,単,物,0,30,,残りHPが6%以上の時は発動しない\n"
+	files["e"] = strings.Replace(files["e"], "体当たり、噛みつき", "スマッシュ=Ω 100%、5 100%、4、割れた…！、抵抗=100%", 1)
+	d, err := load(files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sk := d.EnemySkills[0]; sk.Power != 0 || sk.CounterSkill != "スマッシュ=Ω" || len(d.Unsupported) > 0 {
+		t.Errorf("構え = %+v (unsupported %q)", sk, d.Unsupported)
+	}
+	want := []SkillUse{{"スマッシュ=Ω", 100}, {"5", 100}, {"4", 0}, {"割れた…！", 0}, {"抵抗", 100}}
+	if !reflect.DeepEqual(d.Enemies[0].Skills, want) {
+		t.Errorf("技の列 = %v, want %v", d.Enemies[0].Skills, want)
+	}
+	files["e"] = strings.Replace(files["e"], "抵抗=100%", "抵抗 100%、構え 1%", 1)
+	if _, err := load(files); err == nil || !strings.Contains(err.Error(), "足すと101%") {
+		t.Errorf("同時に使える技の合計が100%%をこえたのに: %v", err)
 	}
 }
 

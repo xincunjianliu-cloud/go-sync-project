@@ -10,7 +10,6 @@ import (
 // 発動条件を足しても100%をこえないこと。
 func TestEnemySkillNamesExist(t *testing.T) {
 	check := func(owner string, uses []EnemySkillUse) {
-		total := 0
 		for _, u := range uses {
 			if _, ok := enemySkillTable[u.Name]; !ok {
 				t.Errorf("%s の技「%s」がenemySkillTableにありません", owner, u.Name)
@@ -18,10 +17,33 @@ func TestEnemySkillNamesExist(t *testing.T) {
 			if u.Chance < 0 || u.Chance > 100 {
 				t.Errorf("%s の技「%s」の確率が%d%%", owner, u.Name, u.Chance)
 			}
-			total += u.Chance
 		}
-		if total > 100 {
-			t.Errorf("%s の技の発動条件の合計が%d%%", owner, total)
+		// 続きの技は、元の技といっしょに持たせる。残りHPのどこでも、
+		// 確率で選ぶ技の合計は100%まで。
+		skills := enemySkillList(uses)
+		for _, sk := range skills {
+			if sk.After != "" && !slices.ContainsFunc(skills, func(o EnemySkill) bool { return o.Name == sk.After }) {
+				t.Errorf("%s の「%s」は、元の「%s」を持っていないので出ない", owner, sk.Name, sk.After)
+			}
+		}
+		for name, sk := range enemySkillTable {
+			has := func(n string) bool {
+				return slices.ContainsFunc(skills, func(o EnemySkill) bool { return o.Name == n })
+			}
+			if sk.After != "" && has(sk.After) && !has(name) {
+				t.Errorf("%s は「%s」の続きの「%s」を持っていない", owner, sk.After, name)
+			}
+		}
+		for hp := 1; hp <= 100; hp++ {
+			total := 0
+			for _, sk := range skills {
+				if sk.random() && sk.usableAt(hp, 100) {
+					total += sk.Chance
+				}
+			}
+			if total > 100 {
+				t.Errorf("%s の技の発動条件の合計が%d%%(残りHP%d%%)", owner, total, hp)
+			}
 		}
 	}
 	for _, e := range EnemyDatabase {
@@ -32,11 +54,14 @@ func TestEnemySkillNamesExist(t *testing.T) {
 	}
 }
 
-// 敵の技は必ずダメージを持つこと(威力0だと「0」のダメージ表示が出る)。
-func TestEnemySkillsDealDamage(t *testing.T) {
+// 技の表の中身がおかしくないこと。カウンターで出す技も表にあること。
+func TestEnemySkillTableValid(t *testing.T) {
 	for name, sk := range enemySkillTable {
-		if sk.Power <= 0 {
-			t.Errorf("技「%s」の威力が0以下です", name)
+		if sk.Power < 0 {
+			t.Errorf("技「%s」の威力がマイナスです", name)
+		}
+		if sk.CounterSkill != "" && enemySkillTable[sk.CounterSkill].Power <= 0 {
+			t.Errorf("技「%s」のカウンターの「%s」が攻撃の技ではありません", name, sk.CounterSkill)
 		}
 		if sk.Name != name {
 			t.Errorf("技「%s」のNameが「%s」", name, sk.Name)
@@ -51,18 +76,19 @@ func TestPickEnemySkill(t *testing.T) {
 		{0, 0, 1}, {0, 69, 1}, {5, 70, 2}, {5, 89, 2}, {5, 90, 0}, {5, 99, 0},
 		{4, 70, 0}, // MP不足
 	} {
-		if got := pickEnemySkill(skills, c.mp, c.roll, 0); got != c.want {
+		if got := pickEnemySkill(&EnemyUnit{HP: 10, MaxHP: 10, MP: c.mp, Skills: skills}, c.roll); got != c.want {
 			t.Errorf("pickEnemySkill(mp=%d, roll=%d) = %d, want %d", c.mp, c.roll, got, c.want)
 		}
 	}
-	if got := pickEnemySkill(nil, 0, 0, 0); got != 0 {
+	if got := pickEnemySkill(&EnemyUnit{HP: 10, MaxHP: 10}, 0); got != 0 {
 		t.Errorf("技なし = %d", got)
 	}
-	// 前の番に使った技は通常攻撃になる。ほかの技は使える。
-	if got := pickEnemySkill(skills, 5, 0, 1); got != 0 {
+	// ボスが前の番に使った技は通常攻撃になる。ほかの技は使える。
+	boss := &EnemyUnit{HP: 10, MaxHP: 10, MP: 5, Skills: skills, NoRepeatSkill: true, LastSkill: 1}
+	if got := pickEnemySkill(boss, 0); got != 0 {
 		t.Errorf("前と同じ技 = %d", got)
 	}
-	if got := pickEnemySkill(skills, 5, 70, 1); got != 2 {
+	if got := pickEnemySkill(boss, 70); got != 2 {
 		t.Errorf("前とちがう技 = %d", got)
 	}
 }
@@ -147,6 +173,63 @@ func TestEnemySkillReturnPositionFromCT(t *testing.T) {
 		}
 		if strings.ContainsAny(name, "、, /") {
 			t.Errorf("技「%s」の名前に区切りの文字がある", name)
+		}
+	}
+}
+
+// bossPicks は、ボスの残りHPを1000分のhpにして1回ずつ番を回し、出した技の名前を返す。
+func bossPicks(t *testing.T, key string, hps []int, roll int) []string {
+	t.Helper()
+	e := newEnemyUnit(&Game{}, key, BossDatabase[key])
+	e.MaxHP = 1000
+	var out []string
+	for _, hp := range hps {
+		e.HP = hp
+		e.LastSkill = pickEnemySkill(&e, roll)
+		name := ""
+		if e.LastSkill > 0 {
+			name = e.Skills[e.LastSkill-1].Name
+		}
+		out = append(out, name)
+	}
+	return out
+}
+
+// 続きの技は、元の技の次の番に必ず出る。
+func TestBossSkillChains(t *testing.T) {
+	for _, c := range []struct {
+		boss string
+		roll int
+		want []string
+	}{
+		{"boss_1", 0, []string{"一度目のノック", "二度目のノック", "三度目のノック", "一度目のノック"}},
+		{"boss_2", 20, []string{"胃液生産", "胃液放射", "胃液生産"}},
+		{"boss_3", 50, []string{"運命の宣告", "運命の呪音", "運命の宣告"}},
+	} {
+		if got := bossPicks(t, c.boss, slices.Repeat([]int{1000}, len(c.want)), c.roll); !slices.Equal(got, c.want) {
+			t.Errorf("%s: %v, want %v", c.boss, got, c.want)
+		}
+	}
+}
+
+// ボス4は残りHPで使う技が変わる。
+func TestBoss4Phases(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		hps  []int
+		roll int
+		want []string
+	}{
+		{"段階の境目", []int{1000, 799, 599, 399}, 0, []string{"スマッシュ=Ω", "ヒャッコルマジック=Ω", "エレクトロパンチ=Ω", "アックスメテオ=Ω"}},
+		{"ちょうど80%・60%・40%・20%", []int{800, 600, 400, 200}, 0, []string{"スマッシュ=Ω", "ヒャッコルマジック=Ω", "エレクトロパンチ=Ω", "アックスメテオ=Ω"}},
+		{"カウントダウン", []int{199, 190, 180, 170, 160, 150, 140, 130}, 99, []string{"空白の時間", "5", "4", "3", "2", "1", "万物を裏返す禁断の鏡世界", "5"}},
+		{"6%ちょうどはまだ前の段階", []int{199, 60, 59}, 0, []string{"空白の時間", "絶望の硝子", "鏡が割れた…！"}},
+		{"カウントダウンの途中で6%未満", []int{199, 190, 180, 50, 40, 30}, 99, []string{"空白の時間", "5", "4", "鏡が割れた…！", "抵抗", "抵抗"}},
+		{"一気に6%未満なら空白の時間はとばす", []int{300, 50, 40, 100, 30}, 0, []string{"アックスメテオ=Ω", "鏡が割れた…！", "抵抗", "絶望の硝子", "抵抗"}},
+		{"同じ技は続けて使わない", []int{1000, 1000, 1000}, 0, []string{"スマッシュ=Ω", "", "スマッシュ=Ω"}},
+	} {
+		if got := bossPicks(t, "boss_4", c.hps, c.roll); !slices.Equal(got, c.want) {
+			t.Errorf("%s: %v, want %v", c.name, got, c.want)
 		}
 	}
 }

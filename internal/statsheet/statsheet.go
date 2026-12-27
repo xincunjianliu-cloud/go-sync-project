@@ -75,9 +75,9 @@ type Data struct {
 
 // Game はゲームに今入っているもの。技のシートを照らし合わせるのに使う。
 type Game struct {
-	// EnemySkills は敵の技の名前→発動条件の%(0なら無し)。敵の技のシートを読まない
+	// EnemySkills は敵の技の名前→いつ使うかの決まり。敵の技のシートを読まない
 	// とき、敵とボスの技の列をこれと照らし合わせる。
-	EnemySkills map[string]int
+	EnemySkills map[string]SkillRule
 	// PartySkills はキャラごとの技の名前。技の絵・音・セーブデータが名前で
 	// つながっているので、味方の技のシートはちょうどこの技を並べる。
 	PartySkills [PartySize][]string
@@ -160,13 +160,13 @@ func Load(cfg Config, fetch func(source string) ([]byte, error), game Game) (*Da
 		}
 	}
 
-	p := &parser{skillChance: game.EnemySkills}
+	p := &parser{skillRules: game.EnemySkills}
 	d := &Data{}
 	if cfg.EnemySkillsURL != "" {
 		d.EnemySkills = p.enemySkills(p.open(names[4], files[4], enemySkillColumns))
-		p.skillChance = map[string]int{}
+		p.skillRules = map[string]SkillRule{}
 		for _, sk := range d.EnemySkills {
-			p.skillChance[sk.Name] = sk.Chance
+			p.skillRules[sk.Name] = sk.rule()
 		}
 		if d.EnemySkills == nil {
 			p.skillsBroken = true
@@ -205,7 +205,7 @@ func Load(cfg Config, fetch func(source string) ([]byte, error), game Game) (*Da
 }
 
 type parser struct {
-	skillChance map[string]int // 技の名前→発動条件の%(0なら無し)
+	skillRules map[string]SkillRule // 技の名前→いつ使うかの決まり(Chance が-1なら書きまちがい)
 	// skillsBroken は敵の技のシートそのものが読めなかったとき。技の列の
 	// 名前を1つずつ「ありません」と言わないようにする。
 	skillsBroken bool
@@ -516,43 +516,48 @@ func (p *parser) element(s *sheet, r row, label string) string {
 var (
 	skillChanceRe       = regexp.MustCompile(`^(\d+)%?$`)
 	skillWithChanceRe   = regexp.MustCompile(`^(.+?)(\d+)%$`)
-	skillCellSeparators = ",、/ 　\t\n:：()="
+	skillCellSeparators = " 　\t:：()"
 )
 
 // skills は技のマスを読む。技名の後ろに、その敵がその技を使う確率を
 // 「粉砕撃 30%、火炎放射 15%」のように書く。区切りは , ， 、 / と空白。
 // 「粉砕撃30%」「粉砕撃(30%)」「粉砕撃:30%」でもよい。%を書かない技は
-// 敵の技のタブの発動条件を使う。確率を足して100をこえると、通常攻撃の
-// 分が無くなるのでまちがい。
+// 敵の技のタブの発動条件を使う。続きの技と1回だけの技は確率を使わないので、
+// %は無くてもよい。確率を足して100をこえると、通常攻撃の分が無くなるので
+// まちがい(残りHPで使う技が変わるなら、同時に使える技だけを足す)。
 func (p *parser) skills(s *sheet, r row, label string) []SkillUse {
-	words := strings.FieldsFunc(halfWidth.Replace(s.get(r, "技")), func(c rune) bool {
-		return strings.ContainsRune(skillCellSeparators, c)
-	})
 	type entry struct {
 		name   string
 		chance int // -1 なら%を書いていない
 	}
 	var entries []entry
-	for _, w := range words {
-		if m := skillChanceRe.FindStringSubmatch(w); m != nil {
-			if len(entries) == 0 || entries[len(entries)-1].chance >= 0 {
-				p.add("%s %d行目(%s): 技の列の「%s」の前に技名がありません(「粉砕撃 30%%」のように書きます)", s.name, r.line, label, w)
+	cell := halfWidth.Replace(s.get(r, "技"))
+	for _, chunk := range strings.FieldsFunc(cell, func(c rune) bool { return strings.ContainsRune(",、/\n", c) }) {
+		words := strings.FieldsFunc(chunk, func(c rune) bool { return strings.ContainsRune(skillCellSeparators, c) })
+		for i, w := range words {
+			if m := skillChanceRe.FindStringSubmatch(w); m != nil {
+				waiting := len(entries) > 0 && entries[len(entries)-1].chance < 0
+				if waiting && (i > 0 || strings.HasSuffix(w, "%")) {
+					entries[len(entries)-1].chance = p.skillPercent(s, r, label, m[1])
+					continue
+				}
+				// 「5」のような数字だけの技名もある。
+				if _, known := p.skillRules[w]; !known {
+					p.add("%s %d行目(%s): 技の列の「%s」の前に技名がありません(「粉砕撃 30%%」のように書きます)", s.name, r.line, label, w)
+					continue
+				}
+			} else if m := skillWithChanceRe.FindStringSubmatch(w); m != nil {
+				entries = append(entries, entry{strings.TrimRight(m[1], "="), p.skillPercent(s, r, label, m[2])})
 				continue
 			}
-			entries[len(entries)-1].chance = p.skillPercent(s, r, label, m[1])
-			continue
+			entries = append(entries, entry{strings.TrimRight(w, "="), -1})
 		}
-		if m := skillWithChanceRe.FindStringSubmatch(w); m != nil {
-			entries = append(entries, entry{m[1], p.skillPercent(s, r, label, m[2])})
-			continue
-		}
-		entries = append(entries, entry{w, -1})
 	}
 
 	var out []SkillUse
-	total := 0
+	var rules []SkillRule
 	for _, e := range entries {
-		def, ok := p.skillChance[e.name]
+		rule, ok := p.skillRules[e.name]
 		if !ok {
 			if !p.skillsBroken {
 				p.add("%s %d行目(%s): 技の「%s」はありません(敵の技のタブの技名で書きます)", s.name, r.line, label, e.name)
@@ -560,18 +565,30 @@ func (p *parser) skills(s *sheet, r row, label string) []SkillUse {
 			continue
 		}
 		chance := e.chance
-		if chance < 0 {
-			if def < 0 {
+		if !rule.random() {
+			chance = 0
+		} else if chance < 0 {
+			if rule.Chance < 0 {
 				continue // 発動条件の書きまちがいはもう言ってある
 			}
-			if def == 0 {
+			if rule.Chance == 0 {
 				p.add("%s %d行目(%s): 技の「%s」の確率がありません(「%s 30%%」のように書きます)", s.name, r.line, label, e.name, e.name)
 				continue
 			}
-			chance = def
+			chance = rule.Chance
 		}
 		out = append(out, SkillUse{Name: e.name, Chance: chance})
-		total += chance
+		rules = append(rules, rule)
+	}
+	total := 0
+	for hp := 1; hp <= 100; hp++ {
+		sum := 0
+		for i, rule := range rules {
+			if rule.usableAt(hp) {
+				sum += out[i].Chance
+			}
+		}
+		total = max(total, sum)
 	}
 	if total > 100 {
 		p.add("%s %d行目(%s): 技の確率を足すと%d%%で、100%%をこえています(残りが通常攻撃になります)", s.name, r.line, label, total)

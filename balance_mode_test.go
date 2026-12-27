@@ -61,11 +61,33 @@ func builtinSheet() *statsheet.Data {
 	for stat, e := range sheetDebuffs {
 		stats[e] = stat
 	}
+	ups := map[EffectType]string{}
+	for stat, e := range sheetBuffs {
+		ups[e] = stat
+	}
+	statEffects := func(list []SkillEffect) []statsheet.StatEffect {
+		var out []statsheet.StatEffect
+		for _, e := range list {
+			stat, up := ups[e.Type]
+			if !up {
+				stat = stats[e.Type]
+			}
+			out = append(out, statsheet.StatEffect{Stat: stat, Up: up, Percent: e.Percent, Seconds: int(e.Seconds)})
+		}
+		return out
+	}
 	for _, name := range slices.Sorted(maps.Keys(enemySkillTable)) {
 		sk := enemySkillTable[name]
 		row := statsheet.EnemySkill{
 			Name: name, Power: sk.Power, All: sk.Target == TargetAll, Magic: sk.Element == ElemMagicNone,
 			MP: sk.MPCost, CT: 100 - int(sk.ReturnPosition), Knockback: int(sk.Knockback), Repeat: sk.Repeat, Chance: sk.Chance,
+			SealSeconds: int(sk.SealSeconds), HPToOne: sk.HPToOne, MaxHPPercent: sk.MaxHPPercent,
+			DrainNum: sk.DrainNum, DrainDen: sk.DrainDen, DrainMax: sk.DrainMax,
+			SelfHealPercent: sk.SelfHealPercent, SelfLoss: sk.SelfLoss, SelfLossPercent: sk.SelfLossPercent,
+			TeamHealPercent: sk.TeamHealPercent, Self: statEffects(sk.SelfEffects), Team: statEffects(sk.TeamEffects),
+			CounterSeconds: int(sk.CounterSeconds), CounterBonus: sk.CounterBonus, CounterSkill: sk.CounterSkill,
+			InvincibleSeconds: int(sk.InvincibleSeconds), WeakSeconds: int(sk.WeakSeconds), DefToOne: sk.DefToOne, DamageTimes: sk.DamageTimes,
+			GaugeToZero: sk.GaugeToZero, MinHP: sk.MinHP, BelowHP: sk.BelowHP, OnceBelow: sk.OnceBelow, After: sk.After,
 		}
 		for _, e := range sk.Effects {
 			row.Debuffs = append(row.Debuffs, statsheet.Debuff{Stat: stats[e.Type], Percent: e.Percent, Seconds: int(e.Seconds)})

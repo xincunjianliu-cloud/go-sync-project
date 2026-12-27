@@ -219,7 +219,8 @@ func TestSheetWithoutDropColumns(t *testing.T) {
 func TestItemSheetProblems(t *testing.T) {
 	keepStatTables(t)
 	items := string(itemSheetCSV())
-	drops := gameDropCells()
+	// ゲームのドロップは取り込みで変わるので、テスト用に決めたものを使う。
+	drops := map[string]dropCell{"スライム1": {"絆創膏", "100%", ""}, "boss_1": {"絆創膏", "100%", ""}}
 	enemies, bosses := string(sheetWithDrops(t, "enemies.csv", drops)), string(sheetWithDrops(t, "bosses.csv", drops))
 	for _, tt := range []struct {
 		name                   string

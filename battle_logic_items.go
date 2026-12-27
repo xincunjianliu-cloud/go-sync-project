@@ -181,6 +181,7 @@ func (s *BattleScene) applyItemToTargetInBattle(def ItemDef, target int) bool {
 	_, _, applied := applyItemEffect(s.game, def, target)
 	if def.CureDebuff {
 		s.PlayerDebuffs[target] = nil
+		s.sealTimer[target] = 0
 	}
 	// 数字は、満タンで切り捨てた分も含めたアイテムの回復量を出す。
 	displayHPHeal := def.HealHP + s.game.PlayerMaxHP[target]*def.HealHPPercent/100

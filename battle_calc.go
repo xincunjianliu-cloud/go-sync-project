@@ -200,9 +200,9 @@ func (s *BattleScene) rollSkillDamage(actor int, skillIdx int, lv int, isAll boo
 	resist := [elementalTypeCount]int{}
 	if targetSlot >= 0 && targetSlot < len(s.enemies) {
 		resist = s.enemies[targetSlot].ElementResist
-		s.forceCrit = data.CritVsDefDown && SumDebuffPercent(s.enemies[targetSlot].Debuffs, StatDef) > 0
+		s.forceCrit = data.CritVsDefDown && DebuffPercent(s.enemies[targetSlot].Debuffs, StatDef) > 0
 	}
-	return s.rollDamage(atkStat, float64(power), defStat, elementalDamageMultiplier(data.Element, resist), luck)
+	return s.enemyDamageTaken(targetSlot, s.rollDamage(atkStat, float64(power), defStat, elementalDamageMultiplier(data.Element, resist), luck))
 }
 
 func (s *BattleScene) rollDamage(atk float64, power float64, def float64, elementMultiplier float64, luck int) int {
@@ -247,11 +247,15 @@ func elementalDamageMultiplier(element Element, resistances [elementalTypeCount]
 }
 
 func (s *BattleScene) rollEnemySkillDamage(power int, element Element, target int) int {
+	return s.enemySkillDamageFrom(s.actingEnemySlot, power, element, target)
+}
+
+func (s *BattleScene) enemySkillDamageFrom(slot, power int, element Element, target int) int {
 	if power <= 0 {
 		return 0
 	}
 	magic := element != ElemPhysicalNone
-	atkStat := float64(s.effectiveEnemyAtk(s.actingEnemySlot, magic))
+	atkStat := float64(s.effectiveEnemyAtk(slot, magic))
 	defStat := float64(s.effectivePlayerDef(target, magic))
 	if defStat < 1 {
 		defStat = 1
@@ -288,9 +292,9 @@ func (s *BattleScene) effectiveMagicAtk(actor int) int {
 // applyPlayerStatMods applies party member actor's buffs and debuffs on
 // stat to base.
 func (s *BattleScene) applyPlayerStatMods(actor int, stat StatKind, base int) int {
-	down := SumDebuffPercent(s.PlayerDebuffs[actor], stat)
-	up := SumBuffPercent(s.PlayerBuffs[actor], stat)
-	return int(float64(base) * (1.0 + float64(up)/100.0 - float64(down)/100.0))
+	down := DebuffPercent(s.PlayerDebuffs[actor], stat)
+	up := BuffPercent(s.PlayerBuffs[actor], stat)
+	return modifiedStat(base, up, down)
 }
 
 // tgLevel is the synergy gauge level (1-5) as shown to the player.
@@ -315,6 +319,9 @@ func (s *BattleScene) effectiveEnemyDef(slot int, magic bool) int {
 		return 0
 	}
 	e := &s.enemies[slot]
+	if e.WeakTimer > 0 && e.WeakDefToOne {
+		return 1
+	}
 	var base int
 	var t StatKind
 	if magic {
@@ -324,8 +331,14 @@ func (s *BattleScene) effectiveEnemyDef(slot int, magic bool) int {
 		base = e.Def
 		t = StatDef
 	}
-	down := SumDebuffPercent(e.Debuffs, t)
-	return int(float64(base) * (1.0 - float64(down)/100.0))
+	return e.applyStatMods(t, base)
+}
+
+// applyStatMods applies the enemy's buffs and debuffs on stat to base.
+func (e *EnemyUnit) applyStatMods(stat StatKind, base int) int {
+	down := DebuffPercent(e.Debuffs, stat)
+	up := BuffPercent(e.Buffs, stat)
+	return modifiedStat(base, up, down)
 }
 
 func (s *BattleScene) effectiveEnemyAtk(slot int, magic bool) int {
@@ -337,8 +350,7 @@ func (s *BattleScene) effectiveEnemyAtk(slot int, magic bool) int {
 	if magic {
 		base, t = e.MagicAtk, StatMat
 	}
-	down := SumDebuffPercent(e.Debuffs, t)
-	return int(float64(base) * (1.0 - float64(down)/100.0))
+	return e.applyStatMods(t, base)
 }
 
 func (s *BattleScene) effectivePlayerDef(target int, magic bool) int {
@@ -404,9 +416,15 @@ func (s *BattleScene) tickTimedStatus(dt float64) {
 		if s.counterTimer[i] > 0 {
 			s.counterTimer[i] = max(s.counterTimer[i]-dt, 0)
 		}
+		s.sealTimer[i] = max(s.sealTimer[i]-dt, 0)
 	}
 	for i := range s.enemies {
-		s.enemies[i].Debuffs = TickDebuffSeconds(s.enemies[i].Debuffs, dt)
+		e := &s.enemies[i]
+		e.Buffs = TickBuffSeconds(e.Buffs, dt)
+		e.Debuffs = TickDebuffSeconds(e.Debuffs, dt)
+		e.CounterTimer = max(e.CounterTimer-dt, 0)
+		e.InvincibleTimer = max(e.InvincibleTimer-dt, 0)
+		e.WeakTimer = max(e.WeakTimer-dt, 0)
 	}
 }
 

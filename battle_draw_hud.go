@@ -253,7 +253,7 @@ var statIconOrder = [...]StatKind{StatAtk, StatMat, StatDef, StatMdf, StatLuk}
 // cancel out exactly.
 func (s *BattleScene) drawPartyStatIcons(screen *ebiten.Image, i int, x, y, alpha float64) {
 	for _, stat := range statIconOrder {
-		net := SumBuffPercent(s.PlayerBuffs[i], stat) - SumDebuffPercent(s.PlayerDebuffs[i], stat)
+		net := BuffPercent(s.PlayerBuffs[i], stat) - DebuffPercent(s.PlayerDebuffs[i], stat)
 		if net == 0 {
 			continue
 		}

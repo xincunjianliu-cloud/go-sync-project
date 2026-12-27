@@ -413,7 +413,7 @@ func (s *BattleScene) openPlayerMenu(actor int) {
 	s.pendingSynergy = false
 	s.commandTapArmed = false
 	s.commandIndex = s.lastCommandIndex[actor]
-	if s.commandIndex == cmdItem && !s.hasAnyBattleUsableItem() {
+	if s.sealTimer[actor] > 0 || s.commandIndex == cmdItem && !s.hasAnyBattleUsableItem() {
 		s.commandIndex = cmdNormalAttack
 	}
 	s.battlePhase = phasePlayerMenu
@@ -554,6 +554,7 @@ func (s *BattleScene) runPlayerCommand() {
 
 func (s *BattleScene) completeFlee() {
 	s.fleeSucceeded = true
+	s.restoreMaxHP()
 	s.balance.finish(s, balanceFled)
 	s.battleLog = "逃げきれた！"
 	s.battleLogTimer = 1.5
