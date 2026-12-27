@@ -62,6 +62,8 @@ func TestLoadEnemySkillTable(t *testing.T) {
 		{"対象=自分 効果1=自分のHP減 数1=100%", EnemySkill{SelfLossPercent: 100}},
 		{"対象=味方1人 物魔=魔 倍率=150 効果1=HP吸収 数1=50% 効果2=HP吸収の上限 数2=100HP",
 			EnemySkill{Power: 150, Magic: true, DrainNum: 1, DrainDen: 2, DrainMax: 100}},
+		{"対象=味方1人 物魔=物 倍率=150 効果1=HP吸収 数1=50% 効果2=HP吸収の上限 数2=80HP%",
+			EnemySkill{Power: 150, DrainNum: 1, DrainDen: 2, DrainMax: 80}},
 		{"対象=味方1人 物魔=物 倍率=150 効果1=HP吸収 数1=33.3%", EnemySkill{Power: 150, DrainNum: 1, DrainDen: 3}},
 		{"対象=味方1人 物魔=物 倍率=150 効果1=HP吸収 数1=12.5", EnemySkill{Power: 150, DrainNum: 1, DrainDen: 8}},
 		{"対象=味方全員 効果1=最大HPダウン 数1=25% 出し方=噛みつきの次", EnemySkill{All: true, MaxHPPercent: 75, After: "噛みつき"}},

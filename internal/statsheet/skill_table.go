@@ -79,6 +79,10 @@ var tableUnits = []string{"%", "HP", "MP", "秒", "回"}
 // よいが、その効果の単位unit(空なら単位なし)とちがうものはまちがいにする。
 func (p *parser) tableUnitCell(s *sheet, r row, key, label, name, unit string) string {
 	cell := halfWidth.Replace(s.get(r, key))
+	// %の形のマスに「80HP」と打つと、シートが「80HP%」にする。
+	if rest, ok := strings.CutSuffix(cell, "%"); ok && strings.TrimLeft(rest, "0123456789. ") != "" {
+		cell = rest
+	}
 	for _, u := range tableUnits {
 		num, ok := strings.CutSuffix(cell, u)
 		if !ok {
