@@ -68,9 +68,8 @@ type EnemySkill struct {
 	After          string
 
 	// Chance is the % chance per turn that the enemy picks this skill. What
-	// is left over of 100% across its skills is a normal attack. In
-	// enemySkillTable it is the 発動条件 default (0 = none); an enemy's own
-	// chance from its 技 column replaces it (enemySkillList).
+	// is left over of 100% across its skills is a normal attack. It comes from
+	// the enemy's 技 column (enemySkillList); enemySkillTable leaves it 0.
 	Chance int
 	// ReturnPosition is where the enemy's timeline icon reappears (0-100)
 	// after this skill is used, independent of the Speed stat (100 - CT).

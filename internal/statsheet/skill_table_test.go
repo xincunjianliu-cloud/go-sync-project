@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-// tableCSV は、列の名前と中身を「見出し=中身」で並べた行から、表の形のCSVを作る。
+// tableCSV は、列の名前と中身を「見出し=中身」で並べた行から、CSVを作る。
 func tableCSV(columns []column, rows ...string) string {
 	var b strings.Builder
 	for i, c := range columns {
@@ -32,11 +32,11 @@ func tableCSV(columns []column, rows ...string) string {
 	return b.String() + "\n"
 }
 
-// enemyTable は rows を敵の技のシート(表の形)にして読む。2つ目の技はいつも噛みつき。
+// enemyTable は rows を敵の技のシートにして読む。2つ目の技はいつも噛みつき。
 func enemyTable(row string) (*Data, error) {
 	files := sheets()
 	files["k"] = tableCSV(enemyTableColumns, "技名=体当たり CT=95 "+row, "技名=噛みつき 対象=味方1人 CT=0")
-	files["e"] = strings.Replace(files["e"], "体当たり、噛みつき", "体当たり 1%", 1)
+	files["e"] = strings.Replace(files["e"], enemySkillCell, "体当たり 1%", 1)
 	return load(files)
 }
 
@@ -58,8 +58,11 @@ func TestLoadEnemySkillTable(t *testing.T) {
 		{"対象=味方1人 物魔=物 倍率=100 効果1=自分の物攻アップ 数1=50 秒1=10 効果2=敵全員のHP回復 数2=5%",
 			EnemySkill{Power: 100, TeamHealPercent: 5, Self: []StatEffect{{Stat: "物攻", Up: true, Percent: 50, Seconds: 10}}}},
 		{"対象=自分 効果1=HP回復 数1=30%", EnemySkill{SelfHealPercent: 30}},
-		{"対象=敵全員 効果1=HP回復% 数1=30", EnemySkill{TeamHealPercent: 30}},
-		{"対象=自分 効果1=自分のHP減 数1=100%", EnemySkill{SelfLossPercent: 100}},
+		{"対象=敵全員 効果1=HP回復 数1=30", EnemySkill{TeamHealPercent: 30}},
+		// 自分のHP減は%でもHPの量でもよい。
+		{"対象=自分 効果1=自分のHP減 数1=10%", EnemySkill{SelfLossPercent: 10}},
+		{"対象=自分 効果1=自分のHP減 数1=９９９HP", EnemySkill{SelfLoss: 999}},
+		{"対象=自分 効果1=自分のHP減 数1=999HP%", EnemySkill{SelfLoss: 999}},
 		{"対象=味方1人 物魔=魔 倍率=150 効果1=HP吸収 数1=50% 効果2=HP吸収の上限 数2=100HP",
 			EnemySkill{Power: 150, Magic: true, DrainNum: 1, DrainDen: 2, DrainMax: 100}},
 		{"対象=味方1人 物魔=物 倍率=150 効果1=HP吸収 数1=50% 効果2=HP吸収の上限 数2=80HP%",
@@ -105,7 +108,9 @@ func TestLoadEnemySkillTableProblems(t *testing.T) {
 		{"対象=敵全員 効果1=HPを1にする", "「HPを1にする」は、対象が敵全員だと使えません"},
 		{"対象=味方1人 効果1=HP吸収 数1=50", "倍率のある技で"},
 		// 単位が、その効果のものとちがう。
-		{"対象=自分 効果1=自分のHP減 数1=999HP", "「自分のHP減」の 数1 は「999HP」ではなく「999%」のように"},
+		{"対象=自分 効果1=自分のHP減 数1=999", "「自分のHP減」の 数1 は「999%」か「999HP」のように、単位も"},
+		{"対象=自分 効果1=自分のHP減 数1=5MP", "「自分のHP減」の 数1 は「5MP」ではなく「5%」のように"},
+		{"対象=自分 効果1=自分のHP減", "「自分のHP減」の 数1 を1以上に"},
 		{"対象=味方1人 物魔=物 倍率=150 効果1=HP吸収 数1=50% 効果2=HP吸収の上限 数2=10%", "「HP吸収の上限」の 数2 は「10%」ではなく「10HP」のように"},
 		{"対象=自分 効果1=無敵 秒1=2回", "「無敵」の 秒1 は「2回」ではなく「2秒」のように"},
 		{"対象=自分 効果1=カウンター:無い技 秒1=10", "「無い技」という技はありません"},
@@ -161,6 +166,64 @@ func TestLoadPartySkillTable(t *testing.T) {
 	}
 }
 
+// 上で使っていない味方の技の効果。
+func TestLoadPartySkillTableEffects(t *testing.T) {
+	for _, c := range []struct {
+		row  string
+		want PartySkillLevel
+	}{
+		{"対象=自分 効果1=カウンター 数1=25% 秒1=20 効果2=かばう 秒2=3回", PartySkillLevel{Target: TargetSelf, CounterSeconds: 20, CounterBonus: 25, CoverCount: 3}},
+		{"対象=味方1人 効果1=復活HP 数1=25% 効果2=物攻アップ 数2=30 秒2=10", PartySkillLevel{Target: TargetSingle, Ally: true, ReviveHPPercent: 25,
+			Effects: []StatEffect{{Stat: "物攻", Up: true, Percent: 30, Seconds: 10}}}},
+		{"対象=敵1人 物魔=物 倍率=200 効果1=MP吸収 数1=5% 効果2=MP吸収の上限 数2=10MP", PartySkillLevel{Target: TargetSingle, PowerSingle: 200, DrainPercent: 5, DrainMax: 10}},
+		{"対象=自分 効果1=即死ふせぎHP 数1=10% 秒1=1回", PartySkillLevel{Target: TargetSelf, GuardHPPercent: 10, GuardCount: 1}},
+		{"対象=敵全員 物魔=魔 全員=200 効果1=TG5で倍率 全員1=300% 効果2=倒せない", PartySkillLevel{Target: TargetAll, Magic: true, PowerAll: 200,
+			TGPowerLevel: 5, TGPowerAll: 300, NonLethal: true}},
+		{"対象=敵1人 物魔=物 倍率=100 効果1=物防ダウン中なら会心 効果2=調べる", PartySkillLevel{Target: TargetSingle, PowerSingle: 100, CritVsDefDown: true, Scan: true}},
+	} {
+		files := sheets()
+		files["s"] = partyTable("対象=自分", "対象=自分", c.row)
+		d, err := load(files)
+		if err != nil {
+			t.Errorf("%s: %v", c.row, err)
+			continue
+		}
+		c.want.Element, c.want.CT, c.want.SP = "none", 70, 300
+		if got := d.PartySkills[0][0].Levels[2]; len(d.Unsupported) > 0 || !reflect.DeepEqual(got, c.want) {
+			t.Errorf("%s: %+v\nwant %+v (unsupported %q)", c.row, got, c.want, d.Unsupported)
+		}
+	}
+}
+
+// 技の名前とLvの行は、ゲームの技とちょうど合っていること。
+func TestLoadPartySkillRows(t *testing.T) {
+	for _, c := range []struct {
+		old, new string
+		want     []string
+	}{
+		{",みやぶる,1,", ",よく見る,1,", []string{"男1の技に「よく見る」はありません", "男1の「みやぶる」の行がありません"}},
+		{",,3,", ",,2,", []string{"男1のスマッシュ Lv2 は3行目にもあります", "「スマッシュ」の Lv3 の行がありません"}},
+		{",,3,", ",,4,", []string{"Lvの「4」は1〜3に", "「スマッシュ」の Lv3 の行がありません"}},
+	} {
+		files := sheets()
+		sheet := partyTable("対象=自分", "対象=自分", "対象=自分")
+		if !strings.Contains(sheet, c.old) {
+			t.Fatalf("%q が見つからない", c.old)
+		}
+		files["s"] = strings.Replace(sheet, c.old, c.new, 1)
+		_, err := load(files)
+		if err == nil {
+			t.Errorf("%q → %q: まちがいが出ない", c.old, c.new)
+			continue
+		}
+		for _, want := range c.want {
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("%q が出ていない:\n%v", want, err)
+			}
+		}
+	}
+}
+
 func TestLoadPartySkillTableProblems(t *testing.T) {
 	const lv1, lv2, lv3 = "対象=敵1人 物魔=物 倍率=100", "対象=敵全員 物魔=物 全員=100", "対象=自分"
 	for _, c := range []struct{ lv1, lv2, lv3, want string }{
@@ -169,6 +232,10 @@ func TestLoadPartySkillTableProblems(t *testing.T) {
 		{lv1, "対象=敵全員 物魔=物 倍率=100", lv3, "対象が全員の技に「倍率」の数は使えません"},
 		{lv1, "対象=敵1人か全員 物魔=物 倍率=100", lv3, "「倍率」と「全員」の両方に"},
 		{lv1, "対象=敵1人 倍率=100", lv3, "物魔が空です"},
+		{lv1 + " SP=30", lv2, lv3, "(男1のスマッシュLv1): SPはLv2から"},
+		{lv1, lv2 + " SP=", lv3, "(男1のスマッシュLv2): SPを1以上に"},
+		{lv1 + " 習得=", lv2, lv3, "(男1のスマッシュLv1): 習得 が空です"},
+		{lv1 + " 習得=51", lv2, lv3, "習得は1〜50に"},
 		{lv1, lv2, "対象=敵1人 効果1=物防ダウン 数1=10", "効果の物防に秒数を"},
 		{lv1, lv2, "対象=敵1人 効果1=MP吸収 数1=5", "MP吸収の上限 は、両方書いて"},
 		{lv1, lv2, "対象=敵1人 効果1=ノック+(TGごと) 数1=2%", "「ノック+(TGごと)」の 数1 は「2%」ではなく「2」のように"},
@@ -187,7 +254,7 @@ func TestLoadPartySkillTableProblems(t *testing.T) {
 	}
 }
 
-// ゲームがまだできない効果は、表の形でも Unsupported に出して読み進める。
+// ゲームがまだできない効果は、まちがいにせず Unsupported に出して読み進める。
 func TestTableUnsupportedEffects(t *testing.T) {
 	d, err := enemyTable("対象=味方1人 ノック=5 効果1=毒 数1=10 秒1=5 効果2=自分の魔攻アップ 数2=10 秒2=5")
 	if err != nil {
@@ -199,5 +266,14 @@ func TestTableUnsupportedEffects(t *testing.T) {
 	}
 	if !reflect.DeepEqual(d.Unsupported, want) || d.EnemySkills[0].Knockback != 5 {
 		t.Errorf("unsupported = %q, skill = %+v", d.Unsupported, d.EnemySkills[0])
+	}
+
+	files := sheets()
+	files["s"] = partyTable("対象=自分", "対象=自分", "対象=自分 効果1=魔攻アップ 数1=10 秒1=10")
+	if d, err = load(files); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"味方の技シート 4行目(男1のスマッシュLv3): 効果1の「魔攻アップ」はゲームがまだできません"}; !reflect.DeepEqual(d.Unsupported, want) {
+		t.Errorf("unsupported = %q", d.Unsupported)
 	}
 }

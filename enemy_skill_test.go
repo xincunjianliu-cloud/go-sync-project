@@ -7,7 +7,7 @@ import (
 )
 
 // 敵・ボスの技(スプレッドシートの技の列)が、すべてenemySkillTableにあり、
-// 発動条件を足しても100%をこえないこと。
+// 技の確率を足しても100%をこえないこと。
 func TestEnemySkillNamesExist(t *testing.T) {
 	check := func(owner string, uses []EnemySkillUse) {
 		for _, u := range uses {
@@ -42,7 +42,7 @@ func TestEnemySkillNamesExist(t *testing.T) {
 				}
 			}
 			if total > 100 {
-				t.Errorf("%s の技の発動条件の合計が%d%%(残りHP%d%%)", owner, total, hp)
+				t.Errorf("%s の技の確率の合計が%d%%(残りHP%d%%)", owner, total, hp)
 			}
 		}
 	}
@@ -69,7 +69,7 @@ func TestEnemySkillTableValid(t *testing.T) {
 	}
 }
 
-// 発動条件の%どおりに技を選び、残りは通常攻撃。MPが足りない技は通常攻撃。
+// 確率どおりに技を選び、残りは通常攻撃。MPが足りない技は通常攻撃。
 func TestPickEnemySkill(t *testing.T) {
 	skills := []EnemySkill{{Name: "a", Chance: 70}, {Name: "b", Chance: 20, MPCost: 5}}
 	for _, c := range []struct{ mp, roll, want int }{
@@ -93,7 +93,7 @@ func TestPickEnemySkill(t *testing.T) {
 	}
 }
 
-// 敵の技は、その敵の技の列の確率を使う(技の表の発動条件ではない)。
+// 敵の技は、その敵の技の列の確率を使う。
 func TestEnemySkillListUsesEnemyChance(t *testing.T) {
 	var name string
 	for n := range enemySkillTable {

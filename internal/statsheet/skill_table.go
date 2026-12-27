@@ -1,8 +1,6 @@
 package statsheet
 
 import (
-	"bytes"
-	"encoding/csv"
 	"math"
 	"regexp"
 	"slices"
@@ -10,9 +8,8 @@ import (
 	"strings"
 )
 
-// 敵の技・味方の技のシートの、表の形(効果を「効果1・数1・秒1」のように
-// 1マスに1つの数字で書く形)の読み取り。効果を文で書く前の形は skills.go。
-// どちらの形かは見出しで見分ける。
+// 敵の技・味方の技のシートの1行の読み取り。効果は「効果1・数1・秒1」のように、
+// 1マスに1つの数字で書く。
 
 var (
 	tableEffectSlots = []string{"1", "2", "3"} // 3組目の列は無くてもよい
@@ -36,22 +33,6 @@ func optionalCols(keys ...string) []column {
 		out[i].optional = true
 	}
 	return out
-}
-
-// openSkills は技のシートを、見出しに合う形(textが前の形、tableが表の形)で開く。
-func (p *parser) openSkills(name string, data []byte, text, table []column) *sheet {
-	header, _ := csv.NewReader(bytes.NewReader(bytes.TrimPrefix(data, []byte("\xef\xbb\xbf")))).Read()
-	isTable := slices.ContainsFunc(header, func(h string) bool {
-		return slices.Contains([]string{"効果1", "数1", "秒1"}, headerName(h))
-	})
-	if !isTable {
-		return p.open(name, data, text)
-	}
-	s := p.open(name, data, table)
-	if s != nil {
-		s.table = true
-	}
-	return s
 }
 
 // tableNum は空なら0の、0以上の整数の列を読む。「30%」と書いてもよい。
@@ -113,6 +94,7 @@ type tableKind struct {
 	num, sec       tableNeed
 	amount         string // 数が%ではない効果の単位(HP・MP・noUnit)
 	times          bool   // 秒の列に、秒ではなく回数を書く
+	either         bool   // 数は%でもHPの量でもよい(わかるように単位が要る)
 }
 
 const noUnit = "単位なし"
@@ -132,17 +114,18 @@ func (k tableKind) units() (num, sec string) {
 }
 
 // tableCell は表の1組の効果。all は全員に使ったときの数。exact は HP吸収 の
-// 小数のままの%(numは切り上げ)。
+// 小数のままの%(numは切り上げ)。flat は、either の数がHPの量のとき。
 type tableCell struct {
 	tableKind
 	slot          string
 	num, all, sec int
 	exact         float64
+	flat          bool
 }
 
 var (
 	enemyTableKinds = []tableKind{
-		{kind: "全能力ダウン", num: needed, sec: needed}, {kind: "HP回復", num: needed}, {kind: "自分のHP減", num: needed},
+		{kind: "全能力ダウン", num: needed, sec: needed}, {kind: "HP回復", num: needed}, {kind: "自分のHP減", num: needed, either: true},
 		{kind: "HP吸収", num: needed}, {kind: "HP吸収の上限", num: needed, amount: "HP"},
 		{kind: "HPを1にする"}, {kind: "最大HPダウン", num: needed}, {kind: "TPを0にする"},
 		{kind: "たたかうだけ", sec: needed}, {kind: "無敵", sec: needed},
@@ -234,14 +217,22 @@ func (p *parser) tableCells(s *sheet, r row, label string, find func(string) (ta
 			}
 			continue
 		}
-		kind, ok := find(strings.TrimSuffix(name, "%")) // 前の書き方の「HP回復%」でもよい
+		kind, ok := find(name)
 		if !ok {
 			p.unsupported = append(p.unsupported, s.name+" "+strconv.Itoa(r.line)+"行目("+label+"): "+nameKey+"の「"+name+"」はゲームがまだできません")
 			continue
 		}
 		numUnit, secUnit := kind.units()
+		if num := halfWidth.Replace(s.get(r, numKey)); kind.either && num != "" {
+			if strings.HasSuffix(strings.TrimSuffix(num, "%"), "HP") {
+				numUnit = "HP"
+			} else if _, err := strconv.Atoi(num); err == nil {
+				p.add("%s %d行目(%s): 「%s」の %s は「%s%%」か「%sHP」のように、単位も書いてください", s.name, r.line, label, name, numKey, num, num)
+				continue
+			}
+		}
 		cell := func(key, unit string) string { return p.tableUnitCell(s, r, key, label, name, unit) }
-		c := tableCell{tableKind: kind, slot: slot,
+		c := tableCell{tableKind: kind, slot: slot, flat: kind.either && numUnit == "HP",
 			all: p.tableInt(s, r, allKey, label, cell(allKey, numUnit)), sec: p.tableInt(s, r, secKey, label, cell(secKey, secUnit))}
 		if kind.kind == "HP吸収" {
 			c.exact = p.tablePercent(s, r, numKey, label, cell(numKey, numUnit))
@@ -295,7 +286,7 @@ func percentFraction(v float64) (num, den int) {
 	return num, den
 }
 
-// enemySkillTable は敵の技のシート(表の形)の1行を読む。
+// enemySkillTable は敵の技のシートの1行を読む。
 func (p *parser) enemySkillTable(s *sheet, r row, name string) EnemySkill {
 	sk := EnemySkill{
 		Name:      name,
@@ -386,7 +377,11 @@ func (p *parser) enemySkillTable(s *sheet, r row, name string) EnemySkill {
 				bad("「HP回復」は、対象が%sだと使えません(対象を自分か敵全員にするか、「自分のHP回復」と書いてください)", target)
 			}
 		case "自分のHP減":
-			sk.SelfLossPercent = c.num
+			if c.flat {
+				sk.SelfLoss = c.num
+			} else {
+				sk.SelfLossPercent = c.num
+			}
 		case "HP吸収":
 			if sk.Power == 0 {
 				bad("HP吸収 は、倍率のある技で使います")
@@ -447,7 +442,7 @@ func fillPartyRows(s *sheet) {
 	}
 }
 
-// partySkillTable は味方の技のシート(表の形)の1行を、SPや秒の決まりを
+// partySkillTable は味方の技のシートの1行を、SPや秒の決まりを
 // 調べるところ(partySkillLevel)の手前まで読む。
 func (p *parser) partySkillTable(s *sheet, r row, label string, l *PartySkillLevel) {
 	bad := func(format string, args ...any) {

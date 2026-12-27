@@ -163,7 +163,7 @@ func Load(cfg Config, fetch func(source string) ([]byte, error), game Game) (*Da
 	p := &parser{skillRules: game.EnemySkills}
 	d := &Data{}
 	if cfg.EnemySkillsURL != "" {
-		d.EnemySkills = p.enemySkills(p.openSkills(names[4], files[4], enemySkillColumns, enemyTableColumns))
+		d.EnemySkills = p.enemySkills(p.open(names[4], files[4], enemyTableColumns))
 		p.skillRules = map[string]SkillRule{}
 		for _, sk := range d.EnemySkills {
 			p.skillRules[sk.Name] = sk.rule()
@@ -173,7 +173,7 @@ func Load(cfg Config, fetch func(source string) ([]byte, error), game Game) (*Da
 		}
 	}
 	if cfg.PartySkillsURL != "" {
-		d.PartySkills = p.partySkills(p.openSkills(names[5], files[5], partySkillColumns, partyTableColumns), game.PartySkills)
+		d.PartySkills = p.partySkills(p.open(names[5], files[5], partyTableColumns), game.PartySkills)
 	}
 	p.players(p.open(names[0], files[0], playerColumns), d)
 	p.exp(p.open(names[1], files[1], expColumns), d)
@@ -205,7 +205,7 @@ func Load(cfg Config, fetch func(source string) ([]byte, error), game Game) (*Da
 }
 
 type parser struct {
-	skillRules map[string]SkillRule // 技の名前→いつ使うかの決まり(Chance が-1なら書きまちがい)
+	skillRules map[string]SkillRule // 技の名前→いつ使うかの決まり
 	// skillsBroken は敵の技のシートそのものが読めなかったとき。技の列の
 	// 名前を1つずつ「ありません」と言わないようにする。
 	skillsBroken bool
@@ -219,8 +219,6 @@ type sheet struct {
 	name string
 	at   map[string]int // column.key → 列の番号
 	rows []row
-
-	table bool // 技のシートが表の形(skill_table.go)
 }
 
 type row struct {
@@ -523,10 +521,9 @@ var (
 
 // skills は技のマスを読む。技名の後ろに、その敵がその技を使う確率を
 // 「粉砕撃 30%、火炎放射 15%」のように書く。区切りは , ， 、 / と空白。
-// 「粉砕撃30%」「粉砕撃(30%)」「粉砕撃:30%」でもよい。%を書かない技は
-// 敵の技のタブの発動条件を使う。続きの技と1回だけの技は確率を使わないので、
-// %は無くてもよい。確率を足して100をこえると、通常攻撃の分が無くなるので
-// まちがい(残りHPで使う技が変わるなら、同時に使える技だけを足す)。
+// 「粉砕撃30%」「粉砕撃(30%)」「粉砕撃:30%」でもよい。続きの技と
+// 1回だけの技は確率を使わないので、%は無くてもよい。確率を足して100を
+// こえると、通常攻撃の分が無くなるのでまちがい(残りHPで使う技が変わるなら、同時に使える技だけを足す)。
 func (p *parser) skills(s *sheet, r row, label string) []SkillUse {
 	type entry struct {
 		name   string
@@ -570,14 +567,8 @@ func (p *parser) skills(s *sheet, r row, label string) []SkillUse {
 		if !rule.random() {
 			chance = 0
 		} else if chance < 0 {
-			if rule.Chance < 0 {
-				continue // 発動条件の書きまちがいはもう言ってある
-			}
-			if rule.Chance == 0 {
-				p.add("%s %d行目(%s): 技の「%s」の確率がありません(「%s 30%%」のように書きます)", s.name, r.line, label, e.name, e.name)
-				continue
-			}
-			chance = rule.Chance
+			p.add("%s %d行目(%s): 技の「%s」の確率がありません(「%s 30%%」のように書きます)", s.name, r.line, label, e.name, e.name)
+			continue
 		}
 		out = append(out, SkillUse{Name: e.name, Chance: chance})
 		rules = append(rules, rule)

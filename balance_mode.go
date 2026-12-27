@@ -296,7 +296,7 @@ func sheetEnemySkill(sk statsheet.EnemySkill) EnemySkill {
 	out := EnemySkill{
 		Name: sk.Name, Target: TargetSingle, Element: ElemPhysicalNone,
 		Power: sk.Power, MPCost: sk.MP, ReturnPosition: float64(100 - sk.CT),
-		Knockback: float64(sk.Knockback), Repeat: sk.Repeat, Chance: sk.Chance,
+		Knockback: float64(sk.Knockback), Repeat: sk.Repeat,
 		SealSeconds: float64(sk.SealSeconds), HPToOne: sk.HPToOne,
 		MaxHPPercent: sk.MaxHPPercent, DrainNum: sk.DrainNum, DrainDen: sk.DrainDen, DrainMax: sk.DrainMax,
 		SelfHealPercent: sk.SelfHealPercent,
@@ -552,7 +552,7 @@ func defaultBalanceEnemy() string {
 func gameSheetInfo() statsheet.Game {
 	game := statsheet.Game{EnemySkills: make(map[string]statsheet.SkillRule, len(enemySkillTable)), Items: builtinItems}
 	for name, sk := range enemySkillTable {
-		game.EnemySkills[name] = statsheet.SkillRule{Chance: sk.Chance, MinHP: sk.MinHP, BelowHP: sk.BelowHP, OnceBelow: sk.OnceBelow, After: sk.After}
+		game.EnemySkills[name] = statsheet.SkillRule{MinHP: sk.MinHP, BelowHP: sk.BelowHP, OnceBelow: sk.OnceBelow, After: sk.After}
 	}
 	for i, rows := range partySkillSpriteRow {
 		names := slices.Collect(maps.Keys(rows))

@@ -47,7 +47,7 @@ func TestSeedSkillsColumn(t *testing.T) {
 }
 
 // generateSkills writes every effect, and loadGameSkills reads the names and
-// chances back from what it wrote.
+// rules back from what it wrote.
 func TestGenerateSkillsRoundTrip(t *testing.T) {
 	data, err := statsheet.Load(seedConfig(), os.ReadFile, statsheet.Game{})
 	if err != nil {
@@ -58,21 +58,21 @@ func TestGenerateSkillsRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, want := range []string{
-		`"怪しい液体": {Name: "怪しい液体", Target: TargetSingle, Element: ElemPhysicalNone, Power: 0, MPCost: 0, ReturnPosition: 30, Effects: []SkillEffect{{Type: EffectDebuffDefBoth, Percent: 10, Seconds: 15}}, Chance: 0},`,
-		`SealSeconds: 60, Chance: 0},`,
-		`HPToOne: true, Chance: 0},`,
-		`DrainNum: 1, DrainDen: 2, DrainMax: 100, Chance: 0},`,
-		`SelfLossPercent: 100, Chance: 0},`,
-		`SelfLossPercent: 10, Chance: 0},`,
-		`TeamHealPercent: 30, Chance: 0},`,
-		`TeamEffects: []SkillEffect{{Type: EffectBuffAtkUp, Percent: 60, Seconds: 15}}, Chance: 0},`,
-		`CounterSeconds: 20, CounterBonus: 25, CounterSkill: "スマッシュ=Ω", MinHP: 40, BelowHP: 60, Chance: 0},`,
-		`WeakSeconds: 20, DefToOne: true, DamagePercent: 1000, Chance: 0},`,
-		`InvincibleSeconds: 20, Chance: 0},`,
-		`MaxHPPercent: 75, After: "運命の宣告", Chance: 0},`,
-		`SelfEffects: []SkillEffect{{Type: EffectBuffDefBothUp, Percent: 30, Seconds: 180}}, GaugeToZero: true, OnceBelow: 20, Chance: 0},`,
-		`"溶ける": {Name: "溶ける", Target: TargetAll, Element: ElemPhysicalNone, Power: 0, MPCost: 0, ReturnPosition: 20, Knockback: 30, Chance: 0},`,
-		`Repeat: true, Chance: 0},`, // 技のシートに確率の列は無いので決まりの確率は0
+		`"怪しい液体": {Name: "怪しい液体", Target: TargetSingle, Element: ElemPhysicalNone, Power: 0, MPCost: 0, ReturnPosition: 30, Effects: []SkillEffect{{Type: EffectDebuffDefBoth, Percent: 10, Seconds: 15}}},`,
+		`SealSeconds: 60},`,
+		`HPToOne: true},`,
+		`DrainNum: 1, DrainDen: 2, DrainMax: 100},`,
+		`SelfLoss: 999},`,
+		`SelfLossPercent: 10},`,
+		`TeamHealPercent: 30},`,
+		`TeamEffects: []SkillEffect{{Type: EffectBuffAtkUp, Percent: 60, Seconds: 15}}},`,
+		`CounterSeconds: 20, CounterBonus: 25, CounterSkill: "スマッシュ=Ω", MinHP: 40, BelowHP: 60},`,
+		`WeakSeconds: 20, DefToOne: true, DamagePercent: 1000},`,
+		`InvincibleSeconds: 20},`,
+		`MaxHPPercent: 75, After: "運命の宣告"},`,
+		`SelfEffects: []SkillEffect{{Type: EffectBuffDefBothUp, Percent: 30, Seconds: 180}}, GaugeToZero: true, OnceBelow: 20},`,
+		`"溶ける": {Name: "溶ける", Target: TargetAll, Element: ElemPhysicalNone, Power: 0, MPCost: 0, ReturnPosition: 20, Knockback: 30},`,
+		`Repeat: true},`,
 	} {
 		if !strings.Contains(strings.Join(strings.Fields(string(src)), " "), want) {
 			t.Errorf("generated skills missing %s\n%s", want, src)
@@ -88,7 +88,7 @@ func TestGenerateSkillsRoundTrip(t *testing.T) {
 	}
 	want := map[string]statsheet.SkillRule{}
 	for _, sk := range data.EnemySkills {
-		want[sk.Name] = statsheet.SkillRule{Chance: sk.Chance, MinHP: sk.MinHP, BelowHP: sk.BelowHP, OnceBelow: sk.OnceBelow, After: sk.After}
+		want[sk.Name] = statsheet.SkillRule{MinHP: sk.MinHP, BelowHP: sk.BelowHP, OnceBelow: sk.OnceBelow, After: sk.After}
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("loadGameSkills = %v, want %v", got, want)

@@ -80,7 +80,7 @@ func builtinSheet() *statsheet.Data {
 		sk := enemySkillTable[name]
 		row := statsheet.EnemySkill{
 			Name: name, Power: sk.Power, All: sk.Target == TargetAll, Magic: sk.Element == ElemMagicNone,
-			MP: sk.MPCost, CT: 100 - int(sk.ReturnPosition), Knockback: int(sk.Knockback), Repeat: sk.Repeat, Chance: sk.Chance,
+			MP: sk.MPCost, CT: 100 - int(sk.ReturnPosition), Knockback: int(sk.Knockback), Repeat: sk.Repeat,
 			SealSeconds: int(sk.SealSeconds), HPToOne: sk.HPToOne, MaxHPPercent: sk.MaxHPPercent,
 			DrainNum: sk.DrainNum, DrainDen: sk.DrainDen, DrainMax: sk.DrainMax,
 			SelfHealPercent: sk.SelfHealPercent, SelfLoss: sk.SelfLoss, SelfLossPercent: sk.SelfLossPercent,
@@ -319,11 +319,11 @@ func TestSheetDebuffsComplete(t *testing.T) {
 func TestApplyStatSheetSkills(t *testing.T) {
 	keepStatTables(t)
 	d := builtinSheet()
-	d.EnemySkills = append(d.EnemySkills, statsheet.EnemySkill{Name: "新技", Power: 90, All: true, CT: 30, Knockback: 10, Repeat: true, Chance: 40})
+	d.EnemySkills = append(d.EnemySkills, statsheet.EnemySkill{Name: "新技", Power: 90, All: true, CT: 30, Knockback: 10, Repeat: true})
 	if !applyStatSheet(d) {
 		t.Error("技を足したのに変わったことにならない")
 	}
-	want := EnemySkill{Name: "新技", Target: TargetAll, Element: ElemPhysicalNone, Power: 90, ReturnPosition: 70, Knockback: 10, Repeat: true, Chance: 40}
+	want := EnemySkill{Name: "新技", Target: TargetAll, Element: ElemPhysicalNone, Power: 90, ReturnPosition: 70, Knockback: 10, Repeat: true}
 	if got := enemySkillTable["新技"]; !reflect.DeepEqual(got, want) {
 		t.Errorf("新技 = %+v, want %+v", got, want)
 	}
