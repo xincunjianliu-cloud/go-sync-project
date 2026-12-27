@@ -8,32 +8,34 @@ import (
 	"strings"
 )
 
-// 敵の技・味方の技のシートの1行の読み取り。効果は「効果1・数1・秒1」のように、
-// 1マスに1つの数字で書く。
+// 敵の技・味方の技のシートの1行の読み取り。効果は「効果1・どれだけ1・いつまで1」の
+// ように、1マスに1つの数字を単位を付けて書く。
 
 var (
 	tableEffectSlots = []string{"1", "2", "3"} // 3組目の列は無くてもよい
 
-	enemyTableColumns = append(cols("技名", "対象", "物魔", "倍率", "回数", "CT", "ノック",
-		"効果1", "数1", "秒1", "効果2", "数2", "秒2", "HP以上", "HP未満", "出し方"),
-		optionalCols("効果3", "数3", "秒3")...)
+	enemyTableColumns = withOld(append(cols("技名", "対象", "物魔", "倍率", "回数", "CT", "ノック",
+		"効果1", "どれだけ1", "いつまで1", "効果2", "どれだけ2", "いつまで2", "HP以上", "HP未満", "出し方"),
+		optionalCols("効果3", "どれだけ3", "いつまで3")...), map[string]string{"どれだけ": "数", "いつまで": "秒"})
 	partyTableColumns = withOld(append(cols("キャラ", "技名", "Lv", "習得", "対象", "物魔", "属性", "1人の倍率", "全員の倍率",
-		"MP", "CT", "ゲージ", "SP", "ノック", "効果1", "数1", "全員の数1", "秒・回1", "効果2", "数2", "秒・回2",
+		"MP", "CT", "ゲージ", "SP", "ノック", "効果1", "どれだけ1", "全員にはどれだけ1", "いつまで1", "効果2", "どれだけ2", "いつまで2",
 		"HP+", "物攻+", "魔攻+", "物防+", "魔防+", "素早さ+", "説明"),
-		optionalCols("全員の数2", "効果3", "数3", "全員の数3", "秒・回3", "MP+", "運+")...), map[string]string{
-		"1人の倍率": "倍率", "全員の倍率": "全員", "素早さ+": "速+",
-		"全員の数1": "全員1", "全員の数2": "全員2", "全員の数3": "全員3", "秒・回1": "秒1", "秒・回2": "秒2", "秒・回3": "秒3",
-	})
+		optionalCols("全員にはどれだけ2", "効果3", "どれだけ3", "全員にはどれだけ3", "いつまで3", "MP+", "運+")...),
+		map[string]string{"どれだけ": "数", "全員にはどれだけ": "全員の数", "いつまで": "秒・回"})
 
 	// EnemyTableTargets は敵の技の対象の列に書ける言葉。味方はプレイヤー側、
 	// 敵は敵側のことで、味方の技の対象と同じ言い方にそろえてある。
 	EnemyTableTargets = []string{"味方1人", "味方全員", "自分", "敵全員"}
 )
 
-// withOld は列に前の見出しを付ける(olds は今の見出し→前の見出し)。
+// withOld は効果の列に前の見出しを付ける(olds は今の見出し→前の見出しで、
+// どちらも後ろの番号を取ったもの)。
 func withOld(columns []column, olds map[string]string) []column {
 	for i := range columns {
-		columns[i].old = olds[columns[i].key]
+		name := strings.TrimRight(columns[i].key, "123")
+		if old := olds[name]; old != "" {
+			columns[i].old = old + strings.TrimPrefix(columns[i].key, name)
+		}
 	}
 	return columns
 }
@@ -64,10 +66,10 @@ func (p *parser) tableInt(s *sheet, r row, key, label, cell string) int {
 	return v
 }
 
-// tableUnits は、効果の数と秒の後ろに付く単位。
+// tableUnits は、どれだけ・いつまで の後ろに付く単位。
 var tableUnits = []string{"%", "HP", "MP", "秒", "回"}
 
-// tableUnitCell は、効果nameの数や秒のマスを、単位を取って返す。単位は無くても
+// tableUnitCell は、効果nameの どれだけ・いつまで のマスを、単位を取って返す。単位は無くても
 // よいが、その効果の単位unit(空なら単位なし)とちがうものはまちがいにする。
 func (p *parser) tableUnitCell(s *sheet, r row, key, label, name, unit string) string {
 	cell := halfWidth.Replace(s.get(r, key))
@@ -89,7 +91,7 @@ func (p *parser) tableUnitCell(s *sheet, r row, key, label, name, unit string) s
 	return cell
 }
 
-// tableNeed は、その効果で数や秒の列を使うか。
+// tableNeed は、その効果で どれだけ・いつまで の列を使うか。
 type tableNeed int
 
 const (
@@ -104,13 +106,16 @@ type tableKind struct {
 	kind, who, arg string
 	num, sec       tableNeed
 	amount         string // 数が%ではない効果の単位(HP・MP・noUnit)
-	times          bool   // 秒・回の列に、秒ではなく回数を書く
+	times          bool   // いつまで の列に、秒ではなく回数を書く
 	either         bool   // 数は%でもHPの量でもよい(わかるように単位が要る)
 }
 
 const noUnit = "単位なし"
 
-// units は、数の列と秒・回の列の単位。
+// untilCovered は、いつまで の列で、かばうを使い切るまで続く上げ下げの書き方。
+const untilCovered = "かばい終わるまで"
+
+// units は、どれだけ と いつまで の列の単位。
 func (k tableKind) units() (num, sec string) {
 	num, sec = "%", "秒"
 	if k.amount == noUnit {
@@ -216,7 +221,7 @@ func partyTableKind(name string) (tableKind, bool) {
 		return k, true
 	}
 	if _, _, ok := tableStat(name); ok {
-		// 秒が空なのは、かばうと一緒のときだけよい(partySkillLevel で調べる)。
+		// いつまで が空なのは、かばうと一緒のときだけよい(partySkillRow で調べる)。
 		return tableKind{kind: name, num: needed, sec: optional}, true
 	}
 	k := tableKind{kind: name, num: needed}
@@ -233,10 +238,7 @@ var tableNameMarks = strings.NewReplacer("：", ":", " ", "", "　", "")
 func (p *parser) tableCells(s *sheet, r row, label string, find func(string) (tableKind, bool)) []tableCell {
 	var out []tableCell
 	for _, slot := range tableEffectSlots {
-		nameKey, numKey, allKey, secKey := "効果"+slot, "数"+slot, "全員の数"+slot, "秒"+slot
-		if s.has("秒・回" + slot) { // 味方の技には、回数で終わる効果がある
-			secKey = "秒・回" + slot
-		}
+		nameKey, numKey, allKey, secKey := "効果"+slot, "どれだけ"+slot, "全員にはどれだけ"+slot, "いつまで"+slot
 		name := tableNameMarks.Replace(halfWidth.Replace(s.get(r, nameKey)))
 		if name == "" {
 			for _, key := range []string{numKey, allKey, secKey} {
@@ -260,7 +262,12 @@ func (p *parser) tableCells(s *sheet, r row, label string, find func(string) (ta
 				continue
 			}
 		}
-		cell := func(key, unit string) string { return p.tableUnitCell(s, r, key, label, name, unit) }
+		cell := func(key, unit string) string {
+			if key == secKey && kind.sec == optional && s.get(r, key) == untilCovered {
+				return "" // 空と同じ。かばうが無ければ partySkillRow でまちがいになる
+			}
+			return p.tableUnitCell(s, r, key, label, name, unit)
+		}
 		c := tableCell{tableKind: kind, slot: slot, flat: kind.either && numUnit == "HP",
 			all: p.tableInt(s, r, allKey, label, cell(allKey, numUnit)), sec: p.tableInt(s, r, secKey, label, cell(secKey, secUnit))}
 		if kind.kind == "HP吸収" {
@@ -534,7 +541,7 @@ func (p *parser) partySkillTable(s *sheet, r row, label string, l *PartySkillLev
 			if m := tableTGRe.FindStringSubmatch(c.kind); m != nil {
 				lv, _ := strconv.Atoi(m[1])
 				if l.Target == TargetAll && c.all == 0 {
-					c.num, c.all = 0, c.num // 全員にしか使わない技は「数」に書く
+					c.num, c.all = 0, c.num // 全員にしか使わない技は「どれだけ」に書く
 				}
 				if m[2] == "倍率" {
 					l.TGPowerLevel, l.TGPowerSingle, l.TGPowerAll = lv, c.num, c.all
@@ -572,7 +579,8 @@ func bandWord(bands []band, v float64) string {
 }
 
 // describe は説明の〈威力〉〈回復〉(倍率の大きさ)、〈強さ1〉(効果1の数の大きさ)、
-// 〈数1〉〈秒1〉〈回1〉(効果1の数と秒)を、その行の数字から決まる言葉にする。
+// 〈どれだけ1〉〈いつまで1〉(効果1の数字。単位は付かない)を、その行の数字から決まる
+// 言葉にする。〈数1〉〈秒1〉〈回1〉は前の書き方。
 // 1人か全員かを選ぶ技は、1人に使ったときの数。
 func (p *parser) describe(s *sheet, r row, label string, l PartySkillLevel, cells []tableCell) string {
 	return describeRe.ReplaceAllStringFunc(s.get(r, "説明"), func(match string) string {
@@ -594,9 +602,9 @@ func (p *parser) describe(s *sheet, r row, label string, l PartySkillLevel, cell
 			switch key {
 			case "強さ" + c.slot:
 				return bandWord(statBands, float64(num))
-			case "数" + c.slot:
+			case "どれだけ" + c.slot, "数" + c.slot:
 				return strconv.Itoa(num)
-			case "秒" + c.slot, "回" + c.slot:
+			case "いつまで" + c.slot, "秒" + c.slot, "回" + c.slot:
 				return strconv.Itoa(c.sec)
 			}
 		}

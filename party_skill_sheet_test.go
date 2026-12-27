@@ -27,7 +27,7 @@ func partySkillSheetCSV() []byte {
 		effectNames[v] = pair.Replace(k) + "アップ"
 	}
 	header := []string{"キャラ", "技名", "Lv", "習得", "対象", "物魔", "属性", "1人の倍率", "全員の倍率", "MP", "CT", "ゲージ", "SP", "ノック",
-		"効果1", "数1", "全員の数1", "秒・回1", "効果2", "数2", "全員の数2", "秒・回2", "効果3", "数3", "全員の数3", "秒・回3",
+		"効果1", "どれだけ1", "全員にはどれだけ1", "いつまで1", "効果2", "どれだけ2", "全員にはどれだけ2", "いつまで2", "効果3", "どれだけ3", "全員にはどれだけ3", "いつまで3",
 		"HP+", "MP+", "物攻+", "魔攻+", "物防+", "魔防+", "素早さ+", "運+", "説明"}
 	var buf bytes.Buffer
 	w := csv.NewWriter(&buf)
@@ -65,9 +65,9 @@ func partySkillSheetCSV() []byte {
 			slot++
 			s := strconv.Itoa(slot)
 			cells["効果"+s] = name
-			num("数"+s, float64(n))
-			num("全員の数"+s, float64(all))
-			num("秒・回"+s, sec)
+			num("どれだけ"+s, float64(n))
+			num("全員にはどれだけ"+s, float64(all))
+			num("いつまで"+s, sec)
 		}
 		for _, e := range d.Effects {
 			effect(effectNames[e.Type], e.Percent, e.PercentAll, e.Seconds)

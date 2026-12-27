@@ -380,7 +380,7 @@ func (p *parser) partySkillRow(s *sheet, r row, label string) PartySkillLevel {
 	p.mpCT(s, r, label, l.MP, l.CT)
 	for _, e := range l.Effects {
 		if e.Seconds == 0 && l.CoverCount == 0 {
-			p.add("%s %d行目(%s): 効果の%sに秒数を書いてください", s.name, r.line, label, cmp.Or(statPairs[e.Stat], e.Stat))
+			p.add("%s %d行目(%s): 効果の%sの いつまで に秒数を書いてください", s.name, r.line, label, cmp.Or(statPairs[e.Stat], e.Stat))
 		}
 	}
 	return l
