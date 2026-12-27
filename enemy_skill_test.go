@@ -115,8 +115,9 @@ func TestBossPicksAnotherSkill(t *testing.T) {
 	}
 }
 
-// 今のボスは、残りHPのどこでも同じ技を続けず、通常攻撃もしない(抵抗だけは続ける)。
-func TestBossesNeverRepeatNorAttack(t *testing.T) {
+// 今のボスは、残りHPのどこでも同じ技を続けない(抵抗だけは続ける)。通常攻撃は、
+// そのHPで使える技の確率の合計が100%に足りないときだけ出る。
+func TestBossesNeverRepeat(t *testing.T) {
 	for key, b := range BossDatabase {
 		e := newEnemyUnit(&Game{}, key, b)
 		e.MaxHP = 100
@@ -125,7 +126,17 @@ func TestBossesNeverRepeatNorAttack(t *testing.T) {
 			e.HP = 100 - turn/50
 			e.LastSkill = pickEnemySkill(&e, rand.Intn)
 			if e.LastSkill == 0 {
-				t.Fatalf("%s: 残りHP%d%%で通常攻撃(前の技は%s)", key, e.HP, last)
+				total := 0
+				for _, sk := range e.Skills {
+					if sk.random() && sk.usableAt(e.HP, e.MaxHP) {
+						total += sk.Chance
+					}
+				}
+				if total >= 100 {
+					t.Fatalf("%s: 残りHP%d%%で通常攻撃(前の技は%s)", key, e.HP, last)
+				}
+				last = ""
+				continue
 			}
 			name := e.Skills[e.LastSkill-1].Name
 			if name == last && name != "抵抗" {
