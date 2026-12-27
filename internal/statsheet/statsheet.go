@@ -65,8 +65,11 @@ type Data struct {
 	Bosses      []Enemy
 	EnemySkills []EnemySkill
 	PartySkills [][]PartySkill // キャラごと(SlotNamesの順)
-	Items       []Item
-	Drops       map[string][]Drop // 敵の名前か"boss_N"→落とすアイテム(シートの順)
+	// WaitAttack は4人全員が「たいき」したときの攻撃。味方の技のシートに行が
+	// 無ければnil(ゲームに入っているまま)。
+	WaitAttack *PartySkillLevel
+	Items      []Item
+	Drops      map[string][]Drop // 敵の名前か"boss_N"→落とすアイテム(シートの順)
 	// Unsupported は効果の列の、ゲームがまだできない書き方。まちがい
 	// (Problems)とちがって読むのは止めない。お試しモードでは知らせるだけで
 	// その効果は無いものとして戦え、取り込みでは止める。
@@ -173,7 +176,7 @@ func Load(cfg Config, fetch func(source string) ([]byte, error), game Game) (*Da
 		}
 	}
 	if cfg.PartySkillsURL != "" {
-		d.PartySkills = p.partySkills(p.open(names[5], files[5], partyTableColumns), game.PartySkills)
+		d.PartySkills, d.WaitAttack = p.partySkills(p.open(names[5], files[5], partyTableColumns), game.PartySkills)
 	}
 	p.players(p.open(names[0], files[0], playerColumns), d)
 	p.exp(p.open(names[1], files[1], expColumns), d)

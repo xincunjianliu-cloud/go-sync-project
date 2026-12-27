@@ -172,8 +172,9 @@ func (s *BattleScene) enterWaitStance(actor int) {
 	s.waitOrder = append(s.waitOrder, actor)
 }
 
-// tryWaitSynergy fires the 4-person synergy attack on s.targetIndex once
-// every party member is in wait stance.
+// tryWaitSynergy fires the 4-person synergy attack (waitAttack) on
+// s.targetIndex, or on every enemy, once every party member is in wait
+// stance. Its power applies to the four members' attack added together.
 func (s *BattleScene) tryWaitSynergy() bool {
 	for i := range partySize {
 		if !s.waitStance[i] {
@@ -181,20 +182,29 @@ func (s *BattleScene) tryWaitSynergy() bool {
 		}
 	}
 
-	power := 200.0 + float64(s.gaugeAtkBonus())
+	data := waitAttack
+	isAll := data.Target == TargetAll
+	magic := !data.usesPhysical()
+	power := float64(data.powerAt(s.tgLevel(), isAll) + s.gaugeAtkBonus())
+	knockback := data.knockbackAt(s.tgLevel())
 
 	atk := 0
 	luck := 0
 	for i := range partySize {
-		atk += s.effectiveAtk(i)
+		if magic {
+			atk += s.effectiveMagicAtk(i)
+		} else {
+			atk += s.effectiveAtk(i)
+		}
 		luck += s.game.PlayerLuck[i]
 	}
 
 	s.pendingSynergy = false
 	anyHit, anyCrit := false, false
-	for _, slot := range s.enemyTargetsForAttack(false) {
-		def := s.effectiveEnemyDef(slot, false)
-		dmg := s.enemyDamageTaken(slot, s.rollDamage(float64(atk), power, float64(def), 1.0, luck))
+	for _, slot := range s.enemyTargetsForAttack(isAll) {
+		def := s.effectiveEnemyDef(slot, magic)
+		mult := elementalDamageMultiplier(data.Element, s.enemies[slot].ElementResist)
+		dmg := s.enemyDamageTaken(slot, s.rollDamage(float64(atk), power, float64(def), mult, luck))
 		if dmg <= 0 {
 			s.showEnemyInvincible(slot)
 			s.game.Audio.PlaySEByKey("guard")
@@ -211,7 +221,14 @@ func (s *BattleScene) tryWaitSynergy() bool {
 			Vy:     -180.0,
 			IsCrit: s.lastRollWasCrit,
 		})
+		if s.enemies[slot].HP > 0 {
+			s.applySkillEffects(data.Effects, true, slot, isAll)
+			if knockback > 0 {
+				s.reduceAtb(true, slot, knockback)
+			}
+		}
 	}
+	s.addGaugePoint(data.GaugePoint)
 	// 何体に当たっても音は1回だけ。
 	s.playAttackHitSE(anyHit, anyCrit)
 
@@ -223,7 +240,7 @@ func (s *BattleScene) tryWaitSynergy() bool {
 
 	for i := range partySize {
 		s.waitStance[i] = false
-		s.resetPlayerGaugeTo(i, synergyReturnPosition)
+		s.resetPlayerGaugeTo(i, data.ReturnPosition)
 	}
 	s.waitOrder = []int{}
 	s.battlePhase = phaseATB
@@ -729,10 +746,7 @@ func (s *BattleScene) updateTargetSelect() {
 		s.battleLog = skills[skillIdx].Name
 		s.battleLogTimer = skillActionLogDuration
 
-		knockback := 0.0
-		if data.Knockback > 0 {
-			knockback = data.Knockback + data.KnockbackPerTG*float64(s.tgLevel()-1)
-		}
+		knockback := data.knockbackAt(s.tgLevel())
 		for _, slot := range targets {
 			if s.enemyInvincible(slot) {
 				continue

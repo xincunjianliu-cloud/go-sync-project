@@ -271,7 +271,7 @@ func TestBattleStatusLeftOfPanel(t *testing.T) {
 	face := g.FontFace(descFontSize)
 	var descs []string
 	descs = append(descs, commandDescriptions[:]...)
-	descs = append(descs, itemButtonDescription, rewindDescription)
+	descs = append(descs, itemButtonDescription, rewindDescription, waitAttack.Description)
 	for _, set := range [][]SkillDef{Player1Skills, Player2Skills, Player3Skills, Player4Skills} {
 		for _, sk := range set {
 			for _, l := range sk.Levels {

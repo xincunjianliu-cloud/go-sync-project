@@ -1,6 +1,7 @@
 package statsheet
 
 import (
+	"reflect"
 	"regexp"
 	"slices"
 	"strconv"
@@ -210,12 +211,20 @@ func (p *parser) mpCT(s *sheet, r row, label string, mp, ct int) {
 	}
 }
 
+// WaitWho と WaitName は、4人全員が「たいき」したときの攻撃の行の、キャラと技名。
+const (
+	WaitWho  = "全員"
+	WaitName = "たいき"
+)
+
 // partySkills は味方の技のシートを読む。キャラごとに、gameNames の技が
 // ちょうど1つずつ、技Lv1〜SkillLevelsの行を持つこと。並びはシートの順。
-func (p *parser) partySkills(s *sheet, gameNames [PartySize][]string) [][]PartySkill {
+// wait は「たいき」の攻撃の行(無ければnil)。
+func (p *parser) partySkills(s *sheet, gameNames [PartySize][]string) (skills [][]PartySkill, wait *PartySkillLevel) {
 	if s == nil {
-		return nil
+		return nil, nil
 	}
+	waitLine := 0
 	out := make([][]PartySkill, PartySize)
 	type key struct {
 		slot int
@@ -225,6 +234,15 @@ func (p *parser) partySkills(s *sheet, gameNames [PartySize][]string) [][]PartyS
 	index := map[key]int{}  // 技→out[slot]の何番目か
 	seen := map[key][]int{} // 技→技Lvごとの行番号
 	for _, r := range s.rows {
+		if s.get(r, "キャラ") == WaitWho {
+			if waitLine != 0 {
+				p.add("%s %d行目: %sの行は%d行目にもあります", s.name, r.line, WaitWho, waitLine)
+				continue
+			}
+			waitLine = r.line
+			wait = p.waitAttack(s, r)
+			continue
+		}
 		slot := p.slot(s, r)
 		name := s.get(r, "技名")
 		if slot == 0 {
@@ -283,7 +301,42 @@ func (p *parser) partySkills(s *sheet, gameNames [PartySize][]string) [][]PartyS
 			}
 		}
 	}
-	return out
+	return out, wait
+}
+
+// waitAttack は「たいき」の攻撃の行を読む。倍率は、4人の攻撃を足した数にかける。
+func (p *parser) waitAttack(s *sheet, r row) *PartySkillLevel {
+	label := WaitWho + "の" + WaitName
+	bad := func(format string, args ...any) {
+		p.add("%s %d行目(%s): "+format, append([]any{s.name, r.line, label}, args...)...)
+	}
+	if s.get(r, "技名") != WaitName {
+		bad("キャラが%sの行の技名は「%s」にしてください", WaitWho, WaitName)
+		return nil
+	}
+	l := p.partySkillRow(s, r, label)
+	switch {
+	case l.Target == "": // 対象のまちがいは、もう出ている
+	case l.Ally || l.Target != TargetSingle && l.Target != TargetAll:
+		bad("対象は 敵1人 か 敵全員 にしてください")
+	case l.PowerSingle+l.PowerAll == 0:
+		bad("倍率(敵全員なら「全員」の列)を1以上にしてください")
+	}
+	for _, key := range []string{"Lv", "習得", "MP", "SP", "HP+", "MP+", "物攻+", "魔攻+", "物防+", "魔防+", "速+", "運+"} {
+		if s.get(r, key) != "" {
+			bad("%s は使いません(空にしてください)", key)
+		}
+	}
+	// 使えるものを全部どけて、何か残れば、たいきでは使えない効果がある。
+	rest := l
+	rest.Target, rest.Ally, rest.Magic, rest.Element, rest.PowerSingle, rest.PowerAll = "", false, false, "", 0, 0
+	rest.HealSingle, rest.HealAll, rest.MP, rest.CT, rest.TP, rest.SP, rest.StatBonus, rest.Description = 0, 0, 0, 0, 0, 0, Player{}, ""
+	rest.Knockback, rest.KnockbackPerTG, rest.TGPowerLevel, rest.TGPowerSingle, rest.TGPowerAll = 0, 0, 0, 0, 0
+	rest.Effects = nil
+	if !reflect.DeepEqual(rest, PartySkillLevel{}) || slices.ContainsFunc(l.Effects, func(e StatEffect) bool { return e.Up }) {
+		bad("%sで使える効果は、〇〇ダウン・ゲージLvごとにノック+・ゲージLv5で倍率 だけです", WaitName)
+	}
+	return &l
 }
 
 var partyTargets = map[string]struct {
@@ -299,6 +352,19 @@ var partyTargets = map[string]struct {
 var PartyTargetNames = []string{"敵1人", "敵全員", "敵1人か全員", "味方1人", "味方全員", "味方1人か全員", "自分"}
 
 func (p *parser) partySkillLevel(s *sheet, r row, label string) PartySkillLevel {
+	l := p.partySkillRow(s, r, label)
+	if strings.HasSuffix(label, "Lv1") {
+		if l.SP != 0 {
+			p.add("%s %d行目(%s): SPはLv2から書きます(Lv1は覚えたときに使えるため)", s.name, r.line, label)
+		}
+	} else if l.SP < 1 {
+		p.add("%s %d行目(%s): SPを1以上にしてください", s.name, r.line, label)
+	}
+	return l
+}
+
+// partySkillRow は、SPの決まりのほかを読む。
+func (p *parser) partySkillRow(s *sheet, r row, label string) PartySkillLevel {
 	var l PartySkillLevel
 	t, ok := partyTargets[s.get(r, "対象")]
 	if !ok {
@@ -311,13 +377,6 @@ func (p *parser) partySkillLevel(s *sheet, r row, label string) PartySkillLevel 
 	l.Element = p.element(s, r, label)
 	p.partySkillTable(s, r, label, &l)
 	p.mpCT(s, r, label, l.MP, l.CT)
-	if strings.HasSuffix(label, "Lv1") {
-		if l.SP != 0 {
-			p.add("%s %d行目(%s): SPはLv2から書きます(Lv1は覚えたときに使えるため)", s.name, r.line, label)
-		}
-	} else if l.SP < 1 {
-		p.add("%s %d行目(%s): SPを1以上にしてください", s.name, r.line, label)
-	}
 	for _, e := range l.Effects {
 		if e.Seconds == 0 && l.CoverCount == 0 {
 			p.add("%s %d行目(%s): 効果の%sに秒数を書いてください", s.name, r.line, label, e.Stat)

@@ -167,17 +167,7 @@ func (s *BattleScene) rollSkillDamage(actor int, skillIdx int, lv int, isAll boo
 	}
 	data := skills[skillIdx].Levels[lv-1]
 
-	power := data.PowerSingle
-	if isAll {
-		power = data.PowerAll
-	}
-	if data.TGPowerLevel > 0 && s.tgLevel() >= data.TGPowerLevel {
-		if isAll && data.TGPowerAll > 0 {
-			power = data.TGPowerAll
-		} else if !isAll && data.TGPowerSingle > 0 {
-			power = data.TGPowerSingle
-		}
-	}
+	power := data.powerAt(s.tgLevel(), isAll)
 	if power <= 0 {
 		return 0
 	}

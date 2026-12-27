@@ -14,10 +14,10 @@ import (
 // keepStatTables はテストで差し替えた数値の表を、終わったら元に戻す。
 func keepStatTables(t *testing.T) {
 	players, exp, enemies, bosses, skills, party := PlayerStatsByLevel, PlayerExpToNextByLevel, EnemyDatabase, BossDatabase, enemySkillTable, characterSkillSets
-	items, eDrops, bDrops := ItemDatabase, enemyDrops, bossDrops
+	items, eDrops, bDrops, wait := ItemDatabase, enemyDrops, bossDrops, waitAttack
 	t.Cleanup(func() {
 		PlayerStatsByLevel, PlayerExpToNextByLevel, EnemyDatabase, BossDatabase, enemySkillTable, characterSkillSets = players, exp, enemies, bosses, skills, party
-		ItemDatabase, enemyDrops, bossDrops = items, eDrops, bDrops
+		ItemDatabase, enemyDrops, bossDrops, waitAttack = items, eDrops, bDrops, wait
 	})
 }
 
@@ -346,5 +346,14 @@ func TestApplyStatSheetPartySkills(t *testing.T) {
 	}
 	if got := characterSkillSets[0][0].Levels[0].PowerSingle; got != 999 {
 		t.Errorf("スマッシュLv1の倍率 = %d, want 999", got)
+	}
+	// たいきの行が無いシートなら、ゲームに入っているまま。
+	before := waitAttack
+	if d.WaitAttack = nil; applyStatSheet(d) || !reflect.DeepEqual(waitAttack, before) {
+		t.Error("たいきの行が無いのに、たいきの攻撃が変わった")
+	}
+	d.WaitAttack = &statsheet.PartySkillLevel{Target: statsheet.TargetAll, Element: "fire", Magic: true, PowerAll: 321, CT: 60}
+	if !applyStatSheet(d) || waitAttack.PowerAll != 321 || waitAttack.Element != ElemFire || waitAttack.ReturnPosition != 40 {
+		t.Errorf("たいきの行を変えたのに差し替わらない: %+v", waitAttack)
 	}
 }

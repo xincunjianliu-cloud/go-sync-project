@@ -140,7 +140,6 @@ const (
 	normalAttackReturnPosition      = 5.0
 	enemyNormalAttackReturnPosition = 5.0
 	rewindReturnPosition            = 5.0
-	synergyReturnPosition           = 5.0
 	waitCancelReturnPosition        = 5.0
 	fleeFailReturnPosition          = 5.0
 )
@@ -525,9 +524,13 @@ func (s *BattleScene) runPlayerCommand() {
 		if s.othersAllInWaitStance(p) {
 			s.pendingSkill = 0
 			s.pendingSynergy = true
-			s.targetIndex = firstValidTarget(s.lastEnemyTarget[p], len(s.enemies), func(i int) bool {
-				return s.enemies[i].HP > 0
-			})
+			if waitAttack.Target == TargetAll {
+				s.targetIndex = maxEnemies
+			} else {
+				s.targetIndex = firstValidTarget(s.lastEnemyTarget[p], len(s.enemies), func(i int) bool {
+					return s.enemies[i].HP > 0
+				})
+			}
 			s.battlePhase = phaseTargetSelect
 			return
 		}

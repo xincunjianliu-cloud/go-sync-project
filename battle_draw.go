@@ -309,6 +309,8 @@ func (s *BattleScene) playerMenuDescription() string {
 		return itemButtonDescription
 	case cmdRewind:
 		return rewindDescription
+	case cmdWait:
+		return waitAttack.Description
 	}
 	if s.commandIndex < 0 || s.commandIndex >= len(commandDescriptions) {
 		return ""

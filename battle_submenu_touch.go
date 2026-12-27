@@ -642,6 +642,9 @@ func (s *BattleScene) drawEnemyAllTargetRow(screen *ebiten.Image, selected, show
 }
 
 func (s *BattleScene) currentSkillTargetType() SkillTarget {
+	if s.pendingSynergy {
+		return waitAttack.Target
+	}
 	data, ok := s.pendingSkillData()
 	if !ok {
 		return TargetSingle

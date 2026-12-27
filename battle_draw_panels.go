@@ -120,7 +120,7 @@ func (s *BattleScene) drawHealTargetUI(screen *ebiten.Image) {
 func (s *BattleScene) targetSelectDescription() string {
 	p := s.waitingActor
 	if s.pendingSynergy {
-		return commandDescriptions[2]
+		return waitAttack.Description
 	}
 	if p < 0 || p >= partySize || s.pendingSkill < 1 {
 		return ""

@@ -146,6 +146,16 @@ func TestGeneratePartySkills(t *testing.T) {
 			t.Errorf("generated party skills missing %s", want)
 		}
 	}
+	if data.WaitAttack == nil {
+		t.Fatal("the seed has no たいき row")
+	}
+	wait, err := generateWaitAttack(*data.WaitAttack)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "var waitAttack = SkillLevelData{Description: \"味方全員と連携して大ダメージを与えます\", Target: TargetSingle, Element: ElemPhysicalNone, PowerSingle: 200, MPCost: 0, ReturnPosition: 5, GaugePoint: 0}\n"; !strings.HasSuffix(string(wait), want) {
+		t.Errorf("generated wait attack:\n%s", wait)
+	}
 	for _, s := range statsheet.BuffStats {
 		if _, ok := buffConsts[s]; !ok {
 			t.Errorf("buffConsts has no %q", s)

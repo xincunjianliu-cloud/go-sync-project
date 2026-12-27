@@ -30,86 +30,90 @@ func partySkillSheetCSV() []byte {
 	var buf bytes.Buffer
 	w := csv.NewWriter(&buf)
 	w.Write(header)
+	write := func(cells map[string]string, d SkillLevelData) {
+		cells["説明"] = d.Description
+		num := func(key string, v float64) {
+			if v != 0 {
+				cells[key] = strconv.FormatFloat(v, 'f', -1, 64)
+			}
+		}
+		side := "敵"
+		if d.Ally || d.IsHeal || d.ReviveHPPercent > 0 {
+			side = "味方"
+		}
+		cells["対象"] = map[SkillTarget]string{TargetSingle: side + "1人", TargetAll: side + "全員", TargetBoth: side + "1人か全員", TargetSelf: "自分"}[d.Target]
+		cells["物魔"] = "魔"
+		if d.usesPhysical() {
+			cells["物魔"] = "物"
+		}
+		cells["属性"] = elemName[d.Element]
+		num("倍率", float64(d.PowerSingle)+math.Round(d.HealMultiplierSingle*100))
+		num("全員", float64(d.PowerAll)+math.Round(d.HealMultiplierAll*100))
+		num("MP", float64(d.MPCost))
+		cells["CT"] = strconv.Itoa(int(atbMax - d.ReturnPosition))
+		num("ゲージ", float64(d.GaugePoint))
+		num("SP", float64(d.UpgradeSP))
+		num("ノック", d.Knockback)
+		b := d.StatBonus
+		for i, v := range []int{b.HP, b.MP, b.PhysAtk, b.MagicAtk, b.PhysDef, b.MagicDef, b.Spd, b.Luck} {
+			num([]string{"HP+", "MP+", "物攻+", "魔攻+", "物防+", "魔防+", "速+", "運+"}[i], float64(v))
+		}
+		slot := 0
+		effect := func(name string, n, all int, sec float64) {
+			slot++
+			s := strconv.Itoa(slot)
+			cells["効果"+s] = name
+			num("数"+s, float64(n))
+			num("全員"+s, float64(all))
+			num("秒"+s, sec)
+		}
+		for _, e := range d.Effects {
+			effect(effectNames[e.Type], e.Percent, e.PercentAll, e.Seconds)
+		}
+		for _, e := range []struct {
+			on     bool
+			name   string
+			n, all int
+			sec    float64
+		}{
+			{d.KnockbackPerTG > 0, "ゲージLvごとにノック+", int(d.KnockbackPerTG), 0, 0},
+			{d.TGPowerLevel > 0, fmt.Sprintf("ゲージLv%dで倍率", d.TGPowerLevel), d.TGPowerSingle, d.TGPowerAll, 0},
+			{d.TGMPHealLevel > 0, fmt.Sprintf("ゲージLv%dでMP回復", d.TGMPHealLevel), d.MPHealSingle, d.MPHealAll, 0},
+			{d.Scan, "HPと弱点を調べる", 0, 0, 0},
+			{d.NonLethal, "HPを1残す", 0, 0, 0},
+			{d.ReviveHPPercent > 0, "復活HP", d.ReviveHPPercent, 0, 0},
+			{d.DrainPercent > 0, "MP吸収", d.DrainPercent, 0, 0},
+			{d.DrainPercent > 0, "MP吸収の上限", d.DrainMax, 0, 0},
+			{d.CritVsDefDown, "物防ダウン中の敵にクリティカル", 0, 0, 0},
+			{d.CoverCount > 0, "かばう", 0, 0, float64(d.CoverCount)},
+			{d.CounterSeconds > 0, "カウンター", d.CounterBonus, 0, d.CounterSeconds},
+			{d.GuardHPPercent > 0, "HPがこれ以下になる攻撃を無効", d.GuardHPPercent, 0, float64(d.GuardCount)},
+		} {
+			if e.on {
+				effect(e.name, e.n, e.all, e.sec)
+			}
+		}
+		rec := make([]string, len(header))
+		for i, h := range header {
+			rec[i] = cells[h]
+		}
+		w.Write(rec)
+	}
 	for c, skills := range characterSkillSets {
 		for i, sk := range skills {
 			for lv, d := range sk.Levels {
-				cells := map[string]string{"Lv": strconv.Itoa(lv + 1), "説明": d.Description}
-				num := func(key string, v float64) {
-					if v != 0 {
-						cells[key] = strconv.FormatFloat(v, 'f', -1, 64)
-					}
-				}
+				cells := map[string]string{"Lv": strconv.Itoa(lv + 1)}
 				if lv == 0 {
-					cells["技名"] = sk.Name
-					num("習得", float64(sk.UnlockLevel))
+					cells["技名"], cells["習得"] = sk.Name, strconv.Itoa(sk.UnlockLevel)
 					if i == 0 {
 						cells["キャラ"] = statsheet.SlotNames[c]
 					}
 				}
-				side := "敵"
-				if d.Ally || d.IsHeal || d.ReviveHPPercent > 0 {
-					side = "味方"
-				}
-				cells["対象"] = map[SkillTarget]string{TargetSingle: side + "1人", TargetAll: side + "全員", TargetBoth: side + "1人か全員", TargetSelf: "自分"}[d.Target]
-				cells["物魔"] = "魔"
-				if d.usesPhysical() {
-					cells["物魔"] = "物"
-				}
-				cells["属性"] = elemName[d.Element]
-				num("倍率", float64(d.PowerSingle)+math.Round(d.HealMultiplierSingle*100))
-				num("全員", float64(d.PowerAll)+math.Round(d.HealMultiplierAll*100))
-				num("MP", float64(d.MPCost))
-				cells["CT"] = strconv.Itoa(int(atbMax - d.ReturnPosition))
-				num("ゲージ", float64(d.GaugePoint))
-				num("SP", float64(d.UpgradeSP))
-				num("ノック", d.Knockback)
-				b := d.StatBonus
-				for i, v := range []int{b.HP, b.MP, b.PhysAtk, b.MagicAtk, b.PhysDef, b.MagicDef, b.Spd, b.Luck} {
-					num([]string{"HP+", "MP+", "物攻+", "魔攻+", "物防+", "魔防+", "速+", "運+"}[i], float64(v))
-				}
-				slot := 0
-				effect := func(name string, n, all int, sec float64) {
-					slot++
-					s := strconv.Itoa(slot)
-					cells["効果"+s] = name
-					num("数"+s, float64(n))
-					num("全員"+s, float64(all))
-					num("秒"+s, sec)
-				}
-				for _, e := range d.Effects {
-					effect(effectNames[e.Type], e.Percent, e.PercentAll, e.Seconds)
-				}
-				for _, e := range []struct {
-					on     bool
-					name   string
-					n, all int
-					sec    float64
-				}{
-					{d.KnockbackPerTG > 0, "ゲージLvごとにノック+", int(d.KnockbackPerTG), 0, 0},
-					{d.TGPowerLevel > 0, fmt.Sprintf("ゲージLv%dで倍率", d.TGPowerLevel), d.TGPowerSingle, d.TGPowerAll, 0},
-					{d.TGMPHealLevel > 0, fmt.Sprintf("ゲージLv%dでMP回復", d.TGMPHealLevel), d.MPHealSingle, d.MPHealAll, 0},
-					{d.Scan, "HPと弱点を調べる", 0, 0, 0},
-					{d.NonLethal, "HPを1残す", 0, 0, 0},
-					{d.ReviveHPPercent > 0, "復活HP", d.ReviveHPPercent, 0, 0},
-					{d.DrainPercent > 0, "MP吸収", d.DrainPercent, 0, 0},
-					{d.DrainPercent > 0, "MP吸収の上限", d.DrainMax, 0, 0},
-					{d.CritVsDefDown, "物防ダウン中の敵にクリティカル", 0, 0, 0},
-					{d.CoverCount > 0, "かばう", 0, 0, float64(d.CoverCount)},
-					{d.CounterSeconds > 0, "カウンター", d.CounterBonus, 0, d.CounterSeconds},
-					{d.GuardHPPercent > 0, "HPがこれ以下になる攻撃を無効", d.GuardHPPercent, 0, float64(d.GuardCount)},
-				} {
-					if e.on {
-						effect(e.name, e.n, e.all, e.sec)
-					}
-				}
-				rec := make([]string, len(header))
-				for i, h := range header {
-					rec[i] = cells[h]
-				}
-				w.Write(rec)
+				write(cells, d)
 			}
 		}
 	}
+	write(map[string]string{"キャラ": statsheet.WaitWho, "技名": statsheet.WaitName}, waitAttack)
 	w.Flush()
 	return buf.Bytes()
 }
@@ -149,5 +153,11 @@ func TestPartySkillSheetRoundTrip(t *testing.T) {
 			}
 			t.Errorf("char %d: シートから読んだ技がゲームと違う", c)
 		}
+	}
+	if data.WaitAttack == nil {
+		t.Fatal("たいきの行が読めていない")
+	}
+	if got := sheetPartySkillLevel(*data.WaitAttack); !reflect.DeepEqual(got, waitAttack) {
+		t.Errorf("たいき\nシート %+v\nゲーム %+v", got, waitAttack)
 	}
 }

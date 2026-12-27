@@ -1,6 +1,7 @@
 // Command genstats regenerates ../../stats_generated.go (and the skill
-// tables enemy_skills_generated.go and party_skills_generated.go, the items
-// in items_generated.go and the drops in drops_generated.go) from CSV data.
+// tables enemy_skills_generated.go, party_skills_generated.go and
+// wait_attack_generated.go, the items in items_generated.go and the drops in
+// drops_generated.go) from CSV data.
 //
 // The CSV sources are either local file paths or http(s) URLs (e.g. a
 // Google Sheets tab published to the web as CSV: File > Share > Publish to
@@ -37,6 +38,7 @@ const (
 	outputPath           = "stats_generated.go"
 	skillOutputPath      = "enemy_skills_generated.go"
 	partySkillOutputPath = "party_skills_generated.go"
+	waitAttackOutputPath = "wait_attack_generated.go"
 	spriteLayoutPath     = "battle_sprite_layout.go"
 	configPath           = "tools/genstats/config.json"
 )
@@ -155,6 +157,11 @@ func run() error {
 	if data.PartySkills == nil {
 		fmt.Printf("partySkillsURL is empty: %s left as it is\n", partySkillOutputPath)
 	} else if err := writeGenerated(partySkillOutputPath, func() ([]byte, error) { return generatePartySkills(data.PartySkills) }); err != nil {
+		return err
+	}
+	if data.WaitAttack == nil {
+		fmt.Printf("no %s row (キャラ %s) in the 味方の技 sheet: %s left as it is\n", statsheet.WaitName, statsheet.WaitWho, waitAttackOutputPath)
+	} else if err := writeGenerated(waitAttackOutputPath, func() ([]byte, error) { return generateWaitAttack(*data.WaitAttack) }); err != nil {
 		return err
 	}
 	if data.Items == nil {

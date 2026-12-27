@@ -124,16 +124,22 @@ func applyStatSheet(data *statsheet.Data) (changed bool) {
 		}
 	}
 
+	wait := waitAttack
+	if data.WaitAttack != nil {
+		wait = sheetPartySkillLevel(*data.WaitAttack)
+	}
+
 	changed = players != PlayerStatsByLevel || data.ExpToNext != PlayerExpToNextByLevel ||
 		!reflect.DeepEqual(enemies, EnemyDatabase) || !reflect.DeepEqual(bosses, BossDatabase) ||
 		!reflect.DeepEqual(skills, enemySkillTable) || !reflect.DeepEqual(party, characterSkillSets) ||
-		!reflect.DeepEqual(items, ItemDatabase)
+		!reflect.DeepEqual(items, ItemDatabase) || !reflect.DeepEqual(wait, waitAttack)
 	PlayerStatsByLevel = players
 	PlayerExpToNextByLevel = data.ExpToNext
 	EnemyDatabase = enemies
 	BossDatabase = bosses
 	enemySkillTable = skills
 	characterSkillSets = party
+	waitAttack = wait
 	ItemDatabase = items
 	enemyDrops, bossDrops = enemyDropTable, bossDropTable
 	return changed

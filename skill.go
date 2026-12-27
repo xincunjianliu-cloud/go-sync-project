@@ -149,6 +149,28 @@ func (d SkillLevelData) targetsAlly() bool {
 	return d.IsHeal || d.Ally || d.ReviveHPPercent > 0 || d.Target == TargetSelf
 }
 
+// powerAt is the skill's power on one enemy or on all of them while the
+// synergy gauge is at level tg.
+func (d SkillLevelData) powerAt(tg int, isAll bool) int {
+	power, atTG := d.PowerSingle, d.TGPowerSingle
+	if isAll {
+		power, atTG = d.PowerAll, d.TGPowerAll
+	}
+	if d.TGPowerLevel > 0 && tg >= d.TGPowerLevel && atTG > 0 {
+		return atTG
+	}
+	return power
+}
+
+// knockbackAt is how far the skill pushes enemies back while the synergy
+// gauge is at level tg.
+func (d SkillLevelData) knockbackAt(tg int) float64 {
+	if d.Knockback <= 0 {
+		return 0
+	}
+	return d.Knockback + d.KnockbackPerTG*float64(tg-1)
+}
+
 type SkillDef struct {
 	Name   string
 	Levels []SkillLevelData

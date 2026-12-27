@@ -424,7 +424,7 @@ var resultItemsDividerColor = color.RGBA{255, 255, 255, 255}
 var commandDescriptions = [4]string{
 	"敵に物理ダメージを与えます",
 	"MPを消費して特殊な技を使います",
-	"味方全員と連携して大ダメージを与えます",
+	"", // たいきは waitAttack の説明(味方の技のシート)
 	"戦闘から離脱します",
 }
 

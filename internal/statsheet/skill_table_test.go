@@ -254,6 +254,60 @@ func TestLoadPartySkillTableProblems(t *testing.T) {
 	}
 }
 
+// 「全員」の「たいき」の行。無ければnil。使えない書き方は、まちがいになる。
+func TestLoadWaitAttack(t *testing.T) {
+	read := func(rows ...string) (*Data, error) {
+		files := sheets()
+		party := partyTable("対象=自分", "対象=自分", "対象=自分")
+		_, extra, _ := strings.Cut(tableCSV(partyTableColumns, rows...), "\n")
+		files["s"] = party + extra
+		return load(files)
+	}
+	d, err := read()
+	if err != nil || d.WaitAttack != nil {
+		t.Fatalf("行が無いとき: %+v, %v", d, err)
+	}
+	const head = "キャラ=全員 技名=たいき "
+	for _, c := range []struct {
+		row  string
+		want PartySkillLevel
+	}{
+		{"対象=敵1人 物魔=物 倍率=200 CT=95 説明=〈威力〉", PartySkillLevel{Target: TargetSingle, Element: "none", PowerSingle: 200, CT: 95, Description: "大"}},
+		{"対象=敵全員 物魔=魔 属性=火 全員=150 CT=80 ゲージ=3 ノック=10 効果1=防御ダウン 数1=20% 秒1=15 効果2=ゲージLv5で倍率 全員2=300%",
+			PartySkillLevel{Target: TargetAll, Magic: true, Element: "fire", PowerAll: 150, CT: 80, TP: 3, Knockback: 10,
+				Effects: []StatEffect{{Stat: "防御", Percent: 20, Seconds: 15}}, TGPowerLevel: 5, TGPowerAll: 300}},
+	} {
+		d, err := read(head + c.row)
+		if err != nil {
+			t.Errorf("%s: %v", c.row, err)
+		} else if d.WaitAttack == nil || !reflect.DeepEqual(*d.WaitAttack, c.want) {
+			t.Errorf("%s: %+v\nwant %+v", c.row, d.WaitAttack, c.want)
+		}
+	}
+	const ok = "対象=敵1人 物魔=物 倍率=200 CT=95"
+	for _, c := range []struct {
+		rows []string
+		want string
+	}{
+		{[]string{"キャラ=全員 技名=合体 " + ok}, "技名は「たいき」にしてください"},
+		{[]string{head + "対象=自分 CT=95"}, "対象は 敵1人 か 敵全員 に"},
+		{[]string{head + "対象=敵1人か全員 物魔=物 倍率=200 全員=100 CT=95"}, "対象は 敵1人 か 敵全員 に"},
+		{[]string{head + "対象=敵1人 CT=95"}, "倍率(敵全員なら「全員」の列)を1以上に"},
+		{[]string{head + ok + " MP=5"}, "MP は使いません"},
+		{[]string{head + ok + " Lv=1"}, "Lv は使いません"},
+		{[]string{head + ok + " 効果1=HPを1残す"}, "たいきで使える効果は"},
+		{[]string{head + ok + " 効果1=攻撃アップ 数1=10 秒1=10"}, "たいきで使える効果は"},
+		{[]string{head + ok, head + ok}, "全員の行は8行目にもあります"},
+	} {
+		_, err := read(c.rows...)
+		if err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%q: err = %v\nwant %q", c.rows, err, c.want)
+		} else if n := strings.Count(err.Error(), "\n"); n > 0 {
+			t.Errorf("%q: 余計なまちがいも出ている:\n%v", c.rows, err)
+		}
+	}
+}
+
 // ゲームがまだできない効果は、まちがいにせず Unsupported に出して読み進める。
 func TestTableUnsupportedEffects(t *testing.T) {
 	d, err := enemyTable("対象=味方1人 ノック=5 効果1=毒 数1=10 秒1=5 効果2=自分の魔攻アップ 数2=10 秒2=5")
