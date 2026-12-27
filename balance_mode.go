@@ -259,7 +259,7 @@ func sheetPartySkillLevel(l statsheet.PartySkillLevel) SkillLevelData {
 		TGPowerLevel: l.TGPowerLevel, TGPowerSingle: l.TGPowerSingle, TGPowerAll: l.TGPowerAll,
 		TGMPHealLevel: l.TGMPHealLevel, MPHealSingle: l.MPHealSingle, MPHealAll: l.MPHealAll,
 		Scan: l.Scan, NonLethal: l.NonLethal, CritVsDefDown: l.CritVsDefDown,
-		ReviveHPPercent: l.ReviveHPPercent, DrainDivisor: l.DrainDivisor, DrainMax: l.DrainMax,
+		ReviveHPPercent: l.ReviveHPPercent, DrainPercent: l.DrainPercent, DrainMax: l.DrainMax,
 		CoverCount: l.CoverCount, CounterSeconds: float64(l.CounterSeconds), CounterBonus: l.CounterBonus,
 		GuardHPPercent: l.GuardHPPercent, GuardCount: l.GuardCount,
 	}

@@ -677,9 +677,9 @@ type BattleScene struct {
 	// forceCrit makes the next rollDamage a guaranteed critical hit.
 	forceCrit bool
 	// pendingDrain* describe the MP drain (ドレインアックス) of the player
-	// attack whose hits are pending; pendingDrainDivisor 0 means none.
+	// attack whose hits are pending; pendingDrainPercent 0 means none.
 	pendingDrainActor   int
-	pendingDrainDivisor int
+	pendingDrainPercent int
 	pendingDrainMax     int
 
 	// debugStatIconTest tracks whether applyDebugCheats' Shift+B test

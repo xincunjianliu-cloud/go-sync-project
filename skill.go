@@ -110,9 +110,9 @@ type SkillLevelData struct {
 	// bring them back with that percentage of their max HP.
 	ReviveHPPercent int
 
-	// Drain restores dealt damage / DrainDivisor MP to the user (at least
-	// 1, at most DrainMax).
-	DrainDivisor int
+	// Drain restores DrainPercent% of the dealt damage as MP to the user (at
+	// least 1, at most DrainMax).
+	DrainPercent int
 	DrainMax     int
 
 	// CritVsDefDown makes hits always crit on targets with lowered

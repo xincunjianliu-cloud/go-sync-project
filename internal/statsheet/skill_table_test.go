@@ -1,0 +1,196 @@
+package statsheet
+
+import (
+	"reflect"
+	"strings"
+	"testing"
+)
+
+// tableCSV は、列の名前と中身を「見出し=中身」で並べた行から、表の形のCSVを作る。
+func tableCSV(columns []column, rows ...string) string {
+	var b strings.Builder
+	for i, c := range columns {
+		if i > 0 {
+			b.WriteString(",")
+		}
+		b.WriteString(c.key)
+	}
+	for _, r := range rows {
+		cells := map[string]string{}
+		for _, f := range strings.Fields(r) {
+			key, v, _ := strings.Cut(f, "=")
+			cells[key] = v
+		}
+		b.WriteString("\n")
+		for i, c := range columns {
+			if i > 0 {
+				b.WriteString(",")
+			}
+			b.WriteString(cells[c.key])
+		}
+	}
+	return b.String() + "\n"
+}
+
+// enemyTable は rows を敵の技のシート(表の形)にして読む。2つ目の技はいつも噛みつき。
+func enemyTable(row string) (*Data, error) {
+	files := sheets()
+	files["k"] = tableCSV(enemyTableColumns, "技名=体当たり CT=95 "+row, "技名=噛みつき 対象=味方1人 CT=0")
+	files["e"] = strings.Replace(files["e"], "体当たり、噛みつき", "体当たり 1%", 1)
+	return load(files)
+}
+
+func TestLoadEnemySkillTable(t *testing.T) {
+	for _, c := range []struct {
+		row  string
+		want EnemySkill
+	}{
+		{"対象=味方1人 物魔=物 倍率=150 回数=1", EnemySkill{Power: 150}},
+		{"対象=味方全員 物魔=魔 倍率=１５０％ 回数=2 ノック=20", EnemySkill{Power: 150, All: true, Magic: true, Repeat: true, Knockback: 20}},
+		{"対象=味方全員", EnemySkill{All: true}},
+		{"対象=味方1人 効果1=物攻ダウン 数1=30% 秒1=15 効果2=魔防ダウン 数2=20 秒2=5",
+			EnemySkill{Debuffs: []Debuff{{"物攻", 30, 15}, {"魔防", 20, 5}}}},
+		{"対象=味方全員 効果1=全能力ダウン 数1=30 秒1=20 効果2=HPを1にする",
+			EnemySkill{All: true, HPToOne: true, Debuffs: []Debuff{{"攻撃", 30, 20}, {"防御", 30, 20}}}},
+		{"対象=自分 効果1=防御ダウン 数1=90 秒1=999", EnemySkill{Self: []StatEffect{{Stat: "防御", Percent: 90, Seconds: 999}}}},
+		{"対象=敵全員 効果1=攻撃アップ 数1=30 秒1=15", EnemySkill{Team: []StatEffect{{Stat: "攻撃", Up: true, Percent: 30, Seconds: 15}}}},
+		// 攻撃しながら、自分や敵全員にも使う。
+		{"対象=味方1人 物魔=物 倍率=100 効果1=自分の物攻アップ 数1=50 秒1=10 効果2=敵全員のHP回復% 数2=5",
+			EnemySkill{Power: 100, TeamHealPercent: 5, Self: []StatEffect{{Stat: "物攻", Up: true, Percent: 50, Seconds: 10}}}},
+		{"対象=自分 効果1=HP回復% 数1=30", EnemySkill{SelfHealPercent: 30}},
+		{"対象=敵全員 効果1=HP回復% 数1=30", EnemySkill{TeamHealPercent: 30}},
+		{"対象=自分 効果1=自分のHP減 数1=999", EnemySkill{SelfLoss: 999}},
+		{"対象=自分 効果1=自分のHP減% 数1=10", EnemySkill{SelfLossPercent: 10}},
+		{"対象=味方1人 物魔=魔 倍率=150 効果1=HP吸収% 数1=50 効果2=HP吸収の上限 数2=100",
+			EnemySkill{Power: 150, Magic: true, DrainNum: 1, DrainDen: 2, DrainMax: 100}},
+		{"対象=味方1人 物魔=物 倍率=150 効果1=HP吸収% 数1=33.3", EnemySkill{Power: 150, DrainNum: 1, DrainDen: 3}},
+		{"対象=味方1人 物魔=物 倍率=150 効果1=HP吸収% 数1=12.5", EnemySkill{Power: 150, DrainNum: 1, DrainDen: 8}},
+		{"対象=味方全員 効果1=最大HPダウン% 数1=25 出し方=噛みつきの次", EnemySkill{All: true, MaxHPPercent: 75, After: "噛みつき"}},
+		{"対象=味方1人 効果1=たたかうだけ 秒1=60", EnemySkill{SealSeconds: 60}},
+		{"対象=自分 効果1=無敵 秒1=20", EnemySkill{InvincibleSeconds: 20}},
+		{"対象=自分 効果1=自分の防御1 秒1=20 効果2=被ダメージ倍 数2=10 秒2=20", EnemySkill{WeakSeconds: 20, DefToOne: true, DamageTimes: 10}},
+		{"対象=自分 効果1=カウンター：噛みつき 数1=25 秒1=20", EnemySkill{CounterSeconds: 20, CounterBonus: 25, CounterSkill: "噛みつき"}},
+		{"対象=味方1人 HP以上=60 HP未満=80 出し方=確率", EnemySkill{MinHP: 60, BelowHP: 80}},
+		{"対象=自分 HP未満=20 出し方=１回だけ 効果1=TPを0にする 効果3=防御アップ 数3=30 秒3=180",
+			EnemySkill{OnceBelow: 20, GaugeToZero: true, Self: []StatEffect{{Stat: "防御", Up: true, Percent: 30, Seconds: 180}}}},
+	} {
+		d, err := enemyTable(c.row)
+		if err != nil {
+			t.Errorf("%s: %v", c.row, err)
+			continue
+		}
+		c.want.Name, c.want.CT = "体当たり", 95
+		if len(d.Unsupported) > 0 || !reflect.DeepEqual(d.EnemySkills[0], c.want) {
+			t.Errorf("%s: %+v\nwant %+v (unsupported %q)", c.row, d.EnemySkills[0], c.want, d.Unsupported)
+		}
+	}
+}
+
+func TestLoadEnemySkillTableProblems(t *testing.T) {
+	for _, c := range []struct{ row, want string }{
+		{"対象=単", "対象の「単」がわかりません(味方1人 / 味方全員 / 自分 / 敵全員)"},
+		{"対象=味方1人 倍率=100", "物魔の「」がわかりません"},
+		{"対象=味方1人 物魔=物 倍率=百", "倍率 の「百」は0以上の整数に"},
+		{"対象=味方1人 物魔=物 倍率=100 回数=3", "回数は1か2に"},
+		{"対象=自分 物魔=物 倍率=100", "対象が自分の技に倍率は使えません"},
+		{"対象=敵全員 ノック=10", "対象が敵全員の技にノックは使えません"},
+		{"対象=味方1人 ノック=101", "ノックバックは100までに"},
+		{"対象=味方1人 効果1=物攻ダウン 秒1=10", "「物攻ダウン」の 数1 を1以上に"},
+		{"対象=味方1人 効果1=物攻ダウン 数1=10", "「物攻ダウン」の 秒1 を1以上に"},
+		{"対象=自分 効果2=HP回復% 数2=10 秒2=10", "「HP回復%」に 秒2 は使いません"},
+		{"対象=味方1人 数2=10", "効果2が空なのに、数2 に「10」とあります"},
+		{"対象=味方1人 効果1=物攻アップ 数1=10 秒1=10", "「自分の物攻アップ」と書いてください"},
+		{"対象=味方1人 効果1=HP回復% 数1=10", "「自分のHP回復%」と書いてください"},
+		{"対象=敵全員 効果1=HPを1にする", "「HPを1にする」は、対象が敵全員だと使えません"},
+		{"対象=味方1人 効果1=HP吸収% 数1=50", "倍率のある技で"},
+		{"対象=自分 効果1=カウンター:無い技 秒1=10", "「無い技」という技はありません"},
+		{"対象=味方1人 出し方=無い技の次", "「無い技」という技はありません"},
+		{"対象=味方1人 出し方=たまに", "出し方の「たまに」がわかりません"},
+		{"対象=味方1人 出し方=1回だけ", "HP未満だけを書いて"},
+		{"対象=味方1人 HP以上=80 HP未満=60", "使えるときがありません"},
+	} {
+		_, err := enemyTable(c.row)
+		if err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: err = %v\nwant %q", c.row, err, c.want)
+		} else if n := strings.Count(err.Error(), "\n"); n > 0 {
+			t.Errorf("%s: 余計なまちがいも出ている:\n%v", c.row, err)
+		}
+	}
+}
+
+func partyTable(lv1, lv2, lv3 string) string {
+	return tableCSV(partyTableColumns, "キャラ=男1 技名=スマッシュ Lv=1 習得=1 CT=50 "+lv1, "Lv=2 CT=60 SP=100 "+lv2, "Lv=3 CT=70 SP=300 "+lv3,
+		"技名=みやぶる Lv=1 習得=5 対象=敵1人 CT=0 効果1=調べる", "Lv=2 対象=自分 CT=0 SP=1", "Lv=3 対象=自分 CT=0 SP=1")
+}
+
+// 上と同じキャラと技名は空でよい。説明の〈 〉は、その行の数字から決まる。
+func TestLoadPartySkillTable(t *testing.T) {
+	files := sheets()
+	files["s"] = partyTable(
+		"対象=敵1人か全員 物魔=魔 属性=火 倍率=170 全員=120 MP=11 TP=2 効果1=魔防ダウン 数1=30 全員1=5 秒1=10 効果2=ノック+(TGごと) 数2=2 説明=〈威力〉で魔防を〈強さ1〉ダウン〈秒1〉秒",
+		"対象=味方1人か全員 倍率=50 全員=30 HP+=30 速+=5 運+=1 効果1=TG4でMP回復 数1=10 全員1=5 説明=〈回復〉回復",
+		"対象=味方1人 物魔=物 ノック=7 効果1=かばう 秒1=3 効果2=物防アップ 数2=20 説明=〈回1〉回かばい〈強さ2〉アップ")
+	d, err := load(files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(d.Unsupported) > 0 {
+		t.Errorf("unsupported = %q", d.Unsupported)
+	}
+	p := d.PartySkills[0]
+	if len(p) != 2 || p[0].Name != "スマッシュ" || p[1].Name != "みやぶる" || p[1].UnlockLevel != 5 || !p[1].Levels[0].Scan {
+		t.Fatalf("skills = %+v", p)
+	}
+	want := [SkillLevels]PartySkillLevel{
+		{Target: TargetBoth, Magic: true, Element: "fire", PowerSingle: 170, PowerAll: 120, MP: 11, CT: 50, TP: 2, KnockbackPerTG: 2,
+			Effects: []StatEffect{{Stat: "魔防", Percent: 30, PercentAll: 5, Seconds: 10}}, Description: "中で魔防を中ダウン10秒"},
+		{Target: TargetBoth, Ally: true, Element: "none", HealSingle: 0.5, HealAll: 0.3, CT: 60, SP: 100, StatBonus: Player{HP: 30, Spd: 5, Luck: 1},
+			TGMPHealLevel: 4, MPHealSingle: 10, MPHealAll: 5, Description: "小回復"},
+		{Target: TargetSingle, Ally: true, Element: "none", CT: 70, SP: 300, Knockback: 7, CoverCount: 3,
+			Effects: []StatEffect{{Stat: "物防", Up: true, Percent: 20}}, Description: "3回かばい小アップ"},
+	}
+	for lv := range want {
+		if !reflect.DeepEqual(p[0].Levels[lv], want[lv]) {
+			t.Errorf("Lv%d = %+v\nwant %+v", lv+1, p[0].Levels[lv], want[lv])
+		}
+	}
+}
+
+func TestLoadPartySkillTableProblems(t *testing.T) {
+	const lv1, lv2, lv3 = "対象=敵1人 物魔=物 倍率=100", "対象=敵全員 物魔=物 全員=100", "対象=自分"
+	for _, c := range []struct{ lv1, lv2, lv3, want string }{
+		{"対象=敵 物魔=物 倍率=100", lv2, lv3, "対象の「敵」がわかりません"},
+		{"対象=敵1人 物魔=物 全員=100", lv2, lv3, "(男1のスマッシュLv1): 対象が1人の技に「全員」の数は使えません"},
+		{lv1, "対象=敵全員 物魔=物 倍率=100", lv3, "対象が全員の技に「倍率」の数は使えません"},
+		{lv1, "対象=敵1人か全員 物魔=物 倍率=100", lv3, "「倍率」と「全員」の両方に"},
+		{lv1, "対象=敵1人 倍率=100", lv3, "物魔が空です"},
+		{lv1, lv2, "対象=敵1人 効果1=物防ダウン 数1=10", "効果の物防に秒数を"},
+		{lv1, lv2, "対象=敵1人 効果1=MP吸収% 数1=5", "MP吸収の上限 は、両方書いて"},
+		{lv1, lv2, "対象=自分 説明=〈威力〉ダメージ", "説明の「〈威力〉」に入れる数がこの行にありません"},
+		{lv1, lv2, "対象=自分 説明=〈いりょく〉", "説明の「〈いりょく〉」に"},
+	} {
+		files := sheets()
+		files["s"] = partyTable(c.lv1, c.lv2, c.lv3)
+		_, err := load(files)
+		if err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("err = %v\nwant %q", err, c.want)
+		} else if n := strings.Count(err.Error(), "\n"); n > 0 {
+			t.Errorf("%q: 余計なまちがいも出ている:\n%v", c.want, err)
+		}
+	}
+}
+
+// ゲームがまだできない効果は、表の形でも Unsupported に出して読み進める。
+func TestTableUnsupportedEffects(t *testing.T) {
+	d, err := enemyTable("対象=味方1人 ノック=5 効果1=毒 数1=10 秒1=5 効果2=自分の魔攻アップ 数2=10 秒2=5")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		"敵の技シート 2行目(体当たり): 効果1の「毒」はゲームがまだできません",
+		"敵の技シート 2行目(体当たり): 効果2の「自分の魔攻アップ」はゲームがまだできません",
+	}
+	if !reflect.DeepEqual(d.Unsupported, want) || d.EnemySkills[0].Knockback != 5 {
+		t.Errorf("unsupported = %q, skill = %+v", d.Unsupported, d.EnemySkills[0])
+	}
+}

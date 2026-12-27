@@ -139,7 +139,7 @@ type PartySkillLevel struct {
 	TGMPHealLevel, MPHealSingle, MPHealAll  int
 	Scan, NonLethal, CritVsDefDown          bool
 	ReviveHPPercent                         int
-	DrainDivisor, DrainMax                  int
+	DrainPercent, DrainMax                  int // 与えたダメージのこの%のMPを回復(最大DrainMax)
 	CoverCount                              int
 	CounterSeconds, CounterBonus            int
 	GuardHPPercent, GuardCount              int
@@ -180,6 +180,10 @@ func (p *parser) enemySkills(s *sheet) []EnemySkill {
 			continue
 		}
 		seen[name] = r.line
+		if s.table {
+			out = append(out, p.checkEnemySkill(s, r, p.enemySkillTable(s, r, name)))
+			continue
+		}
 		sk := EnemySkill{
 			Name:  name,
 			Power: p.num(s, r, "倍率", name),
@@ -205,15 +209,8 @@ func (p *parser) enemySkills(s *sheet) []EnemySkill {
 		if sk.Power < 0 {
 			p.add("%s %d行目(%s): 倍率は0以上にしてください(0ならダメージなし)", s.name, r.line, name)
 		}
-		p.mpCT(s, r, name, sk.MP, sk.CT)
 		for _, key := range []string{"効果", "効果2"} {
 			effectText(p, s, r, name, key, enemyEffectText(s.get(r, key)), enemyEffectRules, &sk)
-		}
-		if sk.Knockback > 100 {
-			p.add("%s %d行目(%s): ノックバックは100までにしてください", s.name, r.line, name)
-		}
-		if sk.BelowHP > 0 && sk.MinHP >= sk.BelowHP {
-			p.add("%s %d行目(%s): 残りHPの書き方だと、使えるときがありません(60%%以上80%%未満の間だけ使うなら「残りHPが80%%以上60%%未満の時は発動しない」)", s.name, r.line, name)
 		}
 		if sk.MaxHPPercent > 100 {
 			p.add("%s %d行目(%s): 最大HPは元より大きくできません", s.name, r.line, name)
@@ -221,7 +218,7 @@ func (p *parser) enemySkills(s *sheet) []EnemySkill {
 		if sk.WeakSeconds == 0 && (sk.DefToOne || sk.DamageTimes > 0) {
 			sk.WeakSeconds = EnemyTimedDefault
 		}
-		out = append(out, sk)
+		out = append(out, p.checkEnemySkill(s, r, sk))
 	}
 	if n := len(noTarget); n > 0 {
 		// 見出しのまちがいだと何十行も同じことになるので、1つにまとめる。
@@ -245,10 +242,22 @@ func (p *parser) enemySkills(s *sheet) []EnemySkill {
 			p.add("%s %d行目(%s): カウンター攻撃の「%s」という技はありません", s.name, seen[sk.Name], sk.Name, sk.CounterSkill)
 		}
 		if sk.After != "" && seen[sk.After] == 0 {
-			p.add("%s %d行目(%s): 「%sの発動後だけ発動」の「%s」という技はありません", s.name, seen[sk.Name], sk.Name, sk.After, sk.After)
+			p.add("%s %d行目(%s): 続きの技の、元の「%s」という技はありません", s.name, seen[sk.Name], sk.Name, sk.After)
 		}
 	}
 	return out
+}
+
+// checkEnemySkill は、どちらの形のシートでも同じ決まりを調べる。
+func (p *parser) checkEnemySkill(s *sheet, r row, sk EnemySkill) EnemySkill {
+	p.mpCT(s, r, sk.Name, sk.MP, sk.CT)
+	if sk.Knockback > 100 {
+		p.add("%s %d行目(%s): ノックバックは100までにしてください", s.name, r.line, sk.Name)
+	}
+	if sk.BelowHP > 0 && sk.MinHP >= sk.BelowHP {
+		p.add("%s %d行目(%s): 残りHPの書き方だと、使えるときがありません(%d%%以上%d%%未満)", s.name, r.line, sk.Name, sk.MinHP, sk.BelowHP)
+	}
+	return sk
 }
 
 var (
@@ -306,6 +315,11 @@ func (p *parser) partySkills(s *sheet, gameNames [PartySize][]string) [][]PartyS
 		slot int
 		name string
 	}
+	lvKey, unlockKey := "技Lv", "習得レベル"
+	if s.table {
+		lvKey, unlockKey = "Lv", "習得"
+		fillPartyRows(s)
+	}
 	index := map[key]int{}  // 技→out[slot]の何番目か
 	seen := map[key][]int{} // 技→技Lvごとの行番号
 	for _, r := range s.rows {
@@ -324,10 +338,10 @@ func (p *parser) partySkills(s *sheet, gameNames [PartySize][]string) [][]PartyS
 				s.name, r.line, SlotNames[slot-1], name, strings.Join(gameNames[slot-1], "・"))
 			continue
 		}
-		lvCell := halfWidth.Replace(s.get(r, "技Lv"))
+		lvCell := halfWidth.Replace(s.get(r, lvKey))
 		lv, err := strconv.Atoi(lvCell)
 		if err != nil || lv < 1 || lv > SkillLevels {
-			p.add("%s %d行目(%s): 技Lvの「%s」は1〜%dにしてください", s.name, r.line, label, s.get(r, "技Lv"), SkillLevels)
+			p.add("%s %d行目(%s): 技Lvの「%s」は1〜%dにしてください", s.name, r.line, label, s.get(r, lvKey), SkillLevels)
 			continue
 		}
 		k := key{slot - 1, name}
@@ -346,7 +360,7 @@ func (p *parser) partySkills(s *sheet, gameNames [PartySize][]string) [][]PartyS
 		label += "Lv" + strconv.Itoa(lv)
 		sk := &out[slot-1][i]
 		if lv == 1 {
-			sk.UnlockLevel = p.num(s, r, "習得レベル", label)
+			sk.UnlockLevel = p.num(s, r, unlockKey, label)
 			if sk.UnlockLevel < 1 || sk.UnlockLevel > PlayerLevels {
 				p.add("%s %d行目(%s): 習得レベルは1〜%dにしてください", s.name, r.line, label, PlayerLevels)
 			}
@@ -396,6 +410,29 @@ func (p *parser) partySkillLevel(s *sheet, r row, label string) PartySkillLevel 
 		l.Magic = p.choice(s, r, "物魔", label, []string{"物", "物理"}, []string{"魔", "魔法"})
 	}
 	l.Element = p.element(s, r, label)
+	if s.table {
+		p.partySkillTable(s, r, label, &l)
+	} else {
+		p.partySkillText(s, r, label, &l)
+	}
+	p.mpCT(s, r, label, l.MP, l.CT)
+	if strings.HasSuffix(label, "Lv1") {
+		if l.SP != 0 {
+			p.add("%s %d行目(%s): 必要SPはLv2から書きます(Lv1は覚えたときに使えるため)", s.name, r.line, label)
+		}
+	} else if l.SP < 1 {
+		p.add("%s %d行目(%s): 必要SPを1以上にしてください", s.name, r.line, label)
+	}
+	for _, e := range l.Effects {
+		if e.Seconds == 0 && l.CoverCount == 0 {
+			p.add("%s %d行目(%s): 効果の%sに秒数を書いてください", s.name, r.line, label, e.Stat)
+		}
+	}
+	return l
+}
+
+// partySkillText は、効果を文で書く形の味方の技のシートの1行を読む。
+func (p *parser) partySkillText(s *sheet, r row, label string, l *PartySkillLevel) {
 	l.PowerSingle = p.optNum(s, r, "倍率1人", label)
 	l.PowerAll = p.optNum(s, r, "倍率全員", label)
 	l.HealSingle = p.optFloat(s, r, "回復1人", label)
@@ -405,22 +442,8 @@ func (p *parser) partySkillLevel(s *sheet, r row, label string) PartySkillLevel 
 	l.TP = p.num(s, r, "TP", label)
 	l.SP = p.optNum(s, r, "必要SP", label)
 	l.Description = s.get(r, "説明")
-	p.mpCT(s, r, label, l.MP, l.CT)
-	if strings.HasSuffix(label, "Lv1") {
-		if l.SP != 0 {
-			p.add("%s %d行目(%s): 必要SPはLv2から書きます(Lv1は覚えたときに使えるため)", s.name, r.line, label)
-		}
-	} else if l.SP < 1 {
-		p.add("%s %d行目(%s): 必要SPを1以上にしてください", s.name, r.line, label)
-	}
 	p.statBonus(s, r, label, &l.StatBonus)
-	effects(p, s, r, label, "効果", partyEffectRules, &l)
-	for _, e := range l.Effects {
-		if e.Seconds == 0 && l.CoverCount == 0 {
-			p.add("%s %d行目(%s): 効果の%sに秒数を書いてください(例: %sを10%%上げる(20秒))", s.name, r.line, label, e.Stat, e.Stat)
-		}
-	}
-	return l
+	effects(p, s, r, label, "効果", partyEffectRules, l)
 }
 
 // optNum は空なら0の整数の列を読む。
@@ -614,7 +637,9 @@ var partyEffectRules = []effectRule[PartySkillLevel]{
 	rule(`HPと弱点を調べる`, func(w []string, n []int, l *PartySkillLevel) { l.Scan = true }),
 	rule(`倒せない`, func(w []string, n []int, l *PartySkillLevel) { l.NonLethal = true }),
 	rule(`HP(\d+)%で復活させる`, func(w []string, n []int, l *PartySkillLevel) { l.ReviveHPPercent = n[1] }),
-	rule(`ダメージの1/(\d+)のMPを回復\(最大(\d+)\)`, func(w []string, n []int, l *PartySkillLevel) { l.DrainDivisor, l.DrainMax = n[1], n[2] }),
+	rule(`ダメージの1/(\d+)のMPを回復\(最大(\d+)\)`, func(w []string, n []int, l *PartySkillLevel) {
+		l.DrainPercent, l.DrainMax = max(100/max(n[1], 1), 1), n[2]
+	}),
 	rule(`物防が下がった敵には確定クリティカル`, func(w []string, n []int, l *PartySkillLevel) { l.CritVsDefDown = true }),
 	rule(`単体攻撃を(\d+)回かばう`, func(w []string, n []int, l *PartySkillLevel) { l.CoverCount = n[1] }),
 	rule(`(\d+)秒カウンター(?:\(威力\+(\d+)%\))?`, func(w []string, n []int, l *PartySkillLevel) {
@@ -629,7 +654,7 @@ var partyEffectRules = []effectRule[PartySkillLevel]{
 	}),
 }
 
-// EnemyEffectExamples・PartyEffectExamples は効果の列の書き方(説明用)。
+// EnemyEffectExamples・PartyEffectExamples は、効果を文で書く形の書き方(説明用)。
 var (
 	EnemyEffectExamples = []string{
 		"対象を20ノックバック",

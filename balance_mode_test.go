@@ -338,7 +338,7 @@ func TestApplyStatSheetSkills(t *testing.T) {
 // お試しモードで味方の技のシートを読むと、技の数値が差し替わる。
 func TestApplyStatSheetPartySkills(t *testing.T) {
 	keepStatTables(t)
-	sheet := strings.Replace(string(partySkillSheetCSV()), "男1,スマッシュ,1,1,敵1人,物,なし,150,", "男1,スマッシュ,1,1,敵1人,物,なし,999,", 1)
+	sheet := strings.Replace(string(partySkillSheetCSV()), "男1,スマッシュ,1,1,敵1人,物,,150,", "男1,スマッシュ,1,1,敵1人,物,,999,", 1)
 	d := builtinSheet()
 	d.PartySkills = loadSeedSheetWithParty(t, []byte(sheet)).PartySkills
 	if !applyStatSheet(d) {

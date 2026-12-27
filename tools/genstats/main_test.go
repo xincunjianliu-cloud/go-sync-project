@@ -71,8 +71,8 @@ func TestGenerateSkillsRoundTrip(t *testing.T) {
 		`InvincibleSeconds: 20, Chance: 0},`,
 		`MaxHPPercent: 75, After: "運命の宣告", Chance: 0},`,
 		`SelfEffects: []SkillEffect{{Type: EffectBuffDefBothUp, Percent: 30, Seconds: 180}}, GaugeToZero: true, OnceBelow: 20, Chance: 0},`,
-		`"溶ける": {Name: "溶ける", Target: TargetAll, Element: ElemMagicNone, Power: 0, MPCost: 0, ReturnPosition: 20, Knockback: 30, Chance: 0},`,
-		`Repeat: true, Chance: 0},`, // 発動条件の列が無いので決まりの確率は0
+		`"溶ける": {Name: "溶ける", Target: TargetAll, Element: ElemPhysicalNone, Power: 0, MPCost: 0, ReturnPosition: 20, Knockback: 30, Chance: 0},`,
+		`Repeat: true, Chance: 0},`, // 技のシートに確率の列は無いので決まりの確率は0
 	} {
 		if !strings.Contains(strings.Join(strings.Fields(string(src)), " "), want) {
 			t.Errorf("generated skills missing %s\n%s", want, src)

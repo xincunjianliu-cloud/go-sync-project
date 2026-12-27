@@ -409,8 +409,8 @@ func (s *BattleScene) Update(dt float64) Scene {
 				})
 			}
 
-			if s.pendingDrainDivisor > 0 && totalDmg > 0 {
-				gain := min(max(totalDmg/s.pendingDrainDivisor, 1), s.pendingDrainMax)
+			if s.pendingDrainPercent > 0 && totalDmg > 0 {
+				gain := min(max(totalDmg*s.pendingDrainPercent/100, 1), s.pendingDrainMax)
 				s.applySkillMPHeal(s.pendingDrainActor, gain)
 			}
 

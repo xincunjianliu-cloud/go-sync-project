@@ -163,7 +163,7 @@ func Load(cfg Config, fetch func(source string) ([]byte, error), game Game) (*Da
 	p := &parser{skillRules: game.EnemySkills}
 	d := &Data{}
 	if cfg.EnemySkillsURL != "" {
-		d.EnemySkills = p.enemySkills(p.open(names[4], files[4], enemySkillColumns))
+		d.EnemySkills = p.enemySkills(p.openSkills(names[4], files[4], enemySkillColumns, enemyTableColumns))
 		p.skillRules = map[string]SkillRule{}
 		for _, sk := range d.EnemySkills {
 			p.skillRules[sk.Name] = sk.rule()
@@ -173,7 +173,7 @@ func Load(cfg Config, fetch func(source string) ([]byte, error), game Game) (*Da
 		}
 	}
 	if cfg.PartySkillsURL != "" {
-		d.PartySkills = p.partySkills(p.open(names[5], files[5], partySkillColumns), game.PartySkills)
+		d.PartySkills = p.partySkills(p.openSkills(names[5], files[5], partySkillColumns, partyTableColumns), game.PartySkills)
 	}
 	p.players(p.open(names[0], files[0], playerColumns), d)
 	p.exp(p.open(names[1], files[1], expColumns), d)
@@ -219,6 +219,8 @@ type sheet struct {
 	name string
 	at   map[string]int // column.key → 列の番号
 	rows []row
+
+	table bool // 技のシートが表の形(skill_table.go)
 }
 
 type row struct {

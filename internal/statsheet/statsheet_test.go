@@ -234,7 +234,7 @@ func TestLoadPartySkills(t *testing.T) {
 	if l := my[0]; !l.Scan || !l.Magic || l.Target != TargetSingle || l.Ally {
 		t.Errorf("みやぶるLv1 = %+v", l)
 	}
-	if l := my[1]; !l.Ally || l.ReviveHPPercent != 25 || l.DrainDivisor != 20 || l.DrainMax != 10 || l.GuardHPPercent != 10 ||
+	if l := my[1]; !l.Ally || l.ReviveHPPercent != 25 || l.DrainPercent != 5 || l.DrainMax != 10 || l.GuardHPPercent != 10 ||
 		l.GuardCount != 1 || !l.CritVsDefDown || l.TGPowerLevel != 5 || l.TGPowerAll != 300 {
 		t.Errorf("みやぶるLv2 = %+v", l)
 	}

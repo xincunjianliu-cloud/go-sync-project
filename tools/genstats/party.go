@@ -164,7 +164,7 @@ func partyLevelFields(l statsheet.PartySkillLevel) ([]string, error) {
 	flag("Scan", l.Scan)
 	flag("NonLethal", l.NonLethal)
 	num("ReviveHPPercent", l.ReviveHPPercent)
-	num("DrainDivisor", l.DrainDivisor)
+	num("DrainPercent", l.DrainPercent)
 	num("DrainMax", l.DrainMax)
 	flag("CritVsDefDown", l.CritVsDefDown)
 	num("CoverCount", l.CoverCount)

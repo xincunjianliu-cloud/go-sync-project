@@ -745,7 +745,7 @@ func (s *BattleScene) updateTargetSelect() {
 				s.reduceAtb(true, slot, knockback)
 			}
 		}
-		s.pendingDrainDivisor = data.DrainDivisor
+		s.pendingDrainPercent = data.DrainPercent
 		s.pendingDrainMax = data.DrainMax
 		s.pendingDrainActor = p
 		s.addGaugePoint(data.GaugePoint)
@@ -764,7 +764,7 @@ func (s *BattleScene) updateTargetSelect() {
 // (その敵が倒れていれば、いちばん前の敵に)。
 func (s *BattleScene) executeNormalAttack(p int) {
 	s.attackAnimType = animNormal
-	s.pendingDrainDivisor = 0
+	s.pendingDrainPercent = 0
 	targets := s.enemyTargetsForAttack(false)
 	target := targets[0]
 	firstDmg := s.rollNormalDamage(target)
