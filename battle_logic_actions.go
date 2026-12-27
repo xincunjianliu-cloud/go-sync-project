@@ -281,7 +281,7 @@ func (s *BattleScene) chooseEnemyAction() {
 		return
 	}
 	e := &s.enemies[s.actingEnemySlot]
-	s.enemyChosenSkill = pickEnemySkill(e, rand.Intn(100))
+	s.enemyChosenSkill = pickEnemySkill(e, rand.Intn)
 	e.LastSkill = s.enemyChosenSkill
 	if s.enemyChosenSkill > 0 && s.game.Audio != nil {
 		s.game.Audio.PlaySEByKey("skill_charge")

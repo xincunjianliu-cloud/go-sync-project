@@ -1,6 +1,7 @@
 package main
 
 import (
+	"math/rand"
 	"slices"
 	"strings"
 	"testing"
@@ -69,6 +70,11 @@ func TestEnemySkillTableValid(t *testing.T) {
 	}
 }
 
+// fixedRoll は、いつも v を出す(範囲をこえるときは、いちばん大きい目)。
+func fixedRoll(v int) func(int) int {
+	return func(n int) int { return min(v, n-1) }
+}
+
 // 確率どおりに技を選び、残りは通常攻撃。MPが足りない技は通常攻撃。
 func TestPickEnemySkill(t *testing.T) {
 	skills := []EnemySkill{{Name: "a", Chance: 70}, {Name: "b", Chance: 20, MPCost: 5}}
@@ -76,20 +82,57 @@ func TestPickEnemySkill(t *testing.T) {
 		{0, 0, 1}, {0, 69, 1}, {5, 70, 2}, {5, 89, 2}, {5, 90, 0}, {5, 99, 0},
 		{4, 70, 0}, // MP不足
 	} {
-		if got := pickEnemySkill(&EnemyUnit{HP: 10, MaxHP: 10, MP: c.mp, Skills: skills}, c.roll); got != c.want {
+		if got := pickEnemySkill(&EnemyUnit{HP: 10, MaxHP: 10, MP: c.mp, Skills: skills}, fixedRoll(c.roll)); got != c.want {
 			t.Errorf("pickEnemySkill(mp=%d, roll=%d) = %d, want %d", c.mp, c.roll, got, c.want)
 		}
 	}
-	if got := pickEnemySkill(&EnemyUnit{HP: 10, MaxHP: 10}, 0); got != 0 {
+	if got := pickEnemySkill(&EnemyUnit{HP: 10, MaxHP: 10}, fixedRoll(0)); got != 0 {
 		t.Errorf("技なし = %d", got)
 	}
-	// ボスが前の番に使った技は通常攻撃になる。ほかの技は使える。
-	boss := &EnemyUnit{HP: 10, MaxHP: 10, MP: 5, Skills: skills, NoRepeatSkill: true, LastSkill: 1}
-	if got := pickEnemySkill(boss, 0); got != 0 {
-		t.Errorf("前と同じ技 = %d", got)
+}
+
+// ボスが前の番と同じ技を引いたら、ほかの技から確率の割合で選び直す。通常攻撃の
+// 分(100%に足りない分)は変わらない。
+func TestBossPicksAnotherSkill(t *testing.T) {
+	boss := &EnemyUnit{HP: 10, MaxHP: 10, NoRepeatSkill: true, LastSkill: 1,
+		Skills: []EnemySkill{{Name: "a", Chance: 40}, {Name: "b", Chance: 30}, {Name: "c", Chance: 10}}}
+	for _, c := range []struct{ first, second, want int }{
+		{0, 0, 2}, {39, 29, 2}, {39, 30, 3}, {39, 39, 3}, // 選び直し
+		{40, 0, 2}, {70, 0, 3}, {80, 0, 0}, // そのまま
+	} {
+		rolls := []int{c.first, c.second}
+		got := pickEnemySkill(boss, func(n int) int {
+			r := rolls[0]
+			if want := map[int]int{2: 100, 1: 40}[len(rolls)]; n != want {
+				t.Errorf("roll(%d), want %d", n, want)
+			}
+			rolls = rolls[1:]
+			return r
+		})
+		if got != c.want {
+			t.Errorf("%d → %d: 技%d, want %d", c.first, c.second, got, c.want)
+		}
 	}
-	if got := pickEnemySkill(boss, 70); got != 2 {
-		t.Errorf("前とちがう技 = %d", got)
+}
+
+// 今のボスは、残りHPのどこでも同じ技を続けず、通常攻撃もしない(抵抗だけは続ける)。
+func TestBossesNeverRepeatNorAttack(t *testing.T) {
+	for key, b := range BossDatabase {
+		e := newEnemyUnit(&Game{}, key, b)
+		e.MaxHP = 100
+		last := ""
+		for turn := range 5000 {
+			e.HP = 100 - turn/50
+			e.LastSkill = pickEnemySkill(&e, rand.Intn)
+			if e.LastSkill == 0 {
+				t.Fatalf("%s: 残りHP%d%%で通常攻撃(前の技は%s)", key, e.HP, last)
+			}
+			name := e.Skills[e.LastSkill-1].Name
+			if name == last && name != "抵抗" {
+				t.Fatalf("%s: 残りHP%d%%で「%s」が続いた", key, e.HP, name)
+			}
+			last = name
+		}
 	}
 }
 
@@ -106,25 +149,30 @@ func TestEnemySkillListUsesEnemyChance(t *testing.T) {
 	}
 }
 
-// ボスは同じ技を2回続けて使わない。雑魚は続けて使う。
+// ボスは同じ技を2回続けて使わない。雑魚は続けて使う。ほかに技が無ければボスも続ける。
 func TestBossDoesNotRepeatSkill(t *testing.T) {
-	for _, boss := range []bool{true, false} {
+	strong, weak := EnemySkill{Name: "強打", Power: 1, Chance: 100}, EnemySkill{Name: "弱打", Power: 1, Chance: 1}
+	for _, c := range []struct {
+		boss   bool
+		skills []EnemySkill
+		want   []int
+	}{
+		{true, []EnemySkill{strong, weak}, []int{1, 2, 1}},
+		{true, []EnemySkill{strong}, []int{1, 1, 1}},
+		{false, []EnemySkill{strong, weak}, []int{1, 1, 1}},
+	} {
 		s, _ := newBalanceTestBattle(balanceSetup{Level: 50, SkillLv: 1, Enemies: []string{EnemyDatabase[0].Name}})
 		e := &s.enemies[0]
-		e.Skills = []EnemySkill{{Name: "強打", Power: 1, Chance: 100}}
-		e.NoRepeatSkill = boss
+		e.Skills = c.skills
+		e.NoRepeatSkill = c.boss
 		s.actingEnemySlot = 0
 		var picks []int
 		for range 3 {
 			s.chooseEnemyAction()
 			picks = append(picks, s.enemyChosenSkill)
 		}
-		want := []int{1, 1, 1}
-		if boss {
-			want = []int{1, 0, 1}
-		}
-		if !slices.Equal(picks, want) {
-			t.Errorf("boss=%v: picks = %v, want %v", boss, picks, want)
+		if !slices.Equal(picks, c.want) {
+			t.Errorf("boss=%v 技%d個: picks = %v, want %v", c.boss, len(c.skills), picks, c.want)
 		}
 	}
 }
@@ -185,7 +233,7 @@ func bossPicks(t *testing.T, key string, hps []int, roll int) []string {
 	var out []string
 	for _, hp := range hps {
 		e.HP = hp
-		e.LastSkill = pickEnemySkill(&e, roll)
+		e.LastSkill = pickEnemySkill(&e, fixedRoll(roll))
 		name := ""
 		if e.LastSkill > 0 {
 			name = e.Skills[e.LastSkill-1].Name
@@ -226,7 +274,7 @@ func TestBoss4Phases(t *testing.T) {
 		{"6%ちょうどはまだ前の段階", []int{199, 60, 59}, 0, []string{"空白の時間", "絶望の硝子", "鏡が割れた…！"}},
 		{"カウントダウンの途中で6%未満", []int{199, 190, 180, 50, 40, 30}, 99, []string{"空白の時間", "5", "4", "鏡が割れた…！", "抵抗", "抵抗"}},
 		{"一気に6%未満なら空白の時間はとばす", []int{300, 50, 40, 100, 30}, 0, []string{"アックスメテオ=Ω", "鏡が割れた…！", "抵抗", "絶望の硝子", "抵抗"}},
-		{"同じ技は続けて使わない", []int{1000, 1000, 1000}, 0, []string{"スマッシュ=Ω", "", "スマッシュ=Ω"}},
+		{"同じ技は続けて使わない", []int{1000, 1000, 1000}, 0, []string{"スマッシュ=Ω", "クラッシュサークル=Ω", "スマッシュ=Ω"}},
 	} {
 		if got := bossPicks(t, "boss_4", c.hps, c.roll); !slices.Equal(got, c.want) {
 			t.Errorf("%s: %v, want %v", c.name, got, c.want)

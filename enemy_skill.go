@@ -117,8 +117,9 @@ func (sk EnemySkill) random() bool {
 	return sk.After == "" && sk.OnceBelow == 0
 }
 
-// pickEnemySkill decides what e does this turn: roll is 0-99, and the result
-// is a 1-based index into e.Skills, or 0 for a normal attack. In order:
+// pickEnemySkill decides what e does this turn. The result is a 1-based index
+// into e.Skills, or 0 for a normal attack; roll(n) returns 0 to n-1
+// (rand.Intn). In order:
 //
 //  1. a OnceBelow skill whose HP threshold was passed. Passing several at
 //     once uses only the lowest one; the others are skipped for good.
@@ -126,10 +127,11 @@ func (sk EnemySkill) random() bool {
 //  3. one of the others usable at the current HP: each takes its Chance% of
 //     the range in order, and the rest of the range is a normal attack.
 //
-// A skill e lacks the MP for becomes a normal attack. So does the one used
-// last turn if e is a boss (NoRepeatSkill), unless it belongs to an HP range
-// that has no other skill (抵抗).
-func pickEnemySkill(e *EnemyUnit, roll int) int {
+// A boss (NoRepeatSkill) that gets the skill it used last turn picks again
+// among the others, in proportion to their Chance. It repeats the skill only
+// if no other is usable (抵抗). A skill e lacks the MP for becomes a normal
+// attack.
+func pickEnemySkill(e *EnemyUnit, roll func(n int) int) int {
 	afford := func(i int) int {
 		if e.MP < e.Skills[i].MPCost {
 			return 0
@@ -163,24 +165,28 @@ func pickEnemySkill(e *EnemyUnit, roll int) int {
 		}
 	}
 
-	picked, usable := -1, 0
-	for i, sk := range e.Skills {
-		if !sk.random() || sk.Chance <= 0 || !sk.usableAt(e.HP, e.MaxHP) {
-			continue
+	// pick returns the skill whose share of the range r falls in, skipping the
+	// one at index skip, and the size of all the shares together.
+	pick := func(r, skip int) (picked, total int) {
+		picked = -1
+		for i, sk := range e.Skills {
+			if i == skip || !sk.random() || sk.Chance <= 0 || !sk.usableAt(e.HP, e.MaxHP) {
+				continue
+			}
+			if r >= total && r < total+sk.Chance {
+				picked = i
+			}
+			total += sk.Chance
 		}
-		usable++
-		if roll >= 0 && roll < sk.Chance {
-			picked = i
-		}
-		roll -= sk.Chance
+		return picked, total
 	}
+	picked, _ := pick(roll(100), -1)
 	if picked < 0 {
 		return 0
 	}
 	if e.NoRepeatSkill && picked+1 == e.LastSkill {
-		sk := e.Skills[picked]
-		if usable > 1 || sk.MinHP == 0 && sk.BelowHP == 0 {
-			return 0
+		if _, others := pick(0, picked); others > 0 {
+			picked, _ = pick(roll(others), picked)
 		}
 	}
 	return afford(picked)
