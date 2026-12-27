@@ -33,7 +33,7 @@ var Player1Skills = []SkillDef{
 	{Name: "みやぶる", UnlockLevel: 1, Levels: []SkillLevelData{
 		{Description: "敵1人のHPと弱点を調べる", Target: TargetSingle, Element: ElemMagicNone, MPCost: 5, ReturnPosition: 50, GaugePoint: 3, Scan: true},
 		{Description: "敵全員のHPと弱点を調べる", Target: TargetAll, Element: ElemMagicNone, MPCost: 8, ReturnPosition: 50, GaugePoint: 3, UpgradeSP: 50, StatBonus: PlayerStats{MagicAtk: 20, Spd: 10}, Scan: true},
-		{Description: "敵全員のHPと弱点を調べ、小ダメージを与える(倒せない)", Target: TargetAll, Element: ElemPhysicalNone, PowerAll: 100, MPCost: 15, ReturnPosition: 50, GaugePoint: 4, UpgradeSP: 100, StatBonus: PlayerStats{MagicAtk: 30, Spd: 20}, Scan: true, NonLethal: true},
+		{Description: "敵全員のHPと弱点を調べ、小ダメージを与える(倒せない)", Target: TargetAll, Element: ElemMagicNone, PowerAll: 100, MPCost: 15, ReturnPosition: 50, GaugePoint: 4, UpgradeSP: 100, StatBonus: PlayerStats{MagicAtk: 30, Spd: 20}, Scan: true, NonLethal: true},
 	}},
 }
 
