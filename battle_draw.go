@@ -216,6 +216,13 @@ func (s *BattleScene) drawUI(screen *ebiten.Image) {
 		return
 	}
 
+	for i := range s.enemies {
+		if e := &s.enemies[i]; e.HP > 0 && e.Image != nil {
+			s.drawEnemyStatIcons(screen, i)
+		}
+	}
+	s.drawPartyStatusLabels(screen)
+
 	if s.battleLog != "" {
 		s.drawLogWindowBackground(screen)
 		s.drawBattleMessage(screen)

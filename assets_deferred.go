@@ -403,8 +403,8 @@ func deferredAssetAssignments() []deferredAssetAssign {
 
 	// statIconFileTags gives the assets/images/battle/stat_icons/stat_<tag>_{up,down}.png
 	// filename fragment for each StatKind (StatAtk, StatMat, StatDef,
-	// StatMdf, StatLuk in that order).
-	statIconFileTags := [5]string{"atk", "mat", "def", "mdf", "luk"}
+	// StatMdf in that order).
+	statIconFileTags := [statKindCount]string{"atk", "mat", "def", "mdf"}
 	for i, tag := range statIconFileTags {
 		stat := i
 		add(assetTierBattle, fmt.Sprintf("assets/images/battle/stat_icons/stat_%s_up.png", tag), func(g *Game, img *ebiten.Image) { g.StatIconUpImgs[stat] = img })

@@ -256,10 +256,10 @@ func TestBattleStatusLeftOfPanel(t *testing.T) {
 	if right := statusValueOffsetX + w + 1; right > battleStatusBlockW {
 		t.Errorf("4桁のHPの右端%.0fがバー(%v)からはみ出す", right, battleStatusBlockW)
 	}
-	// 名前の横の強化・弱体のアイコンは、5つ全部並んでも隣の人の名前にかからない。
+	// 名前の横の強化・弱体のアイコンは、全部並んでも隣の人の名前にかからない。
 	iconW := 24.0 * statIconH / 25.0
 	if right := statIconOffsetX + float64(len(statIconOrder))*(iconW+statIconGapX); right > battleStatusBlockW+battleStatusBlockGap {
-		t.Errorf("アイコン5つの右端%.0fが隣の名前(%v)にかかる", right, battleStatusBlockW+battleStatusBlockGap)
+		t.Errorf("全部のアイコンの右端%.0fが隣の名前(%v)にかかる", right, battleStatusBlockW+battleStatusBlockGap)
 	}
 	// アイコンは自分の名前(縁取り1px込み)にもかからない。
 	for _, n := range PlayerNames {

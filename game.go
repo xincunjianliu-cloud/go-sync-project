@@ -94,9 +94,9 @@ type Game struct {
 	NameDeadImg   *ebiten.Image
 
 	// StatIconUpImgs/StatIconDownImgs are the battle HUD's per-stat buff/debuff
-	// icons, indexed by StatKind (StatAtk, StatMat, StatDef, StatMdf, StatLuk).
-	StatIconUpImgs   [5]*ebiten.Image
-	StatIconDownImgs [5]*ebiten.Image
+	// icons, indexed by StatKind (StatAtk, StatMat, StatDef, StatMdf).
+	StatIconUpImgs   [statKindCount]*ebiten.Image
+	StatIconDownImgs [statKindCount]*ebiten.Image
 
 	TimelineBarImg     *ebiten.Image
 	TimelineBarVertImg *ebiten.Image

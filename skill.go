@@ -28,9 +28,7 @@ const elementalTypeCount = 4
 type EffectType int
 
 const (
-	EffectAtbDownSmall EffectType = iota
-	EffectAtbDownLarge
-	EffectDebuffPhysicalDef
+	EffectDebuffPhysicalDef EffectType = iota
 	EffectDebuffMagicDef
 	// EffectDebuffAtk lowers both physical and magic attack.
 	EffectDebuffAtk
@@ -46,8 +44,8 @@ const (
 	EffectBuffMagicDefUp
 )
 
-// SkillEffect is a buff/debuff (or ATB push) applied by a skill. Buffs and
-// debuffs last Seconds of running battle time.
+// SkillEffect is a buff/debuff applied by a skill. It lasts Seconds of
+// running battle time.
 type SkillEffect struct {
 	Type       EffectType
 	Percent    int
@@ -426,8 +424,7 @@ func (g *Game) CurrentSkillLevelData(charIdx, skillIdx int) SkillLevelData {
 }
 
 // StatKind identifies which stat a Buff or Debuff modifies. statIconOrder
-// (battle_draw_hud.go) draws the battle HUD's per-stat up/down icons next to
-// a party member's name in this same order.
+// (battle_draw_status.go) draws the per-stat up/down icons in this same order.
 type StatKind int
 
 const (
@@ -435,7 +432,7 @@ const (
 	StatMat
 	StatDef
 	StatMdf
-	StatLuk
+	statKindCount
 )
 
 // Debuff lasts Seconds of running battle time.
@@ -446,7 +443,7 @@ type Debuff struct {
 }
 
 // effectStats returns the stats a buff/debuff EffectType changes and
-// whether it raises them. ok is false for non-stat effects (ATB pushes).
+// whether it raises them. ok is false for an unknown effect.
 func effectStats(t EffectType) (stats []StatKind, isBuff bool, ok bool) {
 	switch t {
 	case EffectDebuffPhysicalDef:

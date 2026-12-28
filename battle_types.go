@@ -152,7 +152,7 @@ const (
 
 	// statusBlockW はメニューの仲間一覧のHP・MPの幅。戦闘では右下にコマンドの
 	// 枠があるので、細いbattleStatusBlockWで4人を左に詰めて並べる(4桁どうしの
-	// HP・MPが入る幅)。名前の横の強化・弱体のアイコンは、5つ並んでも隣の人の
+	// HP・MPが入る幅)。名前の横の強化・弱体のアイコンは、全部並んでも隣の人の
 	// 名前にかからない(battleStatusBlockW+battleStatusBlockGap)。
 	statusBlockW         = 140.0
 	battleStatusBlockW   = 112.0
@@ -168,13 +168,13 @@ const (
 
 	// statIconGap/OffsetX/OffsetY position the per-stat up/down icons drawn
 	// to the right of a party member's name (see drawPartyStatIcons in
-	// battle_draw_hud.go). statIconOffsetX is a single fixed offset used for
+	// battle_draw_status.go). statIconOffsetX is a single fixed offset used for
 	// every party member (not measured from each member's actual name width);
 	// statIconGapX is the separate, independently-tunable gap between
 	// consecutive icons.
 	// 絵(assets/images/battle/stat_icons/stat_*.png)は24×25pxで、名前の文字より大きいので、
 	// 高さがstatIconHになるように縮めて描く。名前の文字(上下1〜15px)と
-	// 真ん中の高さをそろえる。5つ並べても隣の人の名前にかからない。
+	// 真ん中の高さをそろえる。全部並べても隣の人の名前にかからない。
 	statIconGapX    = 0.0
 	statIconOffsetX = 44.0
 	statIconOffsetY = -1.0

@@ -239,38 +239,6 @@ func (s *BattleScene) drawStatusBar(screen *ebiten.Image) {
 	}
 }
 
-// statIconOrder is the fixed left-to-right order the battle HUD's per-stat
-// icons are drawn in next to a party member's name: physical attack, magic
-// attack, physical defense, magic defense, luck.
-var statIconOrder = [...]StatKind{StatAtk, StatMat, StatDef, StatMdf, StatLuk}
-
-// drawPartyStatIcons draws one icon per stat currently buffed or debuffed for
-// party member i, packed left-to-right starting at (x, y) in statIconOrder.
-// A stat with both a buff and a debuff active nets the two percentages and
-// shows a single icon for whichever direction still wins, so at most one
-// icon is drawn per stat: StatIconUpImgs[stat] (blue) when the net is
-// positive, StatIconDownImgs[stat] (red) when negative, nothing when they
-// cancel out exactly.
-func (s *BattleScene) drawPartyStatIcons(screen *ebiten.Image, i int, x, y, alpha float64) {
-	for _, stat := range statIconOrder {
-		net := BuffPercent(s.PlayerBuffs[i], stat) - DebuffPercent(s.PlayerDebuffs[i], stat)
-		if net == 0 {
-			continue
-		}
-		img := s.game.StatIconDownImgs[stat]
-		if net > 0 {
-			img = s.game.StatIconUpImgs[stat]
-		}
-		scale := statIconH / float64(img.Bounds().Dy())
-		op := &ebiten.DrawImageOptions{Filter: ebiten.FilterLinear}
-		op.GeoM.Scale(scale, scale)
-		op.GeoM.Translate(x, y+statIconOffsetY)
-		op.ColorScale.ScaleAlpha(float32(alpha))
-		screen.DrawImage(img, op)
-		x += float64(img.Bounds().Dx())*scale + statIconGapX
-	}
-}
-
 func (s *BattleScene) drawGaugeTriangle(screen *ebiten.Image) {
 	if !s.gaugeUnlocked {
 		return

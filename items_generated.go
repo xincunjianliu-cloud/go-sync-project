@@ -17,4 +17,5 @@ var ItemDatabase = []ItemDef{
 	{ID: "exp_booster", Name: "けいけんブースター", Description: "この戦闘で手に入る経験値が2倍（ボス戦では使えない）", Target: TargetAll, GaugePoint: 1, ReturnPosition: 50, DoubleEXP: true, UsableInBattle: true},
 	{ID: "smoke_bomb", Name: "さよならえんまく", Description: "確実に戦闘から逃げる（ボス戦・会話のある戦いでは使えない）", Target: TargetOther, GuaranteedEscape: true, UsableInBattle: true},
 	{ID: "speed_booster", Name: "スピードブースター", Description: "味方1人の次の2回の行動のCTが半分になる", Target: TargetSingle, GaugePoint: 1, ReturnPosition: 50, NextActionCTReduction: 2, UsableInBattle: true},
+	{ID: "item_14", Name: "リフレッシュ缶", Description: "味方1人の下がった能力と金縛りを治す", Target: TargetSingle, CureDebuff: true, GaugePoint: 1, ReturnPosition: 50, UsableInBattle: true},
 }

@@ -355,14 +355,6 @@ func (s *BattleScene) effectivePlayerDef(target int, magic bool) int {
 
 func (s *BattleScene) applySkillEffects(effects []SkillEffect, targetIsEnemy bool, targetIdx int, isAll bool) {
 	for _, e := range effects {
-		switch e.Type {
-		case EffectAtbDownSmall:
-			s.reduceAtb(targetIsEnemy, targetIdx, 15)
-			continue
-		case EffectAtbDownLarge:
-			s.reduceAtb(targetIsEnemy, targetIdx, 35)
-			continue
-		}
 		stats, isBuff, ok := effectStats(e.Type)
 		if !ok {
 			continue

@@ -3,6 +3,7 @@ package main
 import (
 	"math"
 	"math/rand"
+	"slices"
 
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/inpututil"
@@ -146,6 +147,13 @@ func (s *BattleScene) applyDebugCheats() {
 				s.PlayerBuffs[i] = nil
 				s.PlayerDebuffs[i] = nil
 			}
+			s.sealTimer = [partySize]float64{}
+			s.counterTimer = [partySize]float64{}
+			s.coverCount = [partySize]int{}
+			s.guardCount = [partySize]int{}
+			for i := range s.enemies {
+				s.enemies[i].Buffs, s.enemies[i].Debuffs = nil, nil
+			}
 			s.debugStatIconTest = false
 			s.battleLog = "ステータスアイコンのテスト表示を解除（デバッグ）"
 		} else {
@@ -154,15 +162,20 @@ func (s *BattleScene) applyDebugCheats() {
 			s.PlayerBuffs[1] = []Buff{
 				{Type: StatAtk, Percent: 20, Seconds: testSeconds},
 				{Type: StatDef, Percent: 20, Seconds: testSeconds},
-				{Type: StatLuk, Percent: 20, Seconds: testSeconds},
 			}
 			s.PlayerDebuffs[1] = []Debuff{
 				{Type: StatMat, Percent: 20, Seconds: testSeconds},
 				{Type: StatMdf, Percent: 20, Seconds: testSeconds},
 			}
 			s.PlayerDebuffs[2] = []Debuff{{Type: StatDef, Percent: 20, Seconds: testSeconds}}
-			s.PlayerBuffs[3] = []Buff{{Type: StatLuk, Percent: 20, Seconds: testSeconds}}
+			s.PlayerBuffs[3] = []Buff{{Type: StatMdf, Percent: 20, Seconds: testSeconds}}
 			s.PlayerDebuffs[3] = []Debuff{{Type: StatDef, Percent: 20, Seconds: testSeconds}}
+			s.sealTimer[0] = 60
+			s.counterTimer[2], s.coverCount[2], s.guardCount[2] = 30, 2, 1
+			for i := range s.enemies {
+				s.enemies[i].Buffs = slices.Clone(s.PlayerBuffs[i%partySize])
+				s.enemies[i].Debuffs = slices.Clone(s.PlayerDebuffs[i%partySize])
+			}
 			s.debugStatIconTest = true
 			s.battleLog = "ステータスアイコンのテスト表示（デバッグ）"
 		}
