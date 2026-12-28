@@ -8,7 +8,9 @@ import (
 	"encoding/csv"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -43,7 +45,6 @@ type Enemy struct {
 	HP, PhysAtk, MagicAtk int
 	PhysDef, MagicDef     int
 	Spd, SP               int
-	Element               string     // none / fire / lightning / ice / wind
 	Resist                [4]int     // 火・雷・氷・風
 	Skills                []SkillUse // 使う技
 	Drops                 []Drop     // 倒したときに落とすアイテム
@@ -114,8 +115,8 @@ func cols(keys ...string) []column {
 }
 
 var (
-	// 敵とボスにはMPが無い。
-	enemyKeys     = []string{"レベル", "経験値", "HP", "物攻", "魔攻", "物防", "魔防", "素早さ", "SP", "属性", "火耐性", "雷耐性", "氷耐性", "風耐性", "技"}
+	// 敵とボスにはMPも属性も無い(弱点は耐性の列で決まる)。
+	enemyKeys     = []string{"レベル", "経験値", "HP", "物攻", "魔攻", "物防", "魔防", "素早さ", "SP", "火耐性", "雷耐性", "氷耐性", "風耐性", "技"}
 	playerColumns = cols("キャラ", "レベル", "HP", "MP", "物攻", "魔攻", "物防", "魔防", "素早さ", "運")
 	expColumns    = cols("レベル", "次のレベルまで")
 	// ドロップの列が無い敵・ボスのシートは、ゲームに今入っているドロップのまま。
@@ -469,7 +470,6 @@ func (p *parser) enemies(s *sheet, boss bool) []Enemy {
 			MagicDef: p.num(s, r, "魔防", label),
 			Spd:      p.num(s, r, "素早さ", label),
 			SP:       p.num(s, r, "SP", label),
-			Element:  p.element(s, r, label),
 			Skills:   p.skills(s, r, label),
 		}
 		if s.has("ドロップ") {
@@ -576,6 +576,7 @@ func (p *parser) skills(s *sheet, r row, label string) []SkillUse {
 		out = append(out, SkillUse{Name: e.name, Chance: chance})
 		rules = append(rules, rule)
 	}
+	p.checkChains(s, r, label, out)
 	total := 0
 	for hp := 1; hp <= 100; hp++ {
 		sum := 0
@@ -590,6 +591,28 @@ func (p *parser) skills(s *sheet, r row, label string) []SkillUse {
 		p.add("%s %d行目(%s): 技の確率を足すと%d%%で、100%%をこえています(残りが通常攻撃になります)", s.name, r.line, label, total)
 	}
 	return out
+}
+
+// checkChains は、続きの技(〇〇の次)と元の技が、技の列に両方あるかを調べる。
+// 片方だけだと、続きの技が何も言わずに出なくなる。
+func (p *parser) checkChains(s *sheet, r row, label string, uses []SkillUse) {
+	if p.skillsBroken {
+		return
+	}
+	has := func(name string) bool {
+		return slices.ContainsFunc(uses, func(u SkillUse) bool { return u.Name == name })
+	}
+	for _, next := range slices.Sorted(maps.Keys(p.skillRules)) {
+		first := p.skillRules[next].After
+		if _, known := p.skillRules[first]; !known || has(first) == has(next) {
+			continue
+		}
+		if has(first) {
+			p.add("%s %d行目(%s): 技の列に「%s」があるのに、その次に必ず使う「%s」がありません(「、%s」を足してください。%%は要りません)", s.name, r.line, label, first, next, next)
+		} else {
+			p.add("%s %d行目(%s): 技の列の「%s」は「%s」の次にだけ使う技なのに、「%s」がありません", s.name, r.line, label, next, first, first)
+		}
+	}
 }
 
 // skillPercent は技の列に書いた確率の数字(0〜100)を読む。

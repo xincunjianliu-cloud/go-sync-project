@@ -34,15 +34,11 @@ func skillUses(uses []EnemySkillUse) []statsheet.SkillUse {
 }
 
 func builtinSheet() *statsheet.Data {
-	names := map[Element]string{}
-	for name, e := range sheetElements {
-		names[e] = name
-	}
 	row := func(name string, e EnemyStats) statsheet.Enemy {
 		return statsheet.Enemy{
 			Name: name, Lv: e.Lv, Exp: e.Exp, HP: e.HP, PhysAtk: e.PhysAtk, MagicAtk: e.MagicAtk,
 			PhysDef: e.PhysDef, MagicDef: e.MagicDef, Spd: e.Spd, SP: e.SP,
-			Element: names[e.Element], Resist: e.ElementResist, Skills: skillUses(e.Skills),
+			Resist: e.ElementResist, Skills: skillUses(e.Skills),
 		}
 	}
 	d := &statsheet.Data{ExpToNext: PlayerExpToNextByLevel}

@@ -112,6 +112,9 @@ type tableKind struct {
 
 const noUnit = "単位なし"
 
+// sealed は、しばらく「たたかう」しか選べなくなる効果。
+const sealed = "金縛り(たたかうだけ)"
+
 // untilCovered は、いつまで の列で、かばうを使い切るまで続く上げ下げの書き方。
 const untilCovered = "かばい終わるまで"
 
@@ -144,7 +147,7 @@ var (
 		{kind: allStatsDown, num: needed, sec: needed}, {kind: "HP回復", num: needed}, {kind: "自分のHPを減らす", num: needed, either: true},
 		{kind: "与えたダメージでHP回復", num: needed}, {kind: "与えたダメージでHP回復の上限", num: needed, amount: "HP"},
 		{kind: "HPを1にする"}, {kind: "最大HPダウン", num: needed}, {kind: "味方のゲージを0にする"},
-		{kind: "たたかうしか使えない", sec: needed}, {kind: "無敵", sec: needed},
+		{kind: sealed, sec: needed}, {kind: "無敵", sec: needed},
 		{kind: "自分の物防・魔防を1にする", sec: needed}, {kind: "自分が受けるダメージ", num: needed, sec: needed},
 	}
 	partyTableKinds = []tableKind{
@@ -160,6 +163,7 @@ var (
 var oldKinds = map[string]string{
 	"自分のHP減": "自分のHPを減らす", "ゲージを0にする": "味方のゲージを0にする",
 	"自分の防御を1にする": "自分の物防・魔防を1にする", "受けるダメージ": "自分が受けるダメージ",
+	"たたかうしか使えない": sealed, "金縛り": sealed,
 	"復活HP": "このHPで復活", "HPを1残す": "敵のHPを必ず1残す",
 	"HP吸収": "与えたダメージでHP回復", "HP吸収の上限": "与えたダメージでHP回復の上限",
 	"MP吸収": "与えたダメージでMP回復", "MP吸収の上限": "与えたダメージでMP回復の上限",
@@ -407,7 +411,7 @@ func (p *parser) enemySkillTable(s *sheet, r row, name string) EnemySkill {
 			}
 			sk.WeakSeconds = c.sec
 		}
-		if !atParty && slices.Contains([]string{"HPを1にする", "最大HPダウン", "たたかうしか使えない"}, c.kind) {
+		if !atParty && slices.Contains([]string{"HPを1にする", "最大HPダウン", sealed}, c.kind) {
 			bad("「%s」は、対象が%sだと使えません", c.kind, target)
 			continue
 		}
@@ -446,7 +450,7 @@ func (p *parser) enemySkillTable(s *sheet, r row, name string) EnemySkill {
 			sk.MaxHPPercent = max(100-c.num, 1)
 		case "味方のゲージを0にする":
 			sk.GaugeToZero = true
-		case "たたかうしか使えない":
+		case sealed:
 			sk.SealSeconds = c.sec
 		case "無敵":
 			sk.InvincibleSeconds = c.sec

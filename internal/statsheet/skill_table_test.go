@@ -36,7 +36,7 @@ func tableCSV(columns []column, rows ...string) string {
 func enemyTable(row string) (*Data, error) {
 	files := sheets()
 	files["k"] = tableCSV(enemyTableColumns, "技名=体当たり CT=95 "+row, "技名=噛みつき 対象=味方1人 CT=0")
-	files["e"] = strings.Replace(files["e"], enemySkillCell, "体当たり 1%", 1)
+	files["e"] = strings.Replace(files["e"], enemySkillCell, "体当たり 1%、噛みつき 1%", 1)
 	return load(files)
 }
 
@@ -73,6 +73,8 @@ func TestLoadEnemySkillTable(t *testing.T) {
 		{"対象=味方1人 物魔=物 倍率=150 効果1=与えたダメージでHP回復 どれだけ1=33.3%", EnemySkill{Power: 150, DrainNum: 1, DrainDen: 3}},
 		{"対象=味方1人 物魔=物 倍率=150 効果1=与えたダメージでHP回復 どれだけ1=12.5", EnemySkill{Power: 150, DrainNum: 1, DrainDen: 8}},
 		{"対象=味方全員 効果1=最大HPダウン どれだけ1=25% 出し方=噛みつきの次", EnemySkill{All: true, MaxHPPercent: 75, After: "噛みつき"}},
+		{"対象=味方1人 効果1=金縛り(たたかうだけ) いつまで1=60", EnemySkill{SealSeconds: 60}},
+		{"対象=味方1人 効果1=金縛り（たたかうだけ） いつまで1=60", EnemySkill{SealSeconds: 60}},
 		{"対象=味方1人 効果1=たたかうしか使えない いつまで1=60", EnemySkill{SealSeconds: 60}},
 		{"対象=自分 効果1=無敵 いつまで1=20", EnemySkill{InvincibleSeconds: 20}},
 		{"対象=自分 効果1=自分の物防・魔防を1にする いつまで1=20 効果2=自分が受けるダメージ どれだけ2=1000% いつまで2=20秒", EnemySkill{WeakSeconds: 20, DefToOne: true, DamagePercent: 1000}},

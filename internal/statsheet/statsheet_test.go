@@ -3,6 +3,7 @@ package statsheet
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"reflect"
 	"strings"
 	"testing"
@@ -17,7 +18,7 @@ var game = Game{
 // enemySkillCell は sheets の敵の技の列。
 const enemySkillCell = "体当たり 30%、噛みつき ７０％"
 
-const enemyHeader = "名前,レベル,経験値,HP,物攻,魔攻,物防,魔防,素早さ,SP,属性,火耐性,雷耐性,氷耐性,風耐性,技"
+const enemyHeader = "名前,レベル,経験値,HP,物攻,魔攻,物防,魔防,素早さ,SP,火耐性,雷耐性,氷耐性,風耐性,技"
 
 // sheets は正しい5枚のシート。テストごとに1か所だけ書き換えて使う。
 // キャラごとの並び、メモの列、説明つきの見出しも入れてある。
@@ -37,8 +38,8 @@ func sheets() map[string]string {
 		"p": players.String(),
 		"x": exp.String(),
 		"e": strings.Replace(enemyHeader, ",火耐性", ",撃破に必要な回数(計算),火耐性(マイナスで弱点)", 1) +
-			"\nスライム,1,2,30,5,6,7,8,9,10,なし,3,-20,0,0,0,\"体当たり 30%、噛みつき ７０％\"\n,,,,,,,,,,,,,,,,,\n",
-		"b": "ボス,名前(メモ)," + strings.TrimPrefix(enemyHeader, "名前,") + "\n1,花子さん,1,2,30,5,6,7,8,9,10,火,0,1,2,3,\n",
+			"\nスライム,1,2,30,5,6,7,8,9,10,3,-20,0,0,0,\"体当たり 30%、噛みつき ７０％\"\n,,,,,,,,,,,,,,,,\n",
+		"b": "ボス,名前(メモ)," + strings.TrimPrefix(enemyHeader, "名前,") + "\n1,花子さん,1,2,30,5,6,7,8,9,10,0,1,2,3,\n",
 		// 全角の数字・記号と、メモの列も入れてある。
 		"k": "技名,対象,物魔,倍率,回数,CT(重さ),ノック,効果1,どれだけ1,いつまで1,効果2,どれだけ2,いつまで2,HP以上,HP未満,出し方,メモ\n" +
 			"体当たり,味方1人,物,115,,95,,,,,,,,,,,\n" +
@@ -69,10 +70,10 @@ func TestLoad(t *testing.T) {
 		t.Errorf("exp = %d, want 500", d.ExpToNext[49])
 	}
 	// 空の行は飛ばす。間の計算用の列は読まない。
-	if len(d.Enemies) != 1 || !reflect.DeepEqual(d.Enemies[0].Skills, []SkillUse{{"体当たり", 30}, {"噛みつき", 70}}) || d.Enemies[0].Resist[0] != -20 || d.Enemies[0].Element != "none" {
+	if len(d.Enemies) != 1 || !reflect.DeepEqual(d.Enemies[0].Skills, []SkillUse{{"体当たり", 30}, {"噛みつき", 70}}) || d.Enemies[0].Resist[0] != -20 {
 		t.Errorf("enemies = %+v", d.Enemies)
 	}
-	if b := d.Bosses[0]; b.Name != "boss_1" || b.Lv != 1 || b.Element != "fire" || b.Resist != [4]int{0, 1, 2, 3} || b.Skills != nil {
+	if b := d.Bosses[0]; b.Name != "boss_1" || b.Lv != 1 || b.Resist != [4]int{0, 1, 2, 3} || b.Skills != nil {
 		t.Errorf("boss = %+v", b)
 	}
 	want := []EnemySkill{
@@ -138,7 +139,6 @@ func TestLoadProblems(t *testing.T) {
 		{"空", "p", "白髪女,1,101,10,1", "白髪女,1,101,10,", []string{"味方シート 52行目(白髪女 Lv1): 物攻 が空です"}},
 		{"HPが0", "b", "1,花子さん,1,2,30", "1,花子さん,1,2,0", []string{"ボスシート 2行目(ボス1): HP は1以上"}},
 		{"知らない技", "e", enemySkillCell, "たいあたり 30%", []string{"技の「たいあたり」はありません"}},
-		{"英語の属性", "b", ",火,", ",fire,", []string{"属性の「fire」は使えません"}},
 		{"ボスの番号", "b", "1,花子さん", "boss_1,花子さん", []string{"ボスの列は 1 のような番号に"}},
 		{"行が減った", "x", "50,500\n", "", []string{"経験値シート: Lv50 の行がありません"}},
 		{"同じ行が2つ", "p", "白髪女,1,", "男2,1,", []string{"味方シート 102行目: 男2 Lv1 は52行目にもあります", "行が足りません: 白髪女 Lv1"}},
@@ -210,6 +210,17 @@ func TestLoadBossStyleSkills(t *testing.T) {
 	want := []SkillUse{{"スマッシュ=Ω", 100}, {"5", 100}, {"4", 0}, {"割れた…！", 0}, {"抵抗", 100}}
 	if !reflect.DeepEqual(d.Enemies[0].Skills, want) {
 		t.Errorf("技の列 = %v, want %v", d.Enemies[0].Skills, want)
+	}
+	// 続きの技と元の技は、片方だけだと知らせる。
+	for cell, want := range map[string]string{
+		"スマッシュ=Ω 100%、5 100%、割れた…！": "技の列に「5」があるのに、その次に必ず使う「4」がありません",
+		"スマッシュ=Ω 100%、4、割れた…！":      "技の列の「4」は「5」の次にだけ使う技なのに、「5」がありません",
+	} {
+		broken := maps.Clone(files)
+		broken["e"] = strings.Replace(files["e"], "スマッシュ=Ω 100%、5 100%、4、割れた…！", cell, 1)
+		if _, err := load(broken); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: err = %v, want %q", cell, err, want)
+		}
 	}
 	files["e"] = strings.Replace(files["e"], "抵抗=100%", "抵抗 100%、構え 1%", 1)
 	if _, err := load(files); err == nil || !strings.Contains(err.Error(), "足すと101%") {

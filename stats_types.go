@@ -22,7 +22,6 @@ type EnemyStats struct {
 	MagicDef      int
 	Spd           int
 	SP            int
-	Element       Element
 	ElementResist [elementalTypeCount]int
 	Drops         []ItemDrop
 	// Skills are the skills in enemySkillTable (enemy_skills_generated.go)

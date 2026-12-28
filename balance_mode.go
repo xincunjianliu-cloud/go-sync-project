@@ -199,7 +199,7 @@ func sheetEnemyStats(e statsheet.Enemy, name string, drops []ItemDrop) EnemyStat
 	return EnemyStats{
 		Name: name, Lv: e.Lv, Exp: e.Exp, HP: e.HP,
 		PhysAtk: e.PhysAtk, MagicAtk: e.MagicAtk, PhysDef: e.PhysDef, MagicDef: e.MagicDef,
-		Spd: e.Spd, SP: e.SP, Element: sheetElements[e.Element], ElementResist: e.Resist,
+		Spd: e.Spd, SP: e.SP, ElementResist: e.Resist,
 		Drops: drops, Skills: sheetSkillUses(e.Skills),
 	}
 }
