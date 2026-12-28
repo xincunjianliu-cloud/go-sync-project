@@ -53,20 +53,11 @@ func TestGenerateSkillsRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// 吸収の上限は、今どの技も使っていないので、ここで足して書き出しを確かめる。
-	for _, sk := range data.EnemySkills {
-		if sk.Name == "命運収奪" {
-			sk.Name, sk.DrainMax = "上限つき", 100
-			data.EnemySkills = append(data.EnemySkills, sk)
-			break
-		}
-	}
 	src, err := generateSkills(data.EnemySkills)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, want := range []string{
-		`DrainNum: 1, DrainDen: 2},`,
 		`"怪しい液体": {Name: "怪しい液体", Target: TargetSingle, Element: ElemPhysicalNone, Power: 0, MPCost: 0, ReturnPosition: 30, Effects: []SkillEffect{{Type: EffectDebuffDefBoth, Percent: 10, Seconds: 15}}},`,
 		`SealSeconds: 60},`,
 		`HPToOne: true},`,

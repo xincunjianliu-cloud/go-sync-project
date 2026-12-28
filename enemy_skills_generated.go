@@ -14,7 +14,7 @@ var enemySkillTable = map[string]EnemySkill{
 	"びんた":          {Name: "びんた", Target: TargetSingle, Element: ElemPhysicalNone, Power: 70, MPCost: 0, ReturnPosition: 30},
 	"力を弱らせる":       {Name: "力を弱らせる", Target: TargetSingle, Element: ElemPhysicalNone, Power: 0, MPCost: 0, ReturnPosition: 40, Effects: []SkillEffect{{Type: EffectDebuffPhysAtk, Percent: 50, Seconds: 15}}},
 	"おうふくびんた":      {Name: "おうふくびんた", Target: TargetSingle, Element: ElemPhysicalNone, Power: 150, MPCost: 0, ReturnPosition: 30, Repeat: true},
-	"命運収奪":         {Name: "命運収奪", Target: TargetSingle, Element: ElemMagicNone, Power: 150, MPCost: 0, ReturnPosition: 20, DrainNum: 1, DrainDen: 2},
+	"命運収奪":         {Name: "命運収奪", Target: TargetSingle, Element: ElemMagicNone, Power: 150, MPCost: 0, ReturnPosition: 20, DrainNum: 1, DrainDen: 2, DrainMax: 100},
 	"能力封殺":         {Name: "能力封殺", Target: TargetSingle, Element: ElemPhysicalNone, Power: 0, MPCost: 0, ReturnPosition: 0, SealSeconds: 60},
 	"ヒャッコルフレイム":    {Name: "ヒャッコルフレイム", Target: TargetSingle, Element: ElemMagicNone, Power: 150, MPCost: 0, ReturnPosition: 50, Repeat: true},
 	"超・突進":         {Name: "超・突進", Target: TargetSingle, Element: ElemMagicNone, Power: 200, MPCost: 0, ReturnPosition: 20, Knockback: 20},
