@@ -25,19 +25,17 @@ const (
 
 	balSimTextY = 172.0
 	balSimRowH  = 26.0
+	balSimNoteY = balSimTextY + balSimRowH*(partySize+1) + 12
 
 	// balSimBudget は、自動のくり返しを1フレームに進める時間。1/60秒より短くして、
 	// 途中でも画面とボタンが動くようにする。
 	balSimBudget = 10 * time.Millisecond
 )
 
-// backButtons は「細かい条件」の下のボタン。
-func (s *BalanceScene) backButtons() []balanceButton {
-	return []balanceButton{
-		{rect: bottomRect(0, 3), label: "戦う", strong: true, disabled: s.cannotFight(), action: s.fight},
-		{rect: bottomRect(1, 3), label: "自動で戦う", action: s.open(balViewSim)},
-		{rect: bottomRect(2, 3), label: "条件の画面へ", action: s.open(balViewSetup)},
-	}
+// toSetupButton は、条件の画面から開いた画面の、戻るボタン。戦うボタンは条件の
+// 画面にだけ置く(見たり直したりしている途中で、うっかり始めないように)。
+func (s *BalanceScene) toSetupButton() balanceButton {
+	return balanceButton{rect: bottomRect(1, 2), label: "条件の画面へ", action: s.open(balViewSetup)}
 }
 
 func uniqueNames(names []string) []string {
@@ -55,10 +53,8 @@ func uniqueNames(names []string) []string {
 // skillMenuButtons は「敵の技」と「味方の技」の下のボタン。otherは、もう片方の画面。
 func (s *BalanceScene) skillMenuButtons(label string, other balView) []balanceButton {
 	return []balanceButton{
-		{rect: bottomRect(0, 4), label: "戦う", strong: true, disabled: s.cannotFight(), action: s.fight},
-		{rect: bottomRect(1, 4), label: "自動で戦う", action: s.open(balViewSim)},
-		{rect: bottomRect(2, 4), label: label, action: s.open(other)},
-		{rect: bottomRect(3, 4), label: "条件の画面へ", action: s.open(balViewSetup)},
+		{rect: bottomRect(0, 2), label: label, action: s.open(other)},
+		s.toSetupButton(),
 	}
 }
 
@@ -150,13 +146,7 @@ func (s *BalanceScene) pickFirstSkill(name string, isNormal bool) {
 func (s *BalanceScene) drawSkillRow(screen *ebiten.Image, r enemySkillRow, y float64, fg color.Color) {
 	face := s.game.FontFace(balFont)
 	drawText(screen, r.Name, face, balSkillNameX, y, fg)
-	target := "1人"
-	if r.All {
-		target = "全員"
-	}
-	if !r.Harmless || r.ToOne {
-		drawText(screen, target, face, balSkillTargetX, y, balColorSub)
-	}
+	drawText(screen, r.target(), face, balSkillTargetX, y, balColorSub)
 	for i := range partySize {
 		label, clr := "－", color.Color(balColorSub)
 		switch {
@@ -186,28 +176,49 @@ func (s *BalanceScene) drawSkills(screen *ebiten.Image) {
 
 // ---- 自動でくり返す ----
 
+// shownSims は、「自動で戦う」に出す今回と前回。今回は、今の条件と同じ条件で戦った
+// 結果だけ。前回は、同じ相手と戦った中でいちばん新しいもの。無ければnil。
+func (s *BalanceScene) shownSims() (now, before *balanceSim) {
+	setup := s.setup.snapshot()
+	past := []*balanceSim{s.sim, s.prevSim}
+	if s.sim != nil && s.sim.setup.Level == setup.Level && s.sim.setup.sameFight(setup) {
+		now, past = s.sim, past[1:]
+	}
+	for _, m := range past {
+		if m != nil && m.done > 0 && m.setup.sameEnemies(setup) {
+			return now, m
+		}
+	}
+	return now, nil
+}
+
 func (s *BalanceScene) startSim() {
 	if s.cannotFight() {
 		return
 	}
 	s.setup.save()
-	if s.sim != nil && s.sim.done > 0 {
+	switch now, before := s.shownSims(); {
+	case now != nil && now.done > 0:
+		s.prevSim = now
+	case before != nil:
+		s.prevSim = before
+	case s.sim != nil && s.sim.done > 0: // 別の相手の結果も、選び直せば見られるように残す
 		s.prevSim = s.sim
 	}
 	s.sim = newBalanceSim(s.setup)
 	s.simRunning = true
 }
-
 func (s *BalanceScene) simButtons() []balanceButton {
 	start := balanceButton{rect: bottomRect(0, 4), label: "始める", strong: true, disabled: s.cannotFight(), action: s.startSim}
 	if s.simRunning {
 		start.label, start.disabled, start.action = "止める", false, s.stopRunning
 	}
+	now, _ := s.shownSims()
 	return append(s.simOptionButtons(),
 		start,
 		balanceButton{rect: bottomRect(1, 4), label: "レベルごとの表", disabled: s.simRunning, action: s.open(balViewSweep)},
-		balanceButton{rect: bottomRect(2, 4), label: "技ごとの内訳", disabled: s.sim == nil || s.sim.done == 0 || s.simRunning, action: s.openDetail},
-		balanceButton{rect: bottomRect(3, 4), label: "条件を変える", action: func() {
+		balanceButton{rect: bottomRect(2, 4), label: "技ごとの内訳", disabled: now == nil || now.done == 0 || s.simRunning, action: s.openDetail},
+		balanceButton{rect: bottomRect(3, 4), label: "条件の画面へ", action: func() {
 			s.stopRunning()
 			s.open(balViewSetup)()
 		}})
@@ -244,10 +255,20 @@ func (m *balanceSim) simCells() []string {
 }
 
 // balSimNote は、結果の下に出す説明。
-const balSimNote = "負けた戦いの残りHPは0％です。「技も使う」は、強化や守りの技も得なときだけ使います(たいき・アイテムは使いません)。今回の数字に色が付くのは、たまたまではなさそうな差です。"
+const balSimNote = "残りHPは、負けた戦いを0％として数えます。色の付いた数字は、たまたまではなさそうな差です。"
 
+// balSimLabels は表の行の名前。最後の行は、決着のつかない戦いがあったときだけ出す。
 var balSimLabels = []string{"勝った割合", "平均の時間", "残りHPの平均", "20分で終わらず"}
 
+// simLabels は、今回と前回の結果で出す行。
+func simLabels(now, before *balanceSim) []string {
+	for _, m := range []*balanceSim{now, before} {
+		if m != nil && m.timeouts > 0 {
+			return balSimLabels
+		}
+	}
+	return balSimLabels[:len(balSimLabels)-1]
+}
 func (s *BalanceScene) drawSimOptions(screen *ebiten.Image) {
 	face := s.game.FontFace(balFont)
 	const rowTextY = (balRowH - balFont) / 2
@@ -264,58 +285,58 @@ func (s *BalanceScene) drawProgress(screen *ebiten.Image, done, total int) {
 func (s *BalanceScene) drawSim(screen *ebiten.Image) {
 	face := s.game.FontFace(balFont)
 	s.drawSimOptions(screen)
-
-	line := s.setup.summary()
 	if len(s.setup.Enemies) == 0 {
-		line = "条件の画面で、戦う相手を選んでください"
+		drawText(screen, "条件の画面で、戦う相手を選んでください", face, balLeftX, 116, uiColorText)
+		return
 	}
-	m := s.sim
-	if m != nil {
-		line = "今回 " + m.summary()
+	m, prev := s.shownSims()
+	drawText(screen, fitText("今回 "+simStyle(s.setup)+s.setup.summary(), face, gameWidth-balLeftX*2), face, balLeftX, 116, uiColorText)
+	if prev != nil {
+		drawText(screen, fitText("前回 "+prev.summary(), face, gameWidth-balLeftX*2), face, balLeftX, 116+balSimRowH, balColorSub)
 	}
-	drawText(screen, fitText(line, face, gameWidth-balLeftX*2), face, balLeftX, 116, uiColorText)
-	if s.prevSim != nil {
-		drawText(screen, fitText("前回 "+s.prevSim.summary(), face, gameWidth-balLeftX*2), face, balLeftX, 116+balSimRowH, balColorSub)
+	if s.simRunning {
+		s.drawProgress(screen, m.done, m.setup.SimCount)
 	}
 
 	right := func(str string, x, y float64, clr color.Color) {
 		drawTextAligned(screen, str, face, x, y, clr, text.AlignEnd, text.AlignStart)
 	}
-	y := balSimTextY + balSimRowH*float64(len(balSimLabels)+1) + 8
-	for i, l := range wrapByWidth(balSimNote, face, 460) {
-		drawText(screen, l, face, balLeftX, y+float64(i)*24, balColorSub)
-	}
-	if m == nil {
+	now, before := m.simCells(), prev.simCells()
+	if now == nil && before == nil {
+		if !s.simRunning {
+			drawText(screen, fmt.Sprintf("「始める」を押すと、%d回戦った結果がここに出ます。", s.setup.SimCount), face, balLeftX, balSimTextY, balColorSub)
+		}
 		return
 	}
-	if s.simRunning {
-		s.drawProgress(screen, m.done, m.setup.SimCount)
+	drawText(screen, balSimNote, face, balLeftX, balSimNoteY, balColorSub)
+	if now != nil {
+		right(fmt.Sprintf("今回(%d回)", m.done), 320, balSimTextY, balColorSub)
 	}
-	if m.done == 0 {
-		return
-	}
-	right(fmt.Sprintf("今回(%d回)", m.done), 320, balSimTextY, balColorSub)
-	now, before := m.simCells(), s.prevSim.simCells()
 	if before != nil {
-		right(fmt.Sprintf("前回(%d回)", s.prevSim.done), 470, balSimTextY, balColorSub)
+		right(fmt.Sprintf("前回(%d回)", prev.done), 470, balSimTextY, balColorSub)
 	}
-	changes := m.simChanges(s.prevSim)
+	changes := m.simChanges(prev)
 	s.drawChangeLegend(screen, changes)
-	for i, l := range balSimLabels {
+	for i, l := range simLabels(m, prev) {
 		y := balSimTextY + float64(i+1)*balSimRowH
 		drawText(screen, l, face, balLeftX, y, uiColorText)
-		clr := color.Color(uiColorText)
-		if i < len(changes) {
-			clr = changeColor(changes[i], clr)
+		if now != nil {
+			clr := color.Color(uiColorText)
+			if i < len(changes) {
+				clr = changeColor(changes[i], clr)
+			}
+			right(now[i], 320, y, clr)
 		}
-		right(now[i], 320, y, clr)
 		if before != nil {
 			right(before[i], 470, y, balColorSub)
 		}
 	}
+	if now == nil {
+		return
+	}
 
 	const colX, col1, col2 = 520.0, 790.0, 930.0
-	y = balSimTextY
+	y := balSimTextY
 	drawText(screen, "味方", face, colX, y, balColorSub)
 	right("残りHP", col1, y, balColorSub)
 	right("倒れた", col2, y, balColorSub)
@@ -439,7 +460,6 @@ const (
 	balDetailDamageX = 610.0
 	balDetailShareX  = 700.0
 	balDetailHealX   = 810.0
-	balDetailSeenX   = 940.0
 )
 
 func (s *BalanceScene) drawDetail(screen *ebiten.Image) {
@@ -462,9 +482,7 @@ func (s *BalanceScene) drawDetail(screen *ebiten.Image) {
 	right("ダメージ", balDetailDamageX, balTableHeadY, balColorSub)
 	right("割合", balDetailShareX, balTableHeadY, balColorSub)
 	right("回復", balDetailHealX, balTableHeadY, balColorSub)
-	if sim {
-		right("使った戦い", balDetailSeenX, balTableHeadY, balColorSub)
-	}
+
 	number := func(n int) string {
 		if n == 0 {
 			return "－"
@@ -472,10 +490,14 @@ func (s *BalanceScene) drawDetail(screen *ebiten.Image) {
 		if !sim {
 			return fmt.Sprint(n)
 		}
-		if avg := float64(n) / float64(runs); avg < 100 {
+		switch avg := float64(n) / float64(runs); {
+		case avg < 0.1: // 「0.0」だと、使っていないように見える
+			return fmt.Sprintf("%.2f", max(avg, 0.01))
+		case avg < 100:
 			return fmt.Sprintf("%.1f", avg)
+		default:
+			return fmt.Sprintf("%.0f", avg)
 		}
-		return fmt.Sprintf("%.0f", float64(n)/float64(runs))
 	}
 	first := s.detailPage * balDetailRows
 	for i, r := range rows[first:min(first+balDetailRows, len(rows))] {
@@ -496,8 +518,6 @@ func (s *BalanceScene) drawDetail(screen *ebiten.Image) {
 			right(fmt.Sprintf("%.0f％", float64(r.damage)*100/float64(total)), balDetailShareX, y, clr)
 		}
 		right(number(r.heal), balDetailHealX, y, clr)
-		if sim {
-			right(fmt.Sprintf("%d％", percent(float64(r.seen)/float64(max(r.faced, 1)))), balDetailSeenX, y, clr)
-		}
+
 	}
 }

@@ -372,7 +372,7 @@ func (s *BalanceScene) resultButtons() []balanceButton {
 	return []balanceButton{
 		{rect: bottomRect(0, 3), label: "もう一度", strong: true, disabled: s.cannotFight(), action: s.fight},
 		{rect: bottomRect(1, 3), label: "技ごとの内訳", action: s.openDetail},
-		{rect: bottomRect(2, 3), label: "条件を変える", action: s.open(balViewSetup)},
+		{rect: bottomRect(2, 3), label: "条件の画面へ", action: s.open(balViewSetup)},
 	}
 }
 
@@ -421,7 +421,7 @@ func (s *BalanceScene) setupButtons() []balanceButton {
 	for i, b := range []balanceButton{
 		{label: "戦う", strong: true, disabled: s.cannotFight(), action: s.fight},
 		{label: "自動で戦う", action: s.open(balViewSim)},
-		{label: "技の強さ", selected: s.setup.FirstSkill != "", action: s.openSkills},
+		{label: "技のダメージ", selected: s.setup.FirstSkill != "", action: s.openSkills},
 		{label: "細かい条件", selected: s.setup.tweaked(), action: s.open(balViewTweak)},
 	} {
 		b.rect = tapRect{balLeftX + float64(i)*(menuW+balGridGap), balFightY, menuW, balFightH}

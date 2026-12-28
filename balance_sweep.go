@@ -44,7 +44,7 @@ func (l simList) advance(deadline time.Time) bool {
 		if !m.advance(deadline) {
 			return false
 		}
-		m.tally, m.seen, m.faced = nil, nil, nil // 表には要らず、保存すると大きい
+		m.tally, m.faced = nil, nil // 表には要らず、保存すると大きい
 	}
 	return true
 }
@@ -94,11 +94,6 @@ func (w *balanceSweep) at(lv int) *balanceSim {
 	return nil
 }
 
-func (w *balanceSweep) summary() string {
-	setup := w.Sims[0].setup
-	return simStyle(setup) + setup.summaryNoLevel()
-}
-
 // ---- 画面 ----
 
 const (
@@ -114,7 +109,7 @@ type balCol struct {
 }
 
 var balSweepCols = [...]balCol{
-	{"レベル", 84}, {"勝った割合", 220}, {"前回", 300}, {"平均の時間", 440}, {"前回", 550}, {"残りHPの平均", 710}, {"前回", 790}, {"回数", 934},
+	{"レベル", 84}, {"勝った割合", 250}, {"前回", 340}, {"平均の時間", 520}, {"前回", 640}, {"残りHPの平均", 830}, {"前回", 920},
 }
 
 // running は、自動の戦闘を進めている途中か。
@@ -125,11 +120,30 @@ func (s *BalanceScene) startSweep() {
 		return
 	}
 	s.setup.save()
-	if s.sweep != nil && s.sweep.Sims.done() > 0 {
-		s.prevSweep = s.sweep
+	setup := s.setup.snapshot()
+	kept := s.sweep
+	// 今の条件と比べられるほうを、前回に残す。
+	if !kept.matches(setup) && s.prevSweep.matches(setup) {
+		kept = s.prevSweep
+	}
+	if kept != nil && kept.Sims.done() > 0 {
+		s.prevSweep = kept
 	}
 	s.sweep = newBalanceSweep(s.setup)
 	s.sweepRunning = true
+}
+
+// matches は、setupと同じ条件(レベルと回数は別)で調べた表か。
+func (w *balanceSweep) matches(setup balanceSetup) bool {
+	return w != nil && w.Sims.done() > 0 && w.Sims[0].setup.sameFight(setup)
+}
+
+// shownSweep は画面に出す表。今の条件で調べたものでなければnil。
+func (s *BalanceScene) shownSweep() *balanceSweep {
+	if s.sweepRunning || s.sweep.matches(s.setup.snapshot()) {
+		return s.sweep
+	}
+	return nil
 }
 
 // stopRunning は自動の戦闘を途中で止める。そこまでの結果は残る。
@@ -147,7 +161,7 @@ func (s *BalanceScene) sweepButtons() []balanceButton {
 	}
 	out := append(s.simOptionButtons(), start,
 		balanceButton{rect: bottomRect(1, 3), label: "1つのレベルで戦う", disabled: s.sweepRunning, action: s.open(balViewSim)},
-		balanceButton{rect: bottomRect(2, 3), label: "条件を変える", action: func() {
+		balanceButton{rect: bottomRect(2, 3), label: "条件の画面へ", action: func() {
 			s.stopRunning()
 			s.open(balViewSetup)()
 		}})
@@ -157,10 +171,11 @@ func (s *BalanceScene) sweepButtons() []balanceButton {
 			selected: s.setup.SweepStep == step, disabled: s.sweepRunning, action: func() { s.setup.SweepStep = step },
 		})
 	}
-	if s.sweep == nil {
+	w := s.shownSweep()
+	if w == nil {
 		return out
 	}
-	for i, lv := range s.sweep.Levels {
+	for i, lv := range w.Levels {
 		rect := tapRect{balLeftX, balSweepRowY + float64(i)*balSweepRowH, gameWidth - balLeftX*2, balSweepRowH - 2}
 		out = append(out, balanceButton{
 			rect: rect, label: fmt.Sprintf("Lv%d", lv), selected: s.setup.Level == lv, disabled: s.sweepRunning,
@@ -188,7 +203,7 @@ func (s *BalanceScene) sweepCells(i int) [len(balSweepCols)]string {
 		out[2], out[4], out[6] = cells[0], cells[1], cells[2]
 	}
 	if cells := m.simCells(); cells != nil {
-		out[1], out[3], out[5], out[7] = cells[0], cells[1], cells[2], fmt.Sprint(m.done)
+		out[1], out[3], out[5] = cells[0], cells[1], cells[2]
 	}
 	return out
 }
@@ -201,11 +216,10 @@ func (s *BalanceScene) drawSweepRow(screen *ebiten.Image, i int, y float64, fg c
 	changes := s.sweep.Sims[i].simChanges(s.sweepPrev(i))
 	for c, cell := range s.sweepCells(i) {
 		clr := fg
-		if c != 1 && c != 0 {
-			clr = balColorSub
-		}
-		if c == 1 || c == 3 || c == 5 {
+		if c%2 == 1 {
 			clr = changeColor(changes[c/2], clr)
+		} else if c > 0 { // 前回
+			clr = balColorSub
 		}
 		drawTextAligned(screen, cell, face, balSweepCols[c].x, y, clr, text.AlignEnd, text.AlignStart)
 	}
@@ -214,28 +228,33 @@ func (s *BalanceScene) drawSweepRow(screen *ebiten.Image, i int, y float64, fg c
 func (s *BalanceScene) drawSweep(screen *ebiten.Image) {
 	face := s.game.FontFace(balFont)
 	s.drawSimOptions(screen)
+	w := s.shownSweep()
 	line := simStyle(s.setup) + s.setup.summaryNoLevel()
 	if len(s.setup.Enemies) == 0 {
 		line = "条件の画面で、戦う相手を選んでください"
-	} else if s.sweep != nil {
-		line = "今回 " + s.sweep.summary()
 	}
 	drawText(screen, fitText(line, face, 700), face, balLeftX, 120, uiColorText)
 	if s.sweepRunning {
-		s.drawProgress(screen, s.sweep.Sims.done(), balanceSweepRows*s.sweep.Sims[0].setup.SimCount)
+		s.drawProgress(screen, w.Sims.done(), balanceSweepRows*w.Sims[0].setup.SimCount)
 	}
-	if s.sweep == nil {
+	if w == nil {
 		for i, l := range wrapByWidth("味方のレベルだけを変えて、自動の戦闘をくり返します。「5ずつ」はLv5〜50、「1ずつ」は今のレベルのまわりの10レベルを調べます。表の行を押すと、そのレベルが条件の画面に入ります。", face, 900) {
 			drawText(screen, l, face, balLeftX, balSweepRowY+float64(i)*balLineH, balColorSub)
 		}
 		return
 	}
 	var changes [][3]simChange
-	for i, m := range s.sweep.Sims {
-		changes = append(changes, m.simChanges(s.sweepPrev(i)))
+	hasPrev := false
+	for i, m := range w.Sims {
+		prev := s.sweepPrev(i)
+		hasPrev = hasPrev || prev != nil
+		changes = append(changes, m.simChanges(prev))
 	}
 	s.drawChangeLegend(screen, changes...)
-	for _, c := range balSweepCols {
+	for i, c := range balSweepCols {
+		if i > 0 && i%2 == 0 && !hasPrev { // 前回が無ければ、見出しも出さない
+			continue
+		}
 		drawTextAligned(screen, c.label, face, c.x, balSweepHeadY, balColorSub, text.AlignEnd, text.AlignStart)
 	}
 }

@@ -386,7 +386,7 @@ func TestBalanceViewsFit(t *testing.T) {
 			for i := range partySize {
 				label := fmt.Sprintf("%d％", r.percentOfMax(i, s.setup.partyStats(i)))
 				left := skillTableColX(i) - text.Advance(label, face)
-				edge := balSkillTargetX + text.Advance("全員", face)
+				edge := balSkillTargetX + text.Advance(r.target(), face)
 				if i > 0 {
 					edge = skillTableColX(i - 1)
 				}

@@ -426,6 +426,11 @@ func (b balanceSetup) sameFight(o balanceSetup) bool {
 	return reflect.DeepEqual(b, o)
 }
 
+// sameEnemies は、oと同じ相手と戦うか。違う相手との結果は比べても意味がない。
+func (b balanceSetup) sameEnemies(o balanceSetup) bool {
+	return slices.Equal(b.Enemies, o.Enemies) && reflect.DeepEqual(b.Zone, o.Zone)
+}
+
 // checkFirstSkill は、選んだ技を使う敵がもういなければ、選ぶのをやめる。
 func (b *balanceSetup) checkFirstSkill() {
 	for _, name := range b.Enemies {

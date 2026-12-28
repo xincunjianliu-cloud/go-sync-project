@@ -236,7 +236,6 @@ func (r *balanceRun) drawButtons(screen *ebiten.Image, g *Game) {
 type tallyRow struct {
 	tallyKey
 	tallyEntry
-	seen, faced int // 自動のくり返しで、この行動が出た回数と、その相手と戦った回数
 }
 
 // tallyRows はsideの行動を、ダメージの多い順(同じなら回復・使った回数の順)に並べる。

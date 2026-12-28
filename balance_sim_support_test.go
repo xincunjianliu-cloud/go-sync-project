@@ -4,7 +4,9 @@ import (
 	"fmt"
 	"math/rand"
 	"reflect"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/hajimehoshi/ebiten/v2/text/v2"
 )
@@ -151,9 +153,11 @@ func TestSimNotesFit(t *testing.T) {
 			t.Errorf("「%s」が回数のボタンにかかる(%.0f)", l, left-right)
 		}
 	}
-	lines := len(wrapByWidth(balSimNote, face, 460))
-	if bottom := balSimTextY + balSimRowH*float64(len(balSimLabels)+1) + 8 + float64(lines)*24; bottom > balFightY {
-		t.Errorf("説明が%d行で、下のボタンにかかる(%.0f)", lines, bottom)
+	if w := text.Advance(balSimNote, face); w > gameWidth-balLeftX*2 {
+		t.Errorf("説明が1行に入らない(%.0f)", w)
+	}
+	if bottom := balSimTextY + balSimRowH*float64(len(balSimLabels)+1); bottom > balSimNoteY {
+		t.Errorf("表が説明にかかる(%.0f)", bottom)
 	}
 }
 
@@ -176,5 +180,100 @@ func TestBalanceHistoryDropsOldSims(t *testing.T) {
 	var got BalanceScene
 	if got.loadHistory(); got.sim != nil || got.result == nil {
 		t.Errorf("自動 %v, 戦った結果 %v", got.sim, got.result)
+	}
+}
+
+// 「自動で戦う」の今回は、今の条件で戦った結果だけ。前回は、同じ相手の結果だけ。
+func TestShownSims(t *testing.T) {
+	a, b := EnemyDatabase[0].Name, EnemyDatabase[1].Name
+	s := &BalanceScene{setup: testSetup(10, 1, a)}
+	run := func() *balanceSim {
+		s.startSim()
+		s.sim.advance(time.Now().Add(time.Minute))
+		s.simRunning = false
+		return s.sim
+	}
+	check := func(name string, wantNow, wantBefore *balanceSim) {
+		t.Helper()
+		if now, before := s.shownSims(); now != wantNow || before != wantBefore {
+			t.Errorf("%s: 今回 %p 前回 %p, want %p %p", name, now, before, wantNow, wantBefore)
+		}
+	}
+	check("まだ戦っていない", nil, nil)
+	a1 := run()
+	check("1回目", a1, nil)
+	s.setup.SimCount = 300
+	check("回数だけ変えた", a1, nil)
+	s.setup.SimCount = 100
+	s.setup.Tweaks = map[string]enemyTweak{b: {HP: 50}}
+	check("関係ない敵の数字を変えた", a1, nil)
+	s.setup.Level = 11
+	check("レベルを変えた", nil, a1)
+	s.setup.Level = 10
+	s.setup.Enemies = []string{b}
+	check("相手を変えた", nil, nil)
+	b1 := run()
+	check("別の相手と戦った", b1, nil)
+	s.setup.Enemies = []string{a}
+	check("相手を戻した", nil, a1)
+	a2 := run()
+	check("戻してもう一度", a2, a1)
+	a3 := run()
+	check("さらにもう一度", a3, a2)
+}
+
+// 「レベルごと」の表も、今の条件で調べたものだけを出す。
+func TestShownSweep(t *testing.T) {
+	a, b := EnemyDatabase[0].Name, EnemyDatabase[1].Name
+	s := &BalanceScene{setup: testSetup(10, 1, a)}
+	run := func() *balanceSweep {
+		s.startSweep()
+		s.sweep.Sims[0].advance(time.Now().Add(time.Minute))
+		s.stopRunning()
+		return s.sweep
+	}
+	a1 := run()
+	s.setup.Level = 20
+	if s.shownSweep() != a1 {
+		t.Error("レベルを変えただけで表が消える")
+	}
+	s.setup.Enemies = []string{b}
+	if s.shownSweep() != nil {
+		t.Error("相手を変えたのに、前の相手の表が出る")
+	}
+	run()
+	s.setup.Enemies = []string{a}
+	if run(); s.prevSweep != a1 {
+		t.Error("同じ相手の前回が残っていない")
+	}
+}
+
+// 決着のつかない戦いの行は、あったときだけ出す。
+func TestSimLabels(t *testing.T) {
+	if n := len(simLabels(&balanceSim{done: 9}, nil)); n != 3 {
+		t.Errorf("無いとき %d行", n)
+	}
+	if n := len(simLabels(nil, &balanceSim{done: 9, timeouts: 1})); n != 4 {
+		t.Errorf("あるとき %d行", n)
+	}
+}
+
+// 続けてもう1回使う技だけに「×2回」が付く。
+func TestEnemySkillTwice(t *testing.T) {
+	var names []string
+	for name := range enemySkillTable {
+		names = append(names, name)
+	}
+	b, found := testSetup(5, 1), 0
+	for _, name := range names {
+		r := b.enemySkillRows(EnemyStats{Skills: []EnemySkillUse{{Name: name, Chance: 10}}})[1]
+		if want := enemySkillTable[name].Repeat && !r.Harmless; strings.HasSuffix(r.target(), "×2回") != want {
+			t.Errorf("「%s」= %q", name, r.target())
+		} else if want {
+			found++
+		}
+	}
+	if found == 0 {
+		t.Error("続けて使う技が無い")
 	}
 }

@@ -13,9 +13,25 @@ import (
 type enemySkillRow struct {
 	Name   string
 	All    bool // 味方全員に当たる
+	Twice  bool // 続けてもう1回使う。Damageは1回分
 	Damage [partySize]int
 	// ToOne はHPを1にする技、Harmless はダメージの無い技。
 	ToOne, Harmless bool
+}
+
+// target は、だれに当たるか。ダメージの無い技は空。
+func (r enemySkillRow) target() string {
+	out := "1人"
+	switch {
+	case r.Harmless && !r.ToOne:
+		return ""
+	case r.All:
+		out = "全員"
+	}
+	if r.Twice {
+		out += " ×2回"
+	}
+	return out
 }
 
 // percentOfMax は、味方iの最大HPに対するダメージの割合(%)。当たれば必ず減るので、
@@ -48,7 +64,7 @@ func (b *balanceSetup) enemySkillRows(e EnemyStats) []enemySkillRow {
 	rows := []enemySkillRow{row(tallyEnemyNormal, 100, ElemPhysicalNone)}
 	for _, sk := range enemySkillList(e.Skills) {
 		r := row(sk.Name, sk.Power, sk.Element)
-		r.All, r.ToOne = sk.Target == TargetAll, sk.HPToOne
+		r.All, r.ToOne, r.Twice = sk.Target == TargetAll, sk.HPToOne, sk.Repeat
 		rows = append(rows, r)
 	}
 	return rows

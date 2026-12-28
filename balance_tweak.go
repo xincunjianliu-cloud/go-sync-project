@@ -171,10 +171,10 @@ func (s *BalanceScene) tweakKey() string {
 }
 
 func (s *BalanceScene) tweakButtons() []balanceButton {
-	out := append(s.backButtons(), balanceButton{
+	out := []balanceButton{s.toSetupButton(), {
 		rect: tapRect{gameWidth - balLeftX - 164, balRow1Y, 164, balRowH}, label: "全部もとに戻す",
 		disabled: len(s.setup.Tweaks) == 0, action: func() { s.setup.Tweaks = nil },
-	})
+	}}
 	current := s.tweakKey()
 	for i, key := range uniqueNames(s.setup.Enemies) {
 		e, _ := balanceEnemyStats(key)

@@ -29,15 +29,14 @@ type balanceSim struct {
 	charDown   [partySize]int     // 倒れて終わった回数
 
 	tally battleTally
-	seen  map[tallyKey]int // その行動が1回でも出た回数
-	faced map[string]int   // その敵と戦った回数
+	faced map[string]int // その敵と戦った回数
 
 	battle *BattleScene
 	steps  int
 }
 
 func newBalanceSim(setup balanceSetup) *balanceSim {
-	return &balanceSim{setup: setup.snapshot(), tally: battleTally{}, seen: map[tallyKey]int{}, faced: map[string]int{}}
+	return &balanceSim{setup: setup.snapshot(), tally: battleTally{}, faced: map[string]int{}}
 }
 
 func (m *balanceSim) finished() bool { return m.done >= m.setup.SimCount }
@@ -89,7 +88,6 @@ func (m *balanceSim) endBattle() {
 	m.secSq += run.seconds * run.seconds
 	for k, e := range run.tally {
 		m.tally.add(k, e)
-		m.seen[k]++
 	}
 	res := run.result
 	if res == nil {
@@ -119,15 +117,7 @@ func (m *balanceSim) rows(side tallySide) []tallyRow {
 		names = append(names, name)
 	}
 	slices.Sort(names)
-	rows := tallyRows(m.tally, side, names)
-	for i := range rows {
-		rows[i].seen = m.seen[rows[i].tallyKey]
-		rows[i].faced = m.done
-		if side == tallyEnemy {
-			rows[i].faced = m.faced[rows[i].who]
-		}
-	}
-	return rows
+	return tallyRows(m.tally, side, names)
 }
 
 // simStep は、番が来た味方の行動を決めてから、戦闘を1フレーム進める。

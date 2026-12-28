@@ -13,7 +13,7 @@ import (
 // tweakButton は「細かい条件」の、上からrow番目の行の、左からcol番目のボタン。
 // どの行も6つの増減と、元に戻すボタンの7つ。
 func tweakButton(s *BalanceScene, row, col int) balanceButton {
-	first := len(s.backButtons()) + 1 + len(uniqueNames(s.setup.Enemies))
+	first := 2 + len(uniqueNames(s.setup.Enemies)) // 条件の画面へ・全部もとに戻す・敵
 	return s.tweakButtons()[first+row*(len(balTweakSteps)+1)+col]
 }
 
@@ -150,5 +150,23 @@ func TestTweakViewFits(t *testing.T) {
 	}
 	if last := tweakRowRect(len(tweakStats), 0, 1); last.y+last.h > balFightY {
 		t.Error("最後の行が下のボタンにかかる")
+	}
+}
+
+// 技のダメージと細かい条件の画面からは、戦いを始められない(Enterでも)。
+func TestNoFightFromSubViews(t *testing.T) {
+	s := &BalanceScene{game: gameWithFont(t), setup: testSetup(5, 1, EnemyDatabase[0].Name)}
+	for _, v := range []balView{balViewTweak, balViewSkills, balViewParty} {
+		s.view = v
+		back := false
+		for _, b := range s.buttons() {
+			if b.strong || strings.Contains(b.label, "戦う") {
+				t.Errorf("画面%dに「%s」がある", v, b.label)
+			}
+			back = back || b.label == "条件の画面へ"
+		}
+		if !back {
+			t.Errorf("画面%dから条件の画面へ戻れない", v)
+		}
 	}
 }

@@ -104,15 +104,14 @@ type savedSim struct {
 	HPSum, HPSq          float64
 	CharHP               [partySize]float64
 	CharDown             [partySize]int
-	Tally                battleTally      `json:",omitempty"`
-	Seen                 map[tallyKey]int `json:",omitempty"`
-	Faced                map[string]int   `json:",omitempty"`
+	Tally                battleTally    `json:",omitempty"`
+	Faced                map[string]int `json:",omitempty"`
 }
 
 func (m *balanceSim) MarshalJSON() ([]byte, error) {
 	return json.Marshal(savedSim{
 		m.setup, m.done, m.wins, m.timeouts, m.seconds, m.secSq, m.hpSum, m.hpSq,
-		m.charHP, m.charDown, m.tally, m.seen, m.faced,
+		m.charHP, m.charDown, m.tally, m.faced,
 	})
 }
 
@@ -125,7 +124,7 @@ func (m *balanceSim) UnmarshalJSON(b []byte) error {
 	*m = balanceSim{
 		setup: v.Setup, done: v.Done, wins: v.Wins, timeouts: v.Timeouts, seconds: v.Seconds, secSq: v.SecSq,
 		hpSum: v.HPSum, hpSq: v.HPSq, charHP: v.CharHP, charDown: v.CharDown,
-		tally: v.Tally, seen: v.Seen, faced: v.Faced,
+		tally: v.Tally, faced: v.Faced,
 	}
 	return nil
 }
