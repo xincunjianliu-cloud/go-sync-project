@@ -115,6 +115,9 @@ func TestLoadSkillChances(t *testing.T) {
 		{"体当たり　0%\n噛みつき 100%", []SkillUse{{"体当たり", 0}, {"噛みつき", 100}}},
 		{"体当たり 20% 噛みつき 10%", []SkillUse{{"体当たり", 20}, {"噛みつき", 10}}},
 		{"体当たり=20%、噛みつき 10", []SkillUse{{"体当たり", 20}, {"噛みつき", 10}}},
+		// %の無い技は、後ろの技に書いた%と同じ。
+		{"体当たり、噛みつき 50%", []SkillUse{{"体当たり", 50}, {"噛みつき", 50}}},
+		{"体当たり 40%、噛みつき、体当たり 30%", []SkillUse{{"体当たり", 40}, {"噛みつき", 30}, {"体当たり", 30}}},
 	} {
 		files := sheets()
 		files["e"] = strings.Replace(files["e"], enemySkillCell, c.cell, 1)
@@ -148,7 +151,8 @@ func TestLoadProblems(t *testing.T) {
 		{"公開が止まった", "e", "名前", "<!DOCTYPE html>名前", []string{"ウェブに公開"}},
 		{"複数まとめて", "e", "スライム,1,2,30", "スライム,a,b,30", []string{"レベル の「a」", "経験値 の「b」"}},
 		{"技の確率が100%こえ", "e", "30%", "31%", []string{"敵シート 2行目(スライム): 技の確率を足すと101%"}},
-		{"技の確率が無い", "e", "体当たり 30%", "体当たり", []string{"敵シート 2行目(スライム): 技の「体当たり」の確率がありません"}},
+		{"最後の技の確率が無い", "e", enemySkillCell, "体当たり 30%、噛みつき", []string{"敵シート 2行目(スライム): 技の「噛みつき」の確率がありません"}},
+		{"1回だけ書いて100%こえ", "e", enemySkillCell, "体当たり、噛みつき 70%", []string{"技の確率を足すと140%"}},
 		{"技の確率が101%", "e", "30%", "101%", []string{"技の確率の「101%」は0〜100%に"}},
 		{"確率だけ", "e", "体当たり 30%", "30%", []string{"技の列の「30%」の前に技名がありません"}},
 		{"CT", "k", "115,,95,", "115,,120,", []string{"CTは0〜100に"}},
@@ -188,7 +192,7 @@ func TestLoadFetchError(t *testing.T) {
 }
 
 // 「スマッシュ」は「スマッシュ=Ω」のこと。技名が数字や「=」入りでも、技の列を
-// 読める。続きの技と1回だけの技には%が要らず、残りHPで分かれた技の確率は
+// 読める。続きの技と1回だけの技には確率が無く、残りHPで分かれた技の確率は
 // 別々に足す。
 func TestLoadBossStyleSkills(t *testing.T) {
 	files := sheets()
@@ -221,6 +225,12 @@ func TestLoadBossStyleSkills(t *testing.T) {
 		if _, err := load(broken); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: err = %v, want %q", cell, err, want)
 		}
+	}
+	// 間の続きの技はとばして、後ろの技の%と同じにする。
+	shared := maps.Clone(files)
+	shared["e"] = strings.Replace(files["e"], "5 100%、4、割れた…！、抵抗=100%", "5、4 0%、割れた…！、抵抗=100%", 1)
+	if d, err := load(shared); err != nil || !reflect.DeepEqual(d.Enemies[0].Skills, want) {
+		t.Errorf("%%を1回だけ書いた技の列: %v", err)
 	}
 	files["e"] = strings.Replace(files["e"], "抵抗=100%", "抵抗 100%、構え 1%", 1)
 	if _, err := load(files); err == nil || !strings.Contains(err.Error(), "足すと101%") {

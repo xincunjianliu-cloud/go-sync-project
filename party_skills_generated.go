@@ -26,13 +26,13 @@ var Player1Skills = []SkillDef{
 		{Description: "味方1人の物攻と魔攻を大アップ", Target: TargetSingle, Element: ElemPhysicalNone, MPCost: 23, Effects: []SkillEffect{{Type: EffectBuffAtkUp, Percent: 50, Seconds: 30}}, Ally: true, ReturnPosition: 30, GaugePoint: 2, UpgradeSP: 250, StatBonus: PlayerStats{PhysAtk: 20}},
 	}},
 	{Name: "ヒールウィンド", UnlockLevel: 3, Levels: []SkillLevelData{
-		{Description: "味方のHPを小回復", Target: TargetBoth, Element: ElemMagicNone, HealMultiplierSingle: 0.5, HealMultiplierAll: 0.3, MPCost: 8, IsHeal: true, ReturnPosition: 50, GaugePoint: 2},
-		{Description: "味方のHPを中回復", Target: TargetBoth, Element: ElemMagicNone, HealMultiplierSingle: 1, HealMultiplierAll: 0.6, MPCost: 18, IsHeal: true, ReturnPosition: 40, GaugePoint: 2, UpgradeSP: 100, StatBonus: PlayerStats{HP: 30}},
-		{Description: "味方のHPを大回復。ゲージレベル4以上ならMPも小回復", Target: TargetBoth, Element: ElemMagicNone, HealMultiplierSingle: 2, HealMultiplierAll: 1.5, MPCost: 23, IsHeal: true, ReturnPosition: 30, GaugePoint: 4, UpgradeSP: 350, StatBonus: PlayerStats{HP: 50}, TGMPHealLevel: 4, MPHealSingle: 10, MPHealAll: 5},
+		{Description: "味方のHPを小回復", Target: TargetBoth, Element: ElemPhysicalNone, HealMultiplierSingle: 0.5, HealMultiplierAll: 0.3, MPCost: 8, IsHeal: true, ReturnPosition: 50, GaugePoint: 2},
+		{Description: "味方のHPを中回復", Target: TargetBoth, Element: ElemPhysicalNone, HealMultiplierSingle: 1, HealMultiplierAll: 0.6, MPCost: 18, IsHeal: true, ReturnPosition: 40, GaugePoint: 2, UpgradeSP: 100, StatBonus: PlayerStats{HP: 30}},
+		{Description: "味方のHPを大回復。ゲージレベル4以上ならMPも小回復", Target: TargetBoth, Element: ElemPhysicalNone, HealMultiplierSingle: 2, HealMultiplierAll: 1.5, MPCost: 23, IsHeal: true, ReturnPosition: 30, GaugePoint: 4, UpgradeSP: 350, StatBonus: PlayerStats{HP: 50}, TGMPHealLevel: 4, MPHealSingle: 10, MPHealAll: 5},
 	}},
 	{Name: "みやぶる", UnlockLevel: 1, Levels: []SkillLevelData{
-		{Description: "敵1人のHPと弱点を調べる", Target: TargetSingle, Element: ElemMagicNone, MPCost: 5, ReturnPosition: 50, GaugePoint: 3, Scan: true},
-		{Description: "敵全員のHPと弱点を調べる", Target: TargetAll, Element: ElemMagicNone, MPCost: 8, ReturnPosition: 50, GaugePoint: 3, UpgradeSP: 50, StatBonus: PlayerStats{MagicAtk: 20, Spd: 10}, Scan: true},
+		{Description: "敵1人のHPと弱点を調べる", Target: TargetSingle, Element: ElemPhysicalNone, MPCost: 5, ReturnPosition: 50, GaugePoint: 3, Scan: true},
+		{Description: "敵全員のHPと弱点を調べる", Target: TargetAll, Element: ElemPhysicalNone, MPCost: 8, ReturnPosition: 50, GaugePoint: 3, UpgradeSP: 50, StatBonus: PlayerStats{MagicAtk: 20, Spd: 10}, Scan: true},
 		{Description: "敵全員のHPと弱点を調べ、小ダメージを与える(倒せない)", Target: TargetAll, Element: ElemMagicNone, PowerAll: 100, MPCost: 15, ReturnPosition: 50, GaugePoint: 4, UpgradeSP: 100, StatBonus: PlayerStats{MagicAtk: 30, Spd: 20}, Scan: true, NonLethal: true},
 	}},
 }
@@ -40,9 +40,9 @@ var Player1Skills = []SkillDef{
 // Player2Skills is player_2's (白髪女) skill set, in the sheet's order.
 var Player2Skills = []SkillDef{
 	{Name: "スーパーヒーリング", UnlockLevel: 1, Levels: []SkillLevelData{
-		{Description: "味方のHPを中回復", Target: TargetBoth, Element: ElemMagicNone, HealMultiplierSingle: 0.7, HealMultiplierAll: 0.4, MPCost: 7, IsHeal: true, ReturnPosition: 50, GaugePoint: 2},
-		{Description: "味方のHPを大回復", Target: TargetBoth, Element: ElemMagicNone, HealMultiplierSingle: 1.5, HealMultiplierAll: 1.1, MPCost: 16, IsHeal: true, ReturnPosition: 35, GaugePoint: 2, UpgradeSP: 100, StatBonus: PlayerStats{HP: 10, PhysDef: 10}},
-		{Description: "味方のHPを極大回復", Target: TargetBoth, Element: ElemMagicNone, HealMultiplierSingle: 2.5, HealMultiplierAll: 2, MPCost: 27, IsHeal: true, ReturnPosition: 20, GaugePoint: 3, UpgradeSP: 300, StatBonus: PlayerStats{HP: 20, MagicDef: 20}},
+		{Description: "味方のHPを中回復", Target: TargetBoth, Element: ElemPhysicalNone, HealMultiplierSingle: 0.7, HealMultiplierAll: 0.4, MPCost: 7, IsHeal: true, ReturnPosition: 50, GaugePoint: 2},
+		{Description: "味方のHPを大回復", Target: TargetBoth, Element: ElemPhysicalNone, HealMultiplierSingle: 1.5, HealMultiplierAll: 1.1, MPCost: 16, IsHeal: true, ReturnPosition: 35, GaugePoint: 2, UpgradeSP: 100, StatBonus: PlayerStats{HP: 10, PhysDef: 10}},
+		{Description: "味方のHPを極大回復", Target: TargetBoth, Element: ElemPhysicalNone, HealMultiplierSingle: 2.5, HealMultiplierAll: 2, MPCost: 27, IsHeal: true, ReturnPosition: 20, GaugePoint: 3, UpgradeSP: 300, StatBonus: PlayerStats{HP: 20, MagicDef: 20}},
 	}},
 	{Name: "再起の光", UnlockLevel: 25, Levels: []SkillLevelData{
 		{Description: "戦闘不能の味方1人を、HP25%で復活させる", Target: TargetSingle, Element: ElemPhysicalNone, MPCost: 18, ReturnPosition: 10, GaugePoint: 2, ReviveHPPercent: 25},
@@ -100,8 +100,8 @@ var Player3Skills = []SkillDef{
 	}},
 	{Name: "カウンター", UnlockLevel: 15, Levels: []SkillLevelData{
 		{Description: "20秒間、攻撃されたら反撃する", Target: TargetSelf, Element: ElemPhysicalNone, MPCost: 10, ReturnPosition: 50, GaugePoint: 2, CounterSeconds: 20},
-		{Description: "20秒間、攻撃されたら反撃する(威力+25%)", Target: TargetSelf, Element: ElemPhysicalNone, MPCost: 20, ReturnPosition: 35, GaugePoint: 2, UpgradeSP: 100, CounterSeconds: 20, CounterBonus: 25},
-		{Description: "30秒間、攻撃されたら反撃する(威力+50%)", Target: TargetSelf, Element: ElemPhysicalNone, MPCost: 32, ReturnPosition: 20, GaugePoint: 3, UpgradeSP: 360, CounterSeconds: 30, CounterBonus: 50},
+		{Description: "20秒間、攻撃されたら反撃する(威力+25%)", Target: TargetSelf, Element: ElemPhysicalNone, MPCost: 20, ReturnPosition: 35, GaugePoint: 2, UpgradeSP: 100, StatBonus: PlayerStats{PhysAtk: 20}, CounterSeconds: 20, CounterBonus: 25},
+		{Description: "30秒間、攻撃されたら反撃する(威力+50%)", Target: TargetSelf, Element: ElemPhysicalNone, MPCost: 32, ReturnPosition: 20, GaugePoint: 3, UpgradeSP: 360, StatBonus: PlayerStats{PhysAtk: 40}, CounterSeconds: 30, CounterBonus: 50},
 	}},
 }
 

@@ -524,9 +524,9 @@ var (
 
 // skills は技のマスを読む。技名の後ろに、その敵がその技を使う確率を
 // 「粉砕撃 30%、火炎放射 15%」のように書く。区切りは , ， 、 / と空白。
-// 「粉砕撃30%」「粉砕撃(30%)」「粉砕撃:30%」でもよい。続きの技と
-// 1回だけの技は確率を使わないので、%は無くてもよい。確率を足して100を
-// こえると、通常攻撃の分が無くなるのでまちがい(残りHPで使う技が変わるなら、同時に使える技だけを足す)。
+// 「粉砕撃30%」「粉砕撃(30%)」「粉砕撃:30%」でもよい。同じ確率の技が
+// 並ぶときは、「粉砕撃、火炎放射 15%」のように最後に1回だけ書けば、どちらも
+// 15%になる。続きの技と1回だけの技は確率を使わないので、%は無くてよい。確率を足して100をこえると、通常攻撃の分が無くなるのでまちがい(残りHPで使う技が変わるなら、同時に使える技だけを足す)。
 func (p *parser) skills(s *sheet, r row, label string) []SkillUse {
 	type entry struct {
 		name   string
@@ -558,6 +558,17 @@ func (p *parser) skills(s *sheet, r row, label string) []SkillUse {
 
 	var out []SkillUse
 	var rules []SkillRule
+	// %の無い技は、後ろの技に書いた%と同じにする。
+	next := -1
+	for i := len(entries) - 1; i >= 0; i-- {
+		if rule, ok := p.skillRules[entries[i].name]; ok && !rule.random() {
+			continue
+		}
+		if entries[i].chance < 0 {
+			entries[i].chance = next
+		}
+		next = entries[i].chance
+	}
 	for _, e := range entries {
 		rule, ok := p.skillRules[e.name]
 		if !ok {
@@ -570,7 +581,7 @@ func (p *parser) skills(s *sheet, r row, label string) []SkillUse {
 		if !rule.random() {
 			chance = 0
 		} else if chance < 0 {
-			p.add("%s %d行目(%s): 技の「%s」の確率がありません(「%s 30%%」のように書きます)", s.name, r.line, label, e.name, e.name)
+			p.add("%s %d行目(%s): 技の「%s」の確率がありません(「%s 30%%」のように書きます。同じ確率の技が並ぶときは、最後の技に1回だけでもかまいません)", s.name, r.line, label, e.name, e.name)
 			continue
 		}
 		out = append(out, SkillUse{Name: e.name, Chance: chance})

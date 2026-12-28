@@ -18,7 +18,7 @@ var enemyDrops = map[string][]ItemDrop{
 	"コボルト3":      {{ItemID: "legendary_energy_drink", Percent: 50}},
 	"リザードマン1":    {{ItemID: "potion", Percent: 50}},
 	"リザードマン2":    {{ItemID: "hi_potion", Percent: 50}},
-	"リザードマン3":    {{ItemID: "hi_potion", Percent: 50}},
+	"リザードマン3":    {{ItemID: "legendary_bandage", Percent: 50}},
 	"ワイルドウルフ1":   {{ItemID: "timer_booster", Percent: 50}},
 	"ワイルドウルフ2":   {{ItemID: "timer_booster", Percent: 50}},
 	"ワイルドウルフ3":   {{ItemID: "timer_booster", Percent: 50}},
