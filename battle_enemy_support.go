@@ -13,6 +13,7 @@ func (s *BattleScene) applyEnemySkillToEnemies(skill EnemySkill, slot, dealt int
 	healed := false
 	heal := func(i, amount int) {
 		if amount > 0 {
+			s.balance.heal(tallyEnemy, e.Name, skill.Name, min(amount, s.enemies[i].MaxHP-s.enemies[i].HP))
 			s.healEnemy(i, amount)
 			healed = true
 		}
@@ -171,7 +172,8 @@ func (s *BattleScene) enemyCounterAttack(slot, p int) {
 	}
 	valid := s.rewindSnapshot.valid
 	sounds := enemyHitSounds{skill: true}
-	s.applyEnemyHit(hit, &sounds)
+	s.balance.use(tallyEnemy, s.enemies[slot].Name, tallyCounter)
+	s.balance.damage(tallyEnemy, s.enemies[slot].Name, tallyCounter, s.applyEnemyHit(hit, &sounds))
 	// 巻き戻しで戻すのは、敵の番の攻撃のまま。
 	s.rewindSnapshot.valid = valid
 	s.playEnemyHitSE(sounds)

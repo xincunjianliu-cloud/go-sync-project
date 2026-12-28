@@ -135,7 +135,17 @@ func (sk EnemySkill) random() bool {
 // A boss (NoRepeatSkill) that gets the skill it used last turn picks again
 // among the others, in proportion to their Chance. It repeats the skill only
 // if no other is usable (抵抗).
+//
+// In the balance test mode a skill chosen by hand (FirstSkill) comes before
+// all of these on the enemy's first turn.
 func pickEnemySkill(e *EnemyUnit, roll func(n int) int) int {
+	if n := e.FirstSkill; n > 0 {
+		e.FirstSkill = 0
+		if sk := e.Skills[n-1]; sk.OnceBelow > 0 {
+			e.OnceUsed = map[string]bool{sk.Name: true}
+		}
+		return n
+	}
 	once := -1
 	for i, sk := range e.Skills {
 		if sk.OnceBelow == 0 || e.OnceUsed[sk.Name] || e.HP*100 >= sk.OnceBelow*e.MaxHP {

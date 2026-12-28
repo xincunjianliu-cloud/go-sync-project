@@ -247,6 +247,7 @@ func (s *BattleScene) finishUsingBattleItem(def ItemDef, ctReductionTarget int) 
 	if p >= 0 && p < partySize {
 		s.lastItemIndex[p] = s.itemIndex
 		s.lastCommandIndex[p] = cmdItem
+		s.balance.use(tallyParty, PlayerNames[p], def.Name)
 	}
 	s.game.Audio.PlaySEByKey("item_use")
 	s.game.ConsumeItem(def.ID, 1)

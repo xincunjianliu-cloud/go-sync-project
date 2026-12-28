@@ -684,10 +684,7 @@ func (s *FieldScene) Update(dt float64) Scene {
 
 			if evType == evTypeEnemy && objContains(obj, playerFootX, playerFootY) {
 				targetEnemiesStr = evText
-				targetMaxCount = 1
-				if n, ok := objPropInt(obj, "maxcount"); ok && n > 1 {
-					targetMaxCount = min(n, maxEnemies)
-				}
+				targetMaxCount = encounterMaxCount(obj)
 				targetRate = encounterRateDefault
 				if n, ok := objPropInt(obj, "rate"); ok && n > 0 {
 					targetRate = n
@@ -708,12 +705,7 @@ func (s *FieldScene) Update(dt float64) Scene {
 				s.encounterWeight += encounterWeightStep * float64(targetRate) / 100.0
 				if rand.Float64()*100.0 < s.encounterWeight {
 					s.encounterWeight = 0.0
-					allowedEnemies := strings.Split(targetEnemiesStr, ",")
-					count := 1 + rand.Intn(targetMaxCount)
-					chosenEnemyNames := make([]string, count)
-					for i := range count {
-						chosenEnemyNames[i] = strings.TrimSpace(allowedEnemies[rand.Intn(len(allowedEnemies))])
-					}
+					chosenEnemyNames := rollEncounter(strings.Split(targetEnemiesStr, ","), targetMaxCount)
 					s.game.Audio.PlaySEByKey("encounter")
 					s.startEncounterEffect(func() {
 						battleScene := NewBattleScene(s.game, s.currentMap, s.px, s.py, s.dir, "enemy", chosenEnemyNames)
@@ -728,6 +720,23 @@ func (s *FieldScene) Update(dt float64) Scene {
 		}
 	}
 	return s
+}
+
+// encounterMaxCount は「敵が出る場所」objで、一度に出る最大数。
+func encounterMaxCount(obj TiledObject) int {
+	if n, ok := objPropInt(obj, "maxcount"); ok && n > 1 {
+		return min(n, maxEnemies)
+	}
+	return 1
+}
+
+// rollEncounter は、namesの敵から1〜maxCount体を選ぶ。
+func rollEncounter(names []string, maxCount int) []string {
+	chosen := make([]string, 1+rand.Intn(maxCount))
+	for i := range chosen {
+		chosen[i] = strings.TrimSpace(names[rand.Intn(len(names))])
+	}
+	return chosen
 }
 
 // startEncounterEffect は現在のフィールド画面を静止画として捉え、

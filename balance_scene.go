@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"image/color"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/hajimehoshi/ebiten/v2"
@@ -13,15 +14,61 @@ import (
 	"my-rpg/internal/statsheet"
 )
 
-// BalanceScene はお試しモード(balance_mode.go)の画面。条件を選ぶ画面・
-// 戦闘の結果・シートのまちがいの一覧の3つを切り替えて出す。スマホで
-// 押しやすいよう、操作はすべて大きめのボタンにしてある。
+// balView はお試しモードのどの画面を出しているか。シートのまちがいがある間は、
+// どの画面でもその一覧が代わりに出る。
+type balView int
+
+const (
+	balViewSetup   balView = iota // 条件を選ぶ
+	balViewResult                 // 戦闘の結果
+	balViewTweak                  // 細かい条件(仮の数値と連戦)
+	balViewSkills                 // 敵の技
+	balViewSim                    // 自動でくり返す
+	balViewDetail                 // 技ごとの内訳
+	balViewParty                  // 味方の技
+	balViewSweep                  // レベルごとに自動でくり返す
+	balViewChanges                // 読み直して変わった数値
+)
+
+// BalanceScene はお試しモード(balance_mode.go)の画面。このファイルは条件を選ぶ
+// 画面・戦闘の結果・シートのまちがいの一覧、ほかの画面は balance_views.go。
+// スマホで押しやすいよう、操作はすべて大きめのボタンにしてある。
 type BalanceScene struct {
 	game  *Game
 	setup balanceSetup
+	view  balView
+	speed int // 戦闘の速さ(balanceSpeedsの何番目か)
 
-	// page は右の一覧で開いているページ(0=ボス、1以降=ザコ)。
-	page int
+	// page は右の一覧で開いているページ(0=ボス、その後ザコ、最後がマップ)。
+	page     int
+	zones    []balanceZone
+	zoneMaps int // zonesを作ったときに読み込みの済んでいたマップの数
+	zonePage int
+
+	skillEnemy string // 「敵の技」で見ている敵
+	skillPage  int
+
+	partyWho      int  // 「味方の技」で見ている味方
+	partyAll      bool // 1人か全員かを選べる技を、全員に使ったときの数を出すか
+	partyCacheKey partyRowsKey
+	partyCache    []partySkillRow
+
+	sim, prevSim *balanceSim
+	simRunning   bool
+
+	sweep, prevSweep *balanceSweep
+	sweepRunning     bool
+
+	// changes は最後にシートを読んだとき変わった数値。olderFields は、その
+	// ひとつ前に変わる前の数値(古い表が届いて元に戻ったのに気づくため)。
+	changes     []string
+	changesPage int
+	changesFrom balView
+	olderFields []statsheet.Field
+
+	detailFrom balView // 「内訳」を開いた画面
+	detailSide tallySide
+	detailPage int
 
 	loading  bool
 	loaded   chan balanceLoad
@@ -33,7 +80,7 @@ type BalanceScene struct {
 	unsupported bool
 	notice      string
 
-	result *balanceResult // nilでなければ、戦闘の結果を出す
+	result, prevResult *balanceResult // 最後の戦闘と、その前の戦闘の結果
 }
 
 type balanceLoad struct {
@@ -49,7 +96,10 @@ func newBalanceScene(g *Game) *BalanceScene {
 		}
 	} else if _, ok := bossIndexFromEnemyType(s.setup.Enemies[0]); ok {
 		s.page = 0
+	} else if s.setup.Zone != nil {
+		s.page = len(s.pages())
 	}
+	s.loadHistory()
 	s.reload()
 	return s
 }
@@ -60,7 +110,7 @@ func (s *BalanceScene) desiredBGM(transitionDuration float64) (string, float64, 
 
 // reload はシートを裏で読み始める。
 func (s *BalanceScene) reload() {
-	if s.loading {
+	if s.loading || s.running() {
 		return
 	}
 	s.loading = true
@@ -85,15 +135,27 @@ func (s *BalanceScene) finishReload(l balanceLoad) {
 		return
 	}
 	first := s.loadedAt.IsZero()
+	before := balanceTableFields()
 	changed := applyStatSheet(l.data)
+	now := balanceTableFields()
+	s.changes, s.changesPage = statsheet.Changes(before, now), 0
+	back := len(s.changes) > 0 && slices.Equal(now, s.olderFields)
+	if len(s.changes) > 0 {
+		s.olderFields = before
+	}
 	s.loadedAt = time.Now()
 	s.setup.normalize()
-	s.status = s.loadedAt.Format("15:04") + "に読んだシートの数値です"
+	clock := s.loadedAt.Format("15:04")
+	s.status = clock + "に読んだシートの数値です"
 	switch {
-	case changed && first:
-		s.status += "(公開中のものと違います)"
+	case back:
+		s.status = clock + " 前の数値に戻りました(直した後なら数分後に読み直す)"
+	case len(s.changes) > 0 && first:
+		s.status = clock + " 公開中と違う数値: " + changesLine(s.changes)
+	case len(s.changes) > 0:
+		s.status = clock + " 変わった数値: " + changesLine(s.changes)
 	case changed:
-		s.status += "(前から変わりました)"
+		s.status += "(並び順だけ変わりました)"
 	case first:
 		s.status += "(公開中のものと同じです)"
 	default:
@@ -105,18 +167,33 @@ func (s *BalanceScene) finishReload(l balanceLoad) {
 	}
 }
 
-func (s *BalanceScene) fight() {
-	if s.loading || len(s.setup.Enemies) == 0 {
+// cannotFight は、戦闘を始められないか。
+func (s *BalanceScene) cannotFight() bool { return s.loading || len(s.setup.Enemies) == 0 }
+
+// fight は1戦目から戦う。
+func (s *BalanceScene) fight() { s.startFight(nil) }
+
+// startFight は戦闘を始める。prevがあれば、その続きの連戦。
+func (s *BalanceScene) startFight(prev *balanceResult) {
+	if s.cannotFight() {
 		return
 	}
 	if s.game.heavyAssetsErr != nil {
 		s.notice = "画像を読み込めませんでした。ページを開き直してください"
 		return
 	}
+	s.notice = ""
 	s.setup.save()
 	setup := s.setup
 	setup.Enemies = slices.Clone(setup.Enemies)
-	s.game.startBalanceBattle(s, setup)
+	s.game.startBalanceBattle(s, setup, prev)
+}
+
+// showResult は終わった戦闘の結果を出す。
+func (s *BalanceScene) showResult(r *balanceResult) {
+	s.prevResult, s.result = s.result, r
+	s.view = balViewResult
+	s.saveHistory()
 }
 
 func (s *BalanceScene) Update(dt float64) Scene {
@@ -124,6 +201,10 @@ func (s *BalanceScene) Update(dt float64) Scene {
 	case l := <-s.loaded:
 		s.finishReload(l)
 	default:
+	}
+	deadline := time.Now().Add(balSimBudget)
+	if s.simRunning && s.sim.advance(deadline) || s.sweepRunning && s.sweep.advance(deadline) {
+		s.stopRunning()
 	}
 
 	buttons := s.buttons()
@@ -141,7 +222,9 @@ func (s *BalanceScene) Update(dt float64) Scene {
 		return s
 	}
 	if len(s.problems) == 0 && inpututil.IsKeyJustPressed(ebiten.KeyEnter) {
-		s.fight()
+		if i := slices.IndexFunc(buttons, func(b balanceButton) bool { return b.strong && !b.disabled }); i >= 0 {
+			buttons[i].action()
+		}
 	}
 	return s
 }
@@ -151,8 +234,9 @@ func (s *BalanceScene) Update(dt float64) Scene {
 type balanceButton struct {
 	rect     tapRect
 	label    string
-	sub      string   // 2行目
-	stats    []string // 空でなければ、labelを左に寄せて能力表の列に並べる
+	sub      string                                     // 2行目
+	stats    []string                                   // 空でなければ、labelを左に寄せて能力表の列に並べる
+	draw     func(screen *ebiten.Image, fg color.Color) // nilでなければ、字の代わりに中身を描く
 	selected bool
 	strong   bool // 目立たせる(戦う など)
 	disabled bool
@@ -171,6 +255,7 @@ const (
 	balRightX = 600.0
 	balRightW = 344.0
 
+	balSPX      = 160.0 // 題の右の、SPの目安
 	balStatusY  = 34.0
 	balRow1Y    = 66.0
 	balRow2Y    = 116.0
@@ -189,6 +274,7 @@ const (
 	balGridCols = 2
 	balGridRows = 5
 	balGridGap  = 8.0
+	balZoneRows = 6 // マップの一覧の行数
 
 	balHalfW  = 460.0
 	balHalfX2 = gameWidth - balLeftX - balHalfW
@@ -224,14 +310,28 @@ var (
 	balColorBar    = color.RGBA{90, 200, 110, 255}
 )
 
+// bottomRect は、画面の下に並べるn個のボタンのi番目の場所。
+func bottomRect(i, n int) tapRect {
+	const w = gameWidth - balLeftX*2
+	cell := (w - balGridGap*float64(n-1)) / float64(n)
+	return tapRect{balLeftX + float64(i)*(cell+balGridGap), balFightY, cell, balFightH}
+}
+
+// open は画面vを開くボタンの動き。
+func (s *BalanceScene) open(v balView) func() {
+	return func() {
+		s.notice = ""
+		s.view = v
+	}
+}
+
 func (s *BalanceScene) buttons() []balanceButton {
 	reload := balanceButton{
-		rect: tapRect{780, 8, 164, 48}, label: "シートを読み直す", disabled: s.loading, action: s.reload,
+		rect: tapRect{780, 8, 164, 48}, label: "シートを読み直す", disabled: s.loading || s.running(), action: s.reload,
 	}
 	left := tapRect{balLeftX, balFightY, balHalfW, balFightH}
 	right := tapRect{balHalfX2, balFightY, balHalfW, balFightH}
-	switch {
-	case len(s.problems) > 0:
+	if len(s.problems) > 0 {
 		cont := "直さずに続ける"
 		if s.unsupported {
 			cont = "効果なしで続ける"
@@ -240,14 +340,45 @@ func (s *BalanceScene) buttons() []balanceButton {
 			{rect: left, label: "直したので読み直す", strong: true, disabled: s.loading, action: s.reload},
 			{rect: right, label: cont, action: func() { s.problems, s.unsupported = nil, false }},
 		}
-	case s.result != nil:
-		return []balanceButton{
-			reload,
-			{rect: left, label: "もう一度", strong: true, disabled: s.loading || len(s.setup.Enemies) == 0, action: s.fight},
-			{rect: right, label: "条件を変える", action: func() { s.result = nil }},
-		}
 	}
-	return append([]balanceButton{reload}, s.setupButtons()...)
+	var out []balanceButton
+	switch s.view {
+	case balViewResult:
+		out = s.resultButtons()
+	case balViewTweak:
+		out = s.tweakButtons()
+	case balViewSkills:
+		out = s.skillButtons()
+	case balViewSim:
+		out = s.simButtons()
+	case balViewDetail:
+		out = s.detailButtons()
+	case balViewParty:
+		out = s.partyButtons()
+	case balViewSweep:
+		out = s.sweepButtons()
+	case balViewChanges:
+		out = s.changesButtons()
+	default:
+		out = s.setupButtons()
+	}
+	if s.showsChangesButton() {
+		out = append(out, balanceButton{rect: balChangesRect, label: "全部見る", action: s.openChanges})
+	}
+	return append([]balanceButton{reload}, out...)
+}
+
+func (s *BalanceScene) resultButtons() []balanceButton {
+	again := balanceButton{rect: bottomRect(0, 3), label: "もう一度", strong: true, disabled: s.cannotFight(), action: s.fight}
+	if r := s.result; r.Outcome == balanceWon && r.Round < r.Setup.Rounds {
+		again.label = fmt.Sprintf("次の戦い %d/%d", r.Round+1, r.Setup.Rounds)
+		again.action = func() { s.startFight(r) }
+	}
+	return []balanceButton{
+		again,
+		{rect: bottomRect(1, 3), label: "技ごとの内訳", action: s.openDetail},
+		{rect: bottomRect(2, 3), label: "条件を変える", action: s.open(balViewSetup)},
+	}
 }
 
 func (s *BalanceScene) setupButtons() []balanceButton {
@@ -282,32 +413,44 @@ func (s *BalanceScene) setupButtons() []balanceButton {
 	})
 
 	for i, name := range s.setup.Enemies {
-		e, _ := balanceEnemyStats(name)
+		e, _ := s.setup.enemyStats(name)
 		add(balanceButton{
 			rect:  tapRect{balLeftX, balEnemyY + float64(i)*(balEnemyH+balEnemyGap), balLeftW, balEnemyH},
 			label: e.Name,
 			stats: []string{fmt.Sprint(e.HP), fmt.Sprint(e.PhysAtk), fmt.Sprint(e.MagicAtk),
 				fmt.Sprint(e.PhysDef), fmt.Sprint(e.MagicDef), fmt.Sprint(e.Spd)},
-			action: func() { s.setup.Enemies = slices.Delete(s.setup.Enemies, i, i+1) },
+			action: func() { s.setup.removeEnemy(i) },
 		})
 	}
-	add(balanceButton{
-		rect: tapRect{balLeftX, balFightY, balLeftW, balFightH}, label: "戦う", strong: true,
-		disabled: s.loading || len(s.setup.Enemies) == 0, action: s.fight,
-	})
+	menuW := (balLeftW - balGridGap*3) / 4
+	for i, b := range []balanceButton{
+		{label: "戦う", strong: true, disabled: s.cannotFight(), action: s.fight},
+		{label: "自動で戦う", action: s.open(balViewSim)},
+		{label: "技の強さ", selected: s.setup.FirstSkill != "", action: s.openSkills},
+		{label: "細かい条件", selected: s.setup.tweaked() || s.setup.Rounds > 1, action: s.open(balViewTweak)},
+	} {
+		b.rect = tapRect{balLeftX + float64(i)*(menuW+balGridGap), balFightY, menuW, balFightH}
+		add(b)
+	}
 
 	pages := s.pages()
-	s.page = max(0, min(s.page, len(pages)-1))
-	tabW := (balRightW - balGridGap*float64(len(pages)-1)) / float64(len(pages))
-	for i := range pages {
+	s.page = max(0, min(s.page, len(pages)))
+	tabW := (balRightW - balGridGap*float64(len(pages))) / float64(len(pages)+1)
+	for i := range len(pages) + 1 {
 		label := "ボス"
-		if i > 0 {
+		switch {
+		case i == len(pages):
+			label = "マップ"
+		case i > 0:
 			label = fmt.Sprintf("ザコ%d", i)
 		}
 		add(balanceButton{
 			rect: tapRect{balRightX + float64(i)*(tabW+balGridGap), balRow1Y, tabW, balRowH}, label: label,
 			selected: s.page == i, action: func() { s.page = i },
 		})
+	}
+	if s.page == len(pages) {
+		return append(out, s.zoneButtons()...)
 	}
 	cellW := (balRightW - balGridGap*(balGridCols-1)) / balGridCols
 	cellH := (balFightY + balFightH - balRow2Y - balGridGap*(balGridRows-1)) / balGridRows
@@ -319,7 +462,7 @@ func (s *BalanceScene) setupButtons() []balanceButton {
 				balRow2Y + float64(i/balGridCols)*(cellH+balGridGap), cellW, cellH,
 			},
 			label: e.Name, sub: fmt.Sprintf("Lv%d HP%d", e.Lv, e.HP),
-			selected: slices.Contains(s.setup.Enemies, name),
+			selected: s.setup.Zone == nil && slices.Contains(s.setup.Enemies, name),
 			action: func() {
 				s.notice = ""
 				if !s.setup.addEnemy(name) {
@@ -329,6 +472,61 @@ func (s *BalanceScene) setupButtons() []balanceButton {
 		})
 	}
 	return out
+}
+
+// zoneButtons はマップの「敵が出る場所」の一覧。入りきらなければ、最後の行が
+// 次のページへのボタンになる。
+func (s *BalanceScene) zoneButtons() []balanceButton {
+	s.refreshZones()
+	perPage, pages := balZoneRows, 1
+	if len(s.zones) > balZoneRows {
+		perPage = balZoneRows - 1
+		pages = (len(s.zones) + perPage - 1) / perPage
+	}
+	s.zonePage = max(0, min(s.zonePage, pages-1))
+	rowH := (balFightY + balFightH - balRow2Y - balGridGap*(balZoneRows-1)) / balZoneRows
+	rect := func(row int) tapRect {
+		return tapRect{balRightX, balRow2Y + float64(row)*(rowH+balGridGap), balRightW, rowH}
+	}
+	face := s.game.FontFace(balFont)
+	var out []balanceButton
+	for row, z := range s.zones[s.zonePage*perPage : min((s.zonePage+1)*perPage, len(s.zones))] {
+		out = append(out, balanceButton{
+			rect:     rect(row),
+			label:    fitText(z.Place+" "+z.countLabel(), face, balRightW-16),
+			sub:      fitText(strings.Join(z.Names, "・"), face, balRightW-16),
+			selected: s.setup.Zone != nil && s.setup.Zone.Key == z.Key,
+			disabled: len(z.candidates()) == 0,
+			action:   func() { s.setup.setZone(z) },
+		})
+	}
+	if pages > 1 {
+		next := (s.zonePage + 1) % pages
+		out = append(out, balanceButton{
+			rect: rect(balZoneRows - 1), label: fmt.Sprintf("次のページ (%d/%d)", s.zonePage+1, pages),
+			action: func() { s.zonePage = next },
+		})
+	}
+	return out
+}
+
+// refreshZones は、マップの読み込みが進んでいたら一覧を作り直す。
+func (s *BalanceScene) refreshZones() {
+	if n := loadedTiledMapCount(); n != s.zoneMaps || s.zones == nil {
+		s.zoneMaps, s.zones = n, findBalanceZones()
+	}
+}
+
+// fitText は、幅maxWに入らない字を「…」で終わらせる。
+func fitText(s string, face text.Face, maxW float64) string {
+	if text.Advance(s, face) <= maxW {
+		return s
+	}
+	r := []rune(s)
+	for len(r) > 0 && text.Advance(string(r)+"…", face) > maxW {
+		r = r[:len(r)-1]
+	}
+	return string(r) + "…"
 }
 
 // pages は右の一覧の中身。0ページ目がボス、その後はザコをシートの順に並べる。
@@ -365,13 +563,31 @@ func (s *BalanceScene) Draw(screen *ebiten.Image) {
 	if s.notice != "" {
 		sub = s.notice
 	}
-	drawText(screen, sub, face, balLeftX, balStatusY, balColorSub)
+	statusW := 780.0 - balLeftX*2
+	if s.showsChangesButton() {
+		statusW = balChangesRect.x - balLeftX - balGridGap
+	}
+	drawText(screen, fitText(sub, face, statusW), face, balLeftX, balStatusY, balColorSub)
 
 	switch {
 	case len(s.problems) > 0:
 		s.drawProblems(screen)
-	case s.result != nil:
+	case s.view == balViewResult:
 		s.drawResult(screen)
+	case s.view == balViewTweak:
+		s.drawTweak(screen)
+	case s.view == balViewSkills:
+		s.drawSkills(screen)
+	case s.view == balViewSim:
+		s.drawSim(screen)
+	case s.view == balViewDetail:
+		s.drawDetail(screen)
+	case s.view == balViewParty:
+		s.drawPartySkills(screen)
+	case s.view == balViewSweep:
+		s.drawSweep(screen)
+	case s.view == balViewChanges:
+		s.drawChanges(screen)
 	default:
 		s.drawSetup(screen)
 	}
@@ -396,6 +612,9 @@ func (s *BalanceScene) drawButton(screen *ebiten.Image, b balanceButton) {
 	face := s.game.FontFace(balFont)
 	cx, cy := b.rect.x+b.rect.w/2, b.rect.y+b.rect.h/2
 	switch {
+	case b.draw != nil:
+		b.draw(screen, fg)
+		return
 	case b.stats != nil:
 		y := cy - balFont/2
 		s.drawStatRow(screen, &balEnemyTable, b.label, b.stats, y, fg)
@@ -425,6 +644,14 @@ func (s *BalanceScene) drawSetup(screen *ebiten.Image) {
 	drawText(screen, "技のレベル", face, balLeftX, balRow2Y+rowTextY, uiColorText)
 	drawTextAligned(screen, fmt.Sprint(s.setup.Level), g.FontFace(balFontBig), balControlX+2*balStepW+(balStepW-balGridGap)/2, balRow1Y+balRowH/2, uiColorSelect, text.AlignCenter, text.AlignCenter)
 
+	if line, short := s.setup.spLine(); line != "" {
+		clr := color.Color(balColorSub)
+		if short {
+			clr = uiColorDanger
+		}
+		drawText(screen, line, face, balSPX, 6, clr)
+	}
+
 	// 味方の能力。技を上げた分も足した、戦闘で実際に使う値を出す。
 	s.drawStatRow(screen, &balPartyTable, "", balPartyTable.labels, balTableY, balColorSub)
 	for i := range partySize {
@@ -441,6 +668,9 @@ func (s *BalanceScene) drawSetup(screen *ebiten.Image) {
 		return
 	}
 	label := fmt.Sprintf("戦う相手 %d/%d", len(s.setup.Enemies), maxEnemies)
+	if s.setup.Zone != nil {
+		label = "この中の" + s.setup.Zone.countLabel()
+	}
 	s.drawStatRow(screen, &balEnemyTable, label, balEnemyTable.labels, balLineupY, balColorSub)
 }
 
@@ -473,32 +703,63 @@ func problemLines(problems []string, face text.Face) []string {
 
 func (s *BalanceScene) drawResult(screen *ebiten.Image) {
 	g, r := s.game, s.result
-	outcome, clr := "勝ち", color.Color(uiColorSelect)
+	clr := color.Color(uiColorSelect)
 	switch r.Outcome {
 	case balanceLost:
-		outcome, clr = "負け", uiColorDanger
+		clr = uiColorDanger
 	case balanceFled:
-		outcome, clr = "逃げた", uiColorText
+		clr = uiColorText
 	}
-	drawText(screen, outcome, g.FontFace(balFontBig*4/3), balLeftX, 72, clr)
+	drawText(screen, outcomeLabel(r.Outcome), g.FontFace(balFontBig*4/3), balLeftX, 72, clr)
 
 	face := g.FontFace(balFont)
-	sec := int(r.Seconds)
-	drawText(screen, fmt.Sprintf("時間 %d分%02d秒", sec/60, sec%60), face, 184, 70, uiColorText)
+	timeLine := "時間 " + minSec(r.Seconds)
+	if r.Setup.Rounds > 1 {
+		timeLine += fmt.Sprintf("  連戦 %d/%d", r.Round, r.Setup.Rounds)
+	}
+	drawText(screen, timeLine, face, 184, 70, uiColorText)
 	drawText(screen, fmt.Sprintf("味方全体の残りHP %d％", percent(r.PartyHPRatio)), face, 184, 98, uiColorText)
 	drawText(screen, fmt.Sprintf("レベル %d  技のレベル %d", r.Setup.Level, r.Setup.SkillLv), face, 500, 70, balColorSub)
 	drawText(screen, fmt.Sprintf("ゲージ %s  アイテム %s", ariNashi(r.Setup.Gauge), ariNashi(r.Setup.Items)), face, 500, 98, balColorSub)
 
+	// 前の戦闘の割合を右端に並べる。敵は、同じ顔ぶれのときだけ。
+	prev := s.prevResult
+	before := func(hp, maxHP int, y float64) {
+		drawTextAligned(screen, fmt.Sprintf("前回 %d％", percent(float64(hp)/float64(max(maxHP, 1)))), face,
+			gameWidth-balLeftX, y, balColorSub, text.AlignEnd, text.AlignStart)
+	}
 	y := balResultY
 	for i := range partySize {
 		s.drawResultRow(screen, y, PlayerNames[i], r.HP[i], r.MaxHP[i], fmt.Sprintf("MP %d/%d", r.MP[i], r.MaxMP[i]))
+		if prev != nil {
+			before(prev.HP[i], prev.MaxHP[i], y)
+		}
 		y += balResultRowH
 	}
 	y += 12
 	for i, name := range r.EnemyNames {
 		s.drawResultRow(screen, y, name, r.EnemyHP[i], r.EnemyMaxHP[i], "")
+		if prev != nil && slices.Equal(prev.EnemyNames, r.EnemyNames) {
+			before(prev.EnemyHP[i], prev.EnemyMaxHP[i], y)
+		}
 		y += balResultRowH
 	}
+	if extra := r.Setup.tweakLabel(); extra != "" {
+		drawText(screen, extra, face, balLeftX, 428, balColorSub)
+	}
+	if prev != nil {
+		line := fmt.Sprintf("前回 %s %s 残りHP %d％  %s", outcomeLabel(prev.Outcome), minSec(prev.Seconds), percent(prev.PartyHPRatio), prev.Setup.summary())
+		drawText(screen, fitText(line, face, gameWidth-balLeftX*2), face, balLeftX, 452, balColorSub)
+	}
+}
+
+func outcomeLabel(outcome int) string {
+	return [...]string{balanceWon: "勝ち", balanceLost: "負け", balanceFled: "逃げた"}[outcome]
+}
+
+func minSec(seconds float64) string {
+	sec := int(seconds)
+	return fmt.Sprintf("%d分%02d秒", sec/60, sec%60)
 }
 
 func (s *BalanceScene) drawResultRow(screen *ebiten.Image, y float64, name string, hp, maxHP int, extra string) {

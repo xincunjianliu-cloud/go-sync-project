@@ -10,32 +10,39 @@ import (
 	"github.com/hajimehoshi/ebiten/v2/text/v2"
 )
 
+// checkBalanceButtons は、今の画面のボタンの字がはみ出さず、ボタンどうしが
+// 重ならず、画面に収まることを確かめる。
+func checkBalanceButtons(t *testing.T, name string, s *BalanceScene) {
+	t.Helper()
+	face := s.game.FontFace(balFont)
+	buttons := s.buttons()
+	for i, b := range buttons {
+		r := b.rect
+		if r.x < 0 || r.y < 0 || r.x+r.w > gameWidth || r.y+r.h > gameHeight {
+			t.Errorf("%s: 「%s」が画面の外に出る", name, b.label)
+		}
+		width := max(text.Advance(b.label, face), text.Advance(b.sub, face))
+		if b.stats != nil || b.draw != nil {
+			width = 0 // 列の幅はTestBalanceStatColumnsFitとTestBalanceViewsFitで見る
+		}
+		if width > r.w-8 {
+			t.Errorf("%s: 「%s」の字がはみ出す(字%.0f, ボタン%.0f)", name, b.label, width, r.w)
+		}
+		for _, o := range buttons[i+1:] {
+			if r.x < o.rect.x+o.rect.w && o.rect.x < r.x+r.w && r.y < o.rect.y+o.rect.h && o.rect.y < r.y+r.h {
+				t.Errorf("%s: 「%s」と「%s」が重なる", name, b.label, o.label)
+			}
+		}
+	}
+}
+
 // どのページでも、ボタンの字がボタンからはみ出さず、ボタンどうしが重ならず、
 // 画面に収まる。
 func TestBalanceButtonsFit(t *testing.T) {
 	g := gameWithFont(t)
-	face := g.FontFace(balFont)
 	check := func(name string, s *BalanceScene) {
 		t.Helper()
-		buttons := s.buttons()
-		for i, b := range buttons {
-			r := b.rect
-			if r.x < 0 || r.y < 0 || r.x+r.w > gameWidth || r.y+r.h > gameHeight {
-				t.Errorf("%s: 「%s」が画面の外に出る", name, b.label)
-			}
-			width := max(text.Advance(b.label, face), text.Advance(b.sub, face))
-			if b.stats != nil {
-				width = 0 // 列の幅はTestBalanceStatColumnsFitで見る
-			}
-			if width > r.w-8 {
-				t.Errorf("%s: 「%s」の字がはみ出す(字%.0f, ボタン%.0f)", name, b.label, width, r.w)
-			}
-			for _, o := range buttons[i+1:] {
-				if r.x < o.rect.x+o.rect.w && o.rect.x < r.x+r.w && r.y < o.rect.y+o.rect.h && o.rect.y < r.y+r.h {
-					t.Errorf("%s: 「%s」と「%s」が重なる", name, b.label, o.label)
-				}
-			}
-		}
+		checkBalanceButtons(t, name, s)
 	}
 	s := &BalanceScene{game: g, setup: balanceSetup{Level: 50, SkillLv: 1}}
 	for range maxEnemies {
@@ -48,7 +55,7 @@ func TestBalanceButtonsFit(t *testing.T) {
 		s.page = page
 		check(fmt.Sprintf("条件の画面(ページ%d)", page), s)
 	}
-	s.result = &balanceResult{}
+	s.showResult(&balanceResult{})
 	check("結果の画面", s)
 	s.problems = []string{"まちがい"}
 	check("まちがいの画面", s)
@@ -58,7 +65,7 @@ func TestBalanceButtonsFit(t *testing.T) {
 // 防御と魔防は4桁)。
 func TestBalanceStatColumnsFit(t *testing.T) {
 	face := gameWithFont(t).FontFace(balFont)
-	names := map[*balStatTable][]string{&balPartyTable: PlayerNames[:], &balEnemyTable: {"戦う相手 4/4"}}
+	names := map[*balStatTable][]string{&balPartyTable: PlayerNames[:], &balEnemyTable: {"戦う相手 4/4", "この中の1〜4体"}}
 	for _, e := range EnemyDatabase {
 		names[&balEnemyTable] = append(names[&balEnemyTable], e.Name)
 	}

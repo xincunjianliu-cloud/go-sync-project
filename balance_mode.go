@@ -4,6 +4,7 @@ import (
 	_ "embed"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"reflect"
 	"slices"
@@ -23,7 +24,10 @@ import (
 // 遊ぶ人の数値には影響しない。フィールドやメニューには行かないので、
 // セーブデータにも触らない。
 //
-// 画面は balance_scene.go。
+// 画面は balance_scene.go と balance_views.go、戦闘の記録は balance_run.go、
+// 自動でくり返す戦闘は balance_sim.go と balance_sweep.go、味方の技の一覧は
+// balance_party_skills.go、変わった数値は balance_changes.go、結果の保存は
+// balance_history.go。
 
 // balanceMode はお試しモードで起動しているか(main.goで決める)。
 var balanceMode bool
@@ -336,7 +340,29 @@ type balanceSetup struct {
 	Gauge   bool     `json:"gauge"`    // シナジーゲージが使える(ボス1を倒した後)か
 	Items   bool     `json:"items"`    // アイテムを持って戦うか
 	Enemies []string `json:"enemies"`  // 敵の名前。ボス戦は"boss_N"が1つだけ
+	// Zone はマップの「敵が出る場所」。選んでいれば、戦うたびにここから敵を
+	// 選び直し、Enemiesは出る敵の種類になる。nilなら、Enemiesの全員と戦う。
+	Zone   *balanceZone `json:"zone,omitempty"`
+	Rounds int          `json:"rounds"` // 全回復なしで続けて戦う回数
+
+	// 仮の数値。シートの数値の何%にするか。
+	EnemyHP  int `json:"enemy_hp"`
+	EnemyAtk int `json:"enemy_atk"` // 物攻と魔攻
+	EnemyDef int `json:"enemy_def"` // 物防と魔防
+
+	StartHP    int    `json:"start_hp"`    // 敵の最初のHP(最大HPの何%か)
+	FirstSkill string `json:"first_skill"` // 敵が最初の番に使う技。空ならふだん通り
+
+	SimCount  int  `json:"sim_count"`  // 自動でくり返す回数
+	SimSkills bool `json:"sim_skills"` // 自動で戦うとき、技も使うか
+	SweepStep int  `json:"sweep_step"` // 「レベルごと」で調べるレベルの間隔
 }
+
+const (
+	balanceMaxRounds  = 5
+	balanceMinPercent = 10
+	balanceMaxPercent = 500
+)
 
 // balanceItemCount は「アイテム あり」のとき、全種類を何個ずつ持つか。
 const balanceItemCount = 5
@@ -380,6 +406,151 @@ func (b *balanceSetup) normalize() {
 	if len(b.Enemies) > maxEnemies {
 		b.Enemies = b.Enemies[:maxEnemies]
 	}
+	if len(b.Enemies) == 0 {
+		b.Zone = nil
+	}
+	b.Rounds = max(1, min(b.Rounds, balanceMaxRounds))
+	for _, v := range []*int{&b.EnemyHP, &b.EnemyAtk, &b.EnemyDef} {
+		if *v == 0 {
+			*v = 100
+		}
+		*v = max(balanceMinPercent, min(*v, balanceMaxPercent))
+	}
+	if b.StartHP <= 0 || b.StartHP > 100 {
+		b.StartHP = 100
+	}
+	if !slices.Contains(balanceSimCounts, b.SimCount) {
+		b.SimCount = balanceSimCounts[0]
+	}
+	if !slices.Contains(balanceSweepSteps, b.SweepStep) {
+		b.SweepStep = balanceSweepSteps[0]
+	}
+	b.checkFirstSkill()
+}
+
+// checkFirstSkill は、選んだ技を使う敵がもういなければ、選ぶのをやめる。
+func (b *balanceSetup) checkFirstSkill() {
+	for _, name := range b.Enemies {
+		if e, _ := balanceEnemyStats(name); e.hasSkill(b.FirstSkill) {
+			return
+		}
+	}
+	b.FirstSkill = ""
+}
+
+func (e EnemyStats) hasSkill(name string) bool {
+	return slices.ContainsFunc(e.Skills, func(u EnemySkillUse) bool { return u.Name == name })
+}
+
+// tweaked は、敵の数値を仮のものに変えているか。
+func (b *balanceSetup) tweaked() bool {
+	for _, v := range []int{b.EnemyHP, b.EnemyAtk, b.EnemyDef, b.StartHP} {
+		if v != 0 && v != 100 {
+			return true
+		}
+	}
+	return false
+}
+
+// enemyStats は、敵の数値に仮の倍率をかけたもの(戦闘で使う値)。
+func (b *balanceSetup) enemyStats(name string) (EnemyStats, bool) {
+	e, ok := balanceEnemyStats(name)
+	scale := func(v *int, percent int) {
+		if percent != 0 {
+			*v = (*v*percent + 50) / 100
+		}
+	}
+	scale(&e.HP, b.EnemyHP)
+	scale(&e.PhysAtk, b.EnemyAtk)
+	scale(&e.MagicAtk, b.EnemyAtk)
+	scale(&e.PhysDef, b.EnemyDef)
+	scale(&e.MagicDef, b.EnemyDef)
+	e.HP = max(e.HP, 1)
+	return e, ok
+}
+
+// balanceEnemyByName は、戦闘での敵の名前(ボスは「花子さん」など)から数値を引く。
+func balanceEnemyByName(name string) (EnemyStats, bool) {
+	for i, boss := range BossNames {
+		if boss == name {
+			return balanceEnemyStats(fmt.Sprintf("boss_%d", i+1))
+		}
+	}
+	return balanceEnemyStats(name)
+}
+
+// removeEnemy はi番目の相手を外す。マップの相手は、まとめて外す。
+func (b *balanceSetup) removeEnemy(i int) {
+	if b.Zone != nil {
+		b.Zone, b.Enemies = nil, nil
+	} else {
+		b.Enemies = slices.Delete(b.Enemies, i, i+1)
+	}
+	b.checkFirstSkill()
+}
+
+// tweakLabel は、ふだんと違う細かい条件を並べたもの。無ければ空。
+func (b *balanceSetup) tweakLabel() string {
+	var parts []string
+	for _, p := range []struct {
+		name  string
+		value int
+	}{{"敵のHP", b.EnemyHP}, {"敵の攻撃", b.EnemyAtk}, {"敵の防御", b.EnemyDef}, {"敵の最初のHP", b.StartHP}} {
+		if p.value != 0 && p.value != 100 {
+			parts = append(parts, fmt.Sprintf("%s%d％", p.name, p.value))
+		}
+	}
+	if b.FirstSkill != "" {
+		parts = append(parts, "最初に"+b.FirstSkill)
+	}
+	return strings.Join(parts, " ")
+}
+
+// summary は条件を1行にまとめたもの。
+func (b *balanceSetup) summary() string {
+	return fmt.Sprintf("Lv%d ", b.Level) + b.summaryNoLevel()
+}
+
+func (b *balanceSetup) summaryNoLevel() string {
+	parts := []string{fmt.Sprintf("技%d", b.SkillLv)}
+	if b.Gauge {
+		parts = append(parts, "ゲージ")
+	}
+	if b.Items {
+		parts = append(parts, "アイテム")
+	}
+	if b.Zone != nil {
+		parts = append(parts, b.Zone.Place+b.Zone.countLabel())
+	} else {
+		var names []string
+		count := map[string]int{}
+		for _, name := range b.Enemies {
+			if count[name]++; count[name] == 1 {
+				names = append(names, name)
+			}
+		}
+		for _, name := range names {
+			e, _ := balanceEnemyStats(name)
+			label := e.Name
+			if count[name] > 1 {
+				label += fmt.Sprintf("×%d", count[name])
+			}
+			parts = append(parts, label)
+		}
+	}
+	if b.Rounds > 1 {
+		parts = append(parts, fmt.Sprintf("%d連戦", b.Rounds))
+	}
+	if t := b.tweakLabel(); t != "" {
+		parts = append(parts, t)
+	}
+	return strings.Join(parts, " ")
+}
+
+// setZone は、戦う相手をマップの「敵が出る場所」にする。
+func (b *balanceSetup) setZone(z balanceZone) {
+	b.Zone, b.Enemies = &z, z.candidates()
+	b.checkFirstSkill()
 }
 
 // balanceEnemyStats は敵の名前かボスの"boss_N"から、今の数値を引く。
@@ -398,13 +569,15 @@ func balanceEnemyStats(name string) (EnemyStats, bool) {
 // addEnemy は戦う相手を足す。ボスは1体だけで、ザコとは一緒に出ない。
 func (b *balanceSetup) addEnemy(name string) bool {
 	if idx, ok := bossIndexFromEnemyType(name); ok {
-		b.Enemies = []string{name}
+		b.Zone, b.Enemies = nil, []string{name}
 		// 本編どおり、ゲージはボス1を倒すと使えるようになる。
 		b.Gauge = idx > 0
+		b.checkFirstSkill()
 		return true
 	}
-	if len(b.Enemies) == 1 && strings.HasPrefix(b.Enemies[0], "boss_") {
-		b.Enemies = nil
+	if b.Zone != nil || len(b.Enemies) == 1 && strings.HasPrefix(b.Enemies[0], "boss_") {
+		b.Zone, b.Enemies = nil, nil
+		defer b.checkFirstSkill()
 	}
 	if len(b.Enemies) >= maxEnemies {
 		return false
@@ -455,87 +628,52 @@ func (b *balanceSetup) partyStats(charIdx int) PlayerStats {
 }
 
 // startBalanceBattle はsetupの条件で戦闘を始める。終わるとsceneへ戻る。
-func (g *Game) startBalanceBattle(scene *BalanceScene, setup balanceSetup) {
-	evType := "enemy"
-	names := slices.Clone(setup.Enemies)
+// prevがあれば連戦の続きで、その残りHP・MPと持ち物から始める。
+func (g *Game) startBalanceBattle(scene *BalanceScene, setup balanceSetup, prev *balanceResult) {
 	// 初めての戦闘では画像がまだ届いていないことがあるので、Loadingを出して待つ。
 	prep := scenePrep{tier: assetTierBattle, loadPoint: !g.assetTierReady(assetTierBattle)}
-	if idx, ok := bossIndexFromEnemyType(names[0]); ok {
-		evType, names = names[0], nil
+	if idx, ok := bossIndexFromEnemyType(setup.Enemies[0]); ok {
 		prep.bosses = []int{idx}
 	}
 	g.ChangeScenePrepared(prep, func() Scene {
 		g.applyBalanceParty(setup)
-		battle := NewBattleScene(g, "", 0, 0, 0, evType, names)
-		battle.balance = &balanceRun{scene: scene, setup: setup}
+		round := 1
+		if prev != nil {
+			g.carryOver(prev)
+			round = prev.Round + 1
+		}
+		battle := newBalanceBattle(g, setup)
+		battle.balance = &balanceRun{scene: scene, setup: setup, round: round}
 		return battle
 	}, fadeTimeBattleOut)
 }
 
-const (
-	balanceWon = iota
-	balanceLost
-	balanceFled
-)
-
-// balanceResult は1回の戦闘の結果。
-type balanceResult struct {
-	Outcome      int
-	Seconds      float64 // 戦闘が始まってから決着まで(コマンドを選ぶ時間も含む)
-	Setup        balanceSetup
-	HP, MaxHP    [partySize]int
-	MP, MaxMP    [partySize]int
-	EnemyNames   []string
-	EnemyHP      []int
-	EnemyMaxHP   []int
-	PartyHPRatio float64 // 味方全員を合わせた残りHPの割合(0〜1)
-}
-
-// balanceRun はお試しモードの戦闘の記録係。ふつうの戦闘ではnil。
-type balanceRun struct {
-	scene   *BalanceScene
-	setup   balanceSetup
-	seconds float64
-	result  *balanceResult
-}
-
-func (r *balanceRun) tick(s *BattleScene, dt float64) {
-	if r != nil && r.result == nil && !s.introActive {
-		r.seconds += dt
+// newBalanceBattle は、setupの相手・仮の数値・最初の技で戦闘を作る。
+func newBalanceBattle(g *Game, setup balanceSetup) *BattleScene {
+	evType, names := "enemy", setup.Enemies
+	if setup.Zone != nil {
+		names = rollEncounter(setup.Zone.Names, setup.Zone.Max)
+	} else if _, ok := bossIndexFromEnemyType(names[0]); ok {
+		evType, names = names[0], nil
 	}
-}
-
-// finish は決着がついた瞬間に呼ぶ。勝つとこの後の処理でレベルが上がって
-// HPが増えるので、その前に残りHPを写しておく。
-func (r *balanceRun) finish(s *BattleScene, outcome int) {
-	if r == nil || r.result != nil {
-		return
+	s := NewBattleScene(g, "", 0, 0, 0, evType, names)
+	for i := range s.enemies {
+		e := &s.enemies[i]
+		name := evType
+		if names != nil {
+			name = names[i]
+		}
+		st, ok := setup.enemyStats(name)
+		if !ok {
+			continue
+		}
+		e.HP, e.MaxHP, e.PhysAtk, e.MagicAtk, e.Def, e.MagicDef = st.HP, st.HP, st.PhysAtk, st.MagicAtk, st.PhysDef, st.MagicDef
+		if setup.StartHP > 0 {
+			e.HP = max(e.MaxHP*setup.StartHP/100, 1)
+		}
+		e.FirstSkill = 1 + slices.IndexFunc(e.Skills, func(sk EnemySkill) bool { return sk.Name == setup.FirstSkill })
 	}
-	g := s.game
-	res := &balanceResult{
-		Outcome: outcome, Seconds: r.seconds, Setup: r.setup,
-		HP: g.PlayerHP, MaxHP: g.PlayerMaxHP, MP: g.PlayerMP, MaxMP: g.PlayerMaxMP,
-	}
-	hp, maxHP := 0, 0
-	for i := range partySize {
-		hp += max(res.HP[i], 0)
-		maxHP += res.MaxHP[i]
-	}
-	if maxHP > 0 {
-		res.PartyHPRatio = float64(hp) / float64(maxHP)
-	}
-	for _, e := range s.enemies {
-		res.EnemyNames = append(res.EnemyNames, e.Name)
-		res.EnemyHP = append(res.EnemyHP, max(e.HP, 0))
-		res.EnemyMaxHP = append(res.EnemyMaxHP, e.MaxHP)
-	}
-	r.result = res
-}
-
-// exit は結果を見せる画面へ戻る。
-func (r *balanceRun) exit() Scene {
-	r.scene.result = r.result
-	return r.scene
+	return s
 }
 
 // sheetProblemLines は読み込みの失敗を、画面に出す行に分ける。

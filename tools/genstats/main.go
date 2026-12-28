@@ -139,15 +139,23 @@ func run() error {
 		}
 	}
 
-	src, err := generate(data)
-	if err != nil {
-		return fmt.Errorf("generate: %w", err)
+	// 途中で失敗しても、そこまでに書いた分の変わったところは出す。
+	var changes []string
+	defer func() {
+		for _, line := range changeReport(changes) {
+			fmt.Println(line)
+		}
+	}()
+	writeGenerated := func(path string, gen func() ([]byte, error)) error {
+		list, err := writeGenerated(path, gen)
+		changes = append(changes, list...)
+		return err
 	}
 
-	if err := os.WriteFile(outputPath, src, 0o644); err != nil {
-		return fmt.Errorf("write %s: %w", outputPath, err)
+	if err := writeGenerated(outputPath, func() ([]byte, error) { return generate(data) }); err != nil {
+		return err
 	}
-	fmt.Printf("wrote %s (%d levels, %d enemies, %d bosses)\n", outputPath, statsheet.PlayerLevels, len(data.Enemies), len(data.Bosses))
+	fmt.Printf("  (%d levels, %d enemies, %d bosses)\n", statsheet.PlayerLevels, len(data.Enemies), len(data.Bosses))
 
 	if data.EnemySkills == nil {
 		fmt.Printf("enemySkillsURL is empty: %s left as it is\n", skillOutputPath)
@@ -181,16 +189,23 @@ func run() error {
 	return nil
 }
 
-func writeGenerated(path string, gen func() ([]byte, error)) error {
+// writeGenerated writes a generated file and returns what changed in it
+// (changes.go).
+func writeGenerated(path string, gen func() ([]byte, error)) (changes []string, err error) {
 	src, err := gen()
 	if err != nil {
-		return fmt.Errorf("generate %s: %w", path, err)
+		return nil, fmt.Errorf("generate %s: %w", path, err)
+	}
+	if before, err := os.ReadFile(path); err == nil {
+		if changes, err = tableChanges(before, src); err != nil {
+			fmt.Fprintf(os.Stderr, "genstats: warning: %s の前の中身を読めないので、変わった数値は出せません: %v\n", path, err)
+		}
 	}
 	if err := os.WriteFile(path, src, 0o644); err != nil {
-		return fmt.Errorf("write %s: %w", path, err)
+		return nil, fmt.Errorf("write %s: %w", path, err)
 	}
 	fmt.Printf("wrote %s\n", path)
-	return nil
+	return changes, nil
 }
 
 // debuffConsts maps statsheet.DebuffStats to the game's EffectType names.

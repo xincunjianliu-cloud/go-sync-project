@@ -28,8 +28,9 @@
 # Tiledのセッション(開いていたファイルなど。PCごと)
 *.tiled-session
 
-# お試しモード(go run . -balance)で最後に選んだ条件
+# お試しモード(go run . -balance)で最後に選んだ条件と結果
 /balance_test.json
+/balance_test_results.json
 
 # 投稿サイト用のzip(都度作り直す)
 /dist/

@@ -468,6 +468,9 @@ type EnemyUnit struct {
 	// OnceUsed holds the names of the once-a-battle skills already used (or
 	// skipped).
 	OnceUsed map[string]bool
+	// FirstSkill is the skill (1-based index into Skills) the balance test mode
+	// makes the enemy use on its first turn; 0 = pick as usual.
+	FirstSkill int
 	// Scanned is set once みやぶる reveals this enemy's HP and weaknesses.
 	Scanned bool
 

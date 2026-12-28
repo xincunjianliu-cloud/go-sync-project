@@ -193,6 +193,14 @@ const allStatsDown = "物攻・魔攻・物防・魔防ダウン"
 // statPairs は2つの能力をまとめた名前の、シートでの書き方。
 var statPairs = map[string]string{"攻撃": "物攻・魔攻", "防御": "物防・魔防"}
 
+// StatLabel は、能力の名前の、シートでの書き方。
+func StatLabel(stat string) string {
+	if pair := statPairs[stat]; pair != "" {
+		return pair
+	}
+	return stat
+}
+
 // tableStat は「物攻アップ」「物防・魔防ダウン」のような能力の上げ下げを読む。
 // 「防御ダウン」のような前の書き方もよい。
 func tableStat(name string) (stat string, up, ok bool) {
@@ -606,8 +614,8 @@ func bandWord(bands []band, v float64) string {
 }
 
 // describe は説明の〈威力〉〈回復〉(倍率の大きさ)、〈強さ1〉(効果1の数の大きさ)、
-// 〈どれだけ1〉〈いつまで1〉(効果1の数字。単位は付かない)を、その行の数字から決まる
-// 言葉にする。〈数1〉〈秒1〉〈回1〉は前の書き方。
+// 〈どれだけ1〉〈いつまで1〉(効果1の数字。単位は付かない)、〈ゲージLv1〉(効果1の名前の
+// 「ゲージLv5以上で」の数字)を、その行の数字から決まる言葉にする。〈数1〉〈秒1〉〈回1〉は前の書き方。
 // 1人か全員かを選ぶ技は、1人に使ったときの数。
 func (p *parser) describe(s *sheet, r row, label string, l PartySkillLevel, cells []tableCell) string {
 	return describeRe.ReplaceAllStringFunc(s.get(r, "説明"), func(match string) string {
@@ -633,6 +641,10 @@ func (p *parser) describe(s *sheet, r row, label string, l PartySkillLevel, cell
 				return strconv.Itoa(num)
 			case "いつまで" + c.slot, "秒" + c.slot, "回" + c.slot:
 				return strconv.Itoa(c.sec)
+			case "ゲージLv" + c.slot:
+				if m := tableTGRe.FindStringSubmatch(c.kind); m != nil {
+					return m[1]
+				}
 			}
 		}
 		p.add("%s %d行目(%s): 説明の「%s」に入れる数がこの行にありません", s.name, r.line, label, match)

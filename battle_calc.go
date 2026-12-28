@@ -167,32 +167,36 @@ func (s *BattleScene) rollSkillDamage(actor int, skillIdx int, lv int, isAll boo
 	}
 	data := skills[skillIdx].Levels[lv-1]
 
-	power := data.powerAt(s.tgLevel(), isAll)
+	atk, power, def, mult := s.skillDamageInputs(actor, data, isAll, targetSlot)
 	if power <= 0 {
 		return 0
-	}
-
-	var atkStat, defStat float64
-	if data.usesPhysical() {
-		atkStat = float64(s.effectiveAtk(actor))
-		defStat = float64(s.effectiveEnemyDef(targetSlot, false))
-	} else {
-		atkStat = float64(s.effectiveMagicAtk(actor))
-		defStat = float64(s.effectiveEnemyDef(targetSlot, true))
-	}
-	if defStat < 1 {
-		defStat = 1
 	}
 	luck := 0
 	if actor >= 0 && actor < partySize {
 		luck = s.game.PlayerLuck[actor]
 	}
+	if targetSlot >= 0 && targetSlot < len(s.enemies) {
+		s.forceCrit = data.CritVsDefDown && DebuffPercent(s.enemies[targetSlot].Debuffs, StatDef) > 0
+	}
+	return s.enemyDamageTaken(targetSlot, s.rollDamage(atk, power, def, mult, luck))
+}
+
+// skillDamageInputs は、味方actorの技dataがtargetSlotの敵に与えるダメージの元に
+// なる、攻撃・倍率・防御・属性の倍率。
+func (s *BattleScene) skillDamageInputs(actor int, data SkillLevelData, isAll bool, targetSlot int) (atk, power, def, mult float64) {
+	power = float64(data.powerAt(s.tgLevel(), isAll))
+	if data.usesPhysical() {
+		atk = float64(s.effectiveAtk(actor))
+		def = float64(s.effectiveEnemyDef(targetSlot, false))
+	} else {
+		atk = float64(s.effectiveMagicAtk(actor))
+		def = float64(s.effectiveEnemyDef(targetSlot, true))
+	}
 	resist := [elementalTypeCount]int{}
 	if targetSlot >= 0 && targetSlot < len(s.enemies) {
 		resist = s.enemies[targetSlot].ElementResist
-		s.forceCrit = data.CritVsDefDown && DebuffPercent(s.enemies[targetSlot].Debuffs, StatDef) > 0
 	}
-	return s.enemyDamageTaken(targetSlot, s.rollDamage(atkStat, float64(power), defStat, elementalDamageMultiplier(data.Element, resist), luck))
+	return atk, power, max(def, 1), elementalDamageMultiplier(data.Element, resist)
 }
 
 func (s *BattleScene) rollDamage(atk float64, power float64, def float64, elementMultiplier float64, luck int) int {
@@ -204,12 +208,8 @@ func (s *BattleScene) rollDamageNoCrit(atk float64, power float64, def float64, 
 }
 
 func (s *BattleScene) rollDamageWithCrit(atk float64, power float64, def float64, elementMultiplier float64, luck int, allowCrit bool) int {
-	if def < 1 {
-		def = 1
-	}
-	damage := atk * power / def
+	damage := baseDamage(atk, power, def, elementMultiplier)
 	damage *= float64(90+rand.Intn(21)) / 100.0
-	damage *= elementMultiplier
 	s.lastRollWasCrit = false
 	if allowCrit {
 		forceCrit := s.forceCrit
@@ -221,6 +221,11 @@ func (s *BattleScene) rollDamageWithCrit(atk float64, power float64, def float64
 	}
 	result := max(int(math.Round(damage)), 1)
 	return result
+}
+
+// baseDamage は、ばらつき(±10%)と会心を入れる前のダメージ。
+func baseDamage(atk, power, def, elementMultiplier float64) float64 {
+	return atk * power / max(def, 1) * elementMultiplier
 }
 
 func elementalDamageMultiplier(element Element, resistances [elementalTypeCount]int) float64 {

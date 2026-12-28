@@ -200,6 +200,7 @@ func (s *BattleScene) tryWaitSynergy() bool {
 	}
 
 	s.pendingSynergy = false
+	s.balance.use(tallyParty, tallyWholeParty, tallyWaitAttack)
 	anyHit, anyCrit := false, false
 	for _, slot := range s.enemyTargetsForAttack(isAll) {
 		def := s.effectiveEnemyDef(slot, magic)
@@ -212,6 +213,7 @@ func (s *BattleScene) tryWaitSynergy() bool {
 		}
 		anyHit = anyHit || dmg > 0
 		anyCrit = anyCrit || s.lastRollWasCrit
+		s.balance.damage(tallyParty, tallyWholeParty, tallyWaitAttack, min(dmg, s.enemies[slot].HP))
 		s.applyDamageToEnemySlot(slot, dmg)
 		x, y := s.enemyPopPosition(slot)
 		s.spawnDamagePop(DamagePop{
@@ -414,6 +416,11 @@ func (s *BattleScene) applyEnemyPendingHits() {
 	s.rewindSnapshot.valid = false
 	// 全体攻撃でも音はそれぞれ1回だけ鳴らす。
 	sounds := enemyHitSounds{skill: s.pendingEnemySkillName != ""}
+	enemyName, action := s.enemies[s.actingEnemySlot].Name, s.pendingEnemySkillName
+	if action == "" {
+		action = tallyEnemyNormal
+	}
+	s.balance.use(tallyEnemy, enemyName, action)
 	dealt := 0
 	for _, hit := range s.pendingEnemyHits {
 		dmg := s.applyEnemyHit(hit, &sounds)
@@ -422,6 +429,7 @@ func (s *BattleScene) applyEnemyPendingHits() {
 			s.counterAttack(hit.target, s.actingEnemySlot)
 		}
 	}
+	s.balance.damage(tallyEnemy, enemyName, action, dealt)
 	s.applyEnemySkillToEnemies(s.pendingEnemySkill, s.actingEnemySlot, dealt)
 	s.pendingEnemySkill = EnemySkill{}
 	// かばう's buffs stay through the last covered hit, then go.
@@ -710,73 +718,81 @@ func (s *BattleScene) updateTargetSelect() {
 	}
 
 	if s.pendingSkill >= 1 {
-		skillIdx := s.pendingSkill - 1
-		lv := max(s.lastSkillLevel[p][skillIdx], 1)
-		skills := s.game.CharacterSkills(p)
-		data := skills[skillIdx].Levels[lv-1]
-		isAll := s.currentAttackIsAllTarget()
-		targets := s.enemyTargetsForAttack(isAll)
-
-		s.attackAnimType = animSkill
-		s.actionRow[p], s.actionFrames[p] = s.skillSpriteAnim(p, skillIdx)
-		s.startSkillSE(p, skillIdx)
-
-		hits := make([]pendingPlayerHit, 0, len(targets))
-		for _, slot := range targets {
-			dmg := s.rollSkillDamage(p, skillIdx, lv, isAll, slot)
-			hits = append(hits, pendingPlayerHit{slot: slot, dmg: dmg, crit: s.lastRollWasCrit, nonLethal: data.NonLethal, scan: data.Scan})
-		}
-		s.pendingPlayerHits = hits
-
-		if s.rewindActive {
-			hits2 := make([]pendingPlayerHit, 0, len(targets))
-			for _, slot := range targets {
-				dmg2 := s.rollSkillDamage(p, skillIdx, lv, isAll, slot)
-				hits2 = append(hits2, pendingPlayerHit{slot: slot, dmg: dmg2, crit: s.lastRollWasCrit, nonLethal: data.NonLethal})
-			}
-			s.pendingPlayerHits2 = hits2
-			s.pendingDamage2Scheduled = true
-		} else {
-			s.pendingPlayerHits2 = nil
-			s.pendingDamage2Scheduled = false
-		}
-
-		s.game.PlayerMP[p] -= s.effectiveMPCost(data.MPCost)
-		s.battleLog = skills[skillIdx].Name
-		s.battleLogTimer = skillActionLogDuration
-
-		knockback := data.knockbackAt(s.tgLevel())
-		for _, slot := range targets {
-			if s.enemyInvincible(slot) {
-				continue
-			}
-			s.applySkillEffects(data.Effects, true, slot, isAll)
-			if s.rewindActive {
-				s.applySkillEffects(data.Effects, true, slot, isAll)
-			}
-			if knockback > 0 {
-				s.reduceAtb(true, slot, knockback)
-			}
-		}
-		s.pendingDrainPercent = data.DrainPercent
-		s.pendingDrainMax = data.DrainMax
-		s.pendingDrainActor = p
-		s.addGaugePoint(data.GaugePoint)
-
-		s.activeAttacker = p
-		s.attackPhaseTimer = 0.0
-		s.hitStopTimer = 0.0
-		s.battlePhase = phaseATB
+		s.executeAttackSkill(p)
 		return
 	}
 
 	s.executeNormalAttack(p)
 }
 
+// executeAttackSkill は、pが選んでいる攻撃技(s.pendingSkill)を、
+// s.targetIndexの敵(maxEnemiesなら全員)に出す。
+func (s *BattleScene) executeAttackSkill(p int) {
+	skillIdx := s.pendingSkill - 1
+	lv := max(s.lastSkillLevel[p][skillIdx], 1)
+	skills := s.game.CharacterSkills(p)
+	data := skills[skillIdx].Levels[lv-1]
+	isAll := s.currentAttackIsAllTarget()
+	targets := s.enemyTargetsForAttack(isAll)
+
+	s.attackAnimType = animSkill
+	s.actionRow[p], s.actionFrames[p] = s.skillSpriteAnim(p, skillIdx)
+	s.startSkillSE(p, skillIdx)
+
+	hits := make([]pendingPlayerHit, 0, len(targets))
+	for _, slot := range targets {
+		dmg := s.rollSkillDamage(p, skillIdx, lv, isAll, slot)
+		hits = append(hits, pendingPlayerHit{slot: slot, dmg: dmg, crit: s.lastRollWasCrit, nonLethal: data.NonLethal, scan: data.Scan})
+	}
+	s.pendingPlayerHits = hits
+
+	if s.rewindActive {
+		hits2 := make([]pendingPlayerHit, 0, len(targets))
+		for _, slot := range targets {
+			dmg2 := s.rollSkillDamage(p, skillIdx, lv, isAll, slot)
+			hits2 = append(hits2, pendingPlayerHit{slot: slot, dmg: dmg2, crit: s.lastRollWasCrit, nonLethal: data.NonLethal})
+		}
+		s.pendingPlayerHits2 = hits2
+		s.pendingDamage2Scheduled = true
+	} else {
+		s.pendingPlayerHits2 = nil
+		s.pendingDamage2Scheduled = false
+	}
+
+	s.game.PlayerMP[p] -= s.effectiveMPCost(data.MPCost)
+	s.balance.use(tallyParty, PlayerNames[p], skills[skillIdx].Name)
+	s.battleLog = skills[skillIdx].Name
+	s.battleLogTimer = skillActionLogDuration
+
+	knockback := data.knockbackAt(s.tgLevel())
+	for _, slot := range targets {
+		if s.enemyInvincible(slot) {
+			continue
+		}
+		s.applySkillEffects(data.Effects, true, slot, isAll)
+		if s.rewindActive {
+			s.applySkillEffects(data.Effects, true, slot, isAll)
+		}
+		if knockback > 0 {
+			s.reduceAtb(true, slot, knockback)
+		}
+	}
+	s.pendingDrainPercent = data.DrainPercent
+	s.pendingDrainMax = data.DrainMax
+	s.pendingDrainActor = p
+	s.addGaugePoint(data.GaugePoint)
+
+	s.activeAttacker = p
+	s.attackPhaseTimer = 0.0
+	s.hitStopTimer = 0.0
+	s.battlePhase = phaseATB
+}
+
 // executeNormalAttack は、pの「たたかう」をs.targetIndexの敵に出す
 // (その敵が倒れていれば、いちばん前の敵に)。
 func (s *BattleScene) executeNormalAttack(p int) {
 	s.attackAnimType = animNormal
+	s.balance.use(tallyParty, PlayerNames[p], tallyNormalAttack)
 	s.pendingDrainPercent = 0
 	targets := s.enemyTargetsForAttack(false)
 	target := targets[0]
@@ -880,7 +896,14 @@ func (s *BattleScene) updateHealTargetSelect() {
 	if !isConfirmKeyPressed() && !tapped {
 		return
 	}
+	if !s.executeAllySkill(p, data) {
+		s.game.Audio.PlaySEByKey("error")
+	}
+}
 
+// executeAllySkill は、pが選んでいる回復・補助の技(s.pendingSkill。中身はdata)を、
+// s.healTargetIndexの味方(partySizeなら全員)に使う。使えなければfalse。
+func (s *BattleScene) executeAllySkill(p int, data SkillLevelData) bool {
 	skillIdx := s.pendingSkill - 1
 	lv := max(s.lastSkillLevel[p][skillIdx], 1)
 	skills := s.game.CharacterSkills(p)
@@ -894,9 +917,9 @@ func (s *BattleScene) updateHealTargetSelect() {
 		targets = nil
 	}
 	if len(targets) == 0 || s.game.PlayerMP[p] < cost {
-		s.game.Audio.PlaySEByKey("error")
-		return
+		return false
 	}
+	s.balance.use(tallyParty, PlayerNames[p], skills[skillIdx].Name)
 	s.lastHealTarget[p] = s.healTargetIndex
 	// 回復・補助のアニメは自分が効果を受ける部分まで描かれているので、
 	// 自分が対象に入っていない（他の味方だけに使った）時は1コマ目で止める。
@@ -924,6 +947,7 @@ func (s *BattleScene) updateHealTargetSelect() {
 		healAmount = s.rollSkillHeal(p, skillIdx, lv, isAll)
 	}
 	for _, target := range targets {
+		before := s.game.PlayerHP[target]
 		if data.ReviveHPPercent > 0 {
 			s.revivePlayer(target, data.ReviveHPPercent)
 		}
@@ -944,6 +968,7 @@ func (s *BattleScene) updateHealTargetSelect() {
 			}
 			s.applySkillEffects(data.Effects, false, target, isAll)
 		}
+		s.balance.heal(tallyParty, PlayerNames[p], skills[skillIdx].Name, s.game.PlayerHP[target]-before)
 		if target != p {
 			recvRow := spriteRowBuffRecv
 			if data.IsHeal || data.ReviveHPPercent > 0 || mpHeal > 0 {
@@ -960,6 +985,7 @@ func (s *BattleScene) updateHealTargetSelect() {
 	s.addGaugePoint(data.GaugePoint)
 
 	s.finishPlayerTurn(s.pendingActionReturnPosition())
+	return true
 }
 
 // executeSelfSkill uses the pending TargetSelf skill (かばう, カウンター)
@@ -974,6 +1000,7 @@ func (s *BattleScene) executeSelfSkill() {
 	s.startCast(p, castRow, castFrames)
 	s.startSkillSE(p, s.pendingSkill-1)
 	s.game.PlayerMP[p] -= s.effectiveMPCost(data.MPCost)
+	s.balance.use(tallyParty, PlayerNames[p], s.game.CharacterSkills(p)[s.pendingSkill-1].Name)
 
 	if data.CoverCount > 0 {
 		s.coverCount[p] = data.CoverCount
@@ -1134,6 +1161,8 @@ func (s *BattleScene) counterAttack(p, slot int) {
 	}
 	crit := s.lastRollWasCrit
 	s.playAttackHitSE(dmg > 0, crit)
+	s.balance.use(tallyParty, PlayerNames[p], tallyCounter)
+	s.balance.damage(tallyParty, PlayerNames[p], tallyCounter, min(dmg, s.enemies[slot].HP))
 	s.applyDamageToEnemySlot(slot, dmg)
 	x, y := s.enemyPopPosition(slot)
 	s.spawnDamagePop(DamagePop{

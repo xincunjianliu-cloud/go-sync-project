@@ -145,7 +145,7 @@ func TestLoadPartySkillTable(t *testing.T) {
 	files := sheets()
 	files["s"] = partyTable(
 		"対象=敵1人か全員 物魔=魔 属性=火 1人の倍率=170 全員の倍率=120 MP=11 ゲージ=2 効果1=魔防ダウン どれだけ1=30% 全員にはどれだけ1=5% いつまで1=10 効果2=ゲージLvごとにノック+ どれだけ2=2 説明=〈威力〉で魔防を〈強さ1〉ダウン〈いつまで1〉秒",
-		"対象=味方1人か全員 1人の倍率=50 全員の倍率=30 HP+=30 素早さ+=5 運+=1 効果1=ゲージLv4以上でMP回復 どれだけ1=10MP 全員にはどれだけ1=5MP 説明=〈回復〉回復",
+		"対象=味方1人か全員 1人の倍率=50 全員の倍率=30 HP+=30 素早さ+=5 運+=1 効果1=ゲージLv4以上でMP回復 どれだけ1=10MP 全員にはどれだけ1=5MP 説明=〈回復〉回復。ゲージ〈ゲージLv1〉以上ならMPも",
 		"対象=味方1人 物魔=物 ノック=7 効果1=かばう いつまで1=3回 効果2=物防アップ どれだけ2=20 いつまで2=かばい終わるまで 説明=〈いつまで1〉回かばい〈強さ2〉アップ")
 	d, err := load(files)
 	if err != nil {
@@ -162,7 +162,7 @@ func TestLoadPartySkillTable(t *testing.T) {
 		{Target: TargetBoth, Magic: true, Element: "fire", PowerSingle: 170, PowerAll: 120, MP: 11, CT: 50, TP: 2, KnockbackPerTG: 2,
 			Effects: []StatEffect{{Stat: "魔防", Percent: 30, PercentAll: 5, Seconds: 10}}, Description: "中で魔防を中ダウン10秒"},
 		{Target: TargetBoth, Ally: true, Element: "none", HealSingle: 0.5, HealAll: 0.3, CT: 60, SP: 100, StatBonus: Player{HP: 30, Spd: 5, Luck: 1},
-			TGMPHealLevel: 4, MPHealSingle: 10, MPHealAll: 5, Description: "小回復"},
+			TGMPHealLevel: 4, MPHealSingle: 10, MPHealAll: 5, Description: "小回復。ゲージ4以上ならMPも"},
 		{Target: TargetSingle, Ally: true, Element: "none", CT: 70, SP: 300, Knockback: 7, CoverCount: 3,
 			Effects: []StatEffect{{Stat: "物防", Up: true, Percent: 20}}, Description: "3回かばい小アップ"},
 	}

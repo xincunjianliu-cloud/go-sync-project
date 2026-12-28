@@ -37,6 +37,7 @@ func (s *BattleScene) Draw(screen *ebiten.Image) {
 	} else {
 		s.drawUI(screen)
 	}
+	s.balance.drawButtons(screen, s.game)
 }
 
 func (s *BattleScene) drawBackground(screen *ebiten.Image) {

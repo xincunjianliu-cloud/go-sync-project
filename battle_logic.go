@@ -63,7 +63,7 @@ func (s *BattleScene) spawnDamagePop(pop DamagePop) {
 }
 
 func (s *BattleScene) applyDebugCheats() {
-	if !debugModeEnabled {
+	if !debugModeEnabled || s.balance.simulating() {
 		return
 	}
 	if !ebiten.IsKeyPressed(ebiten.KeyShift) {
@@ -248,7 +248,14 @@ func (s *BattleScene) Update(dt float64) Scene {
 	if s == nil {
 		return s
 	}
+	if s.balance != nil {
+		return s.balance.update(s, dt)
+	}
+	return s.step(dt)
+}
 
+// step は戦闘をdt秒進める。
+func (s *BattleScene) step(dt float64) Scene {
 	s.applyDebugCheats()
 	s.balance.tick(s, dt)
 
@@ -398,6 +405,7 @@ func (s *BattleScene) Update(dt float64) Scene {
 						s.enemies[hit.slot].Scanned = true
 					}
 					totalDmg += max(hit.dmg, 0)
+					s.tallyPlayerHit(min(hit.dmg, s.enemies[hit.slot].HP))
 				}
 				s.applyDamageToEnemySlot(hit.slot, hit.dmg)
 				if hit.dmg > maxDmg {

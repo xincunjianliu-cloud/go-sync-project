@@ -65,7 +65,7 @@ func (s *BattleScene) autoBattleOn() bool {
 // updateAutoBattleToggle は、ボタン・キーでオートを切り替える。この
 // フレームの入力を使い切った(ほかの操作に回さない)ときtrue。
 func (s *BattleScene) updateAutoBattleToggle() bool {
-	if !s.autoBattleAvailable() {
+	if !s.autoBattleAvailable() || s.balance.simulating() {
 		return false
 	}
 	pressed := isAutoBattleKeyPressed()
