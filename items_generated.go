@@ -13,7 +13,7 @@ var ItemDatabase = []ItemDef{
 	{ID: "elixir", Name: "絆創膏ドリンク", Description: "味方1人のHPとMPを全回復", Target: TargetSingle, HealHPPercent: 100, HealMPPercent: 100, GaugePoint: 1, ReturnPosition: 50, UsableInField: true, UsableInBattle: true},
 	{ID: "party_elixir", Name: "すごい絆創膏ドリンク", Description: "味方全員のHPとMPを全回復", Target: TargetAll, HealHPPercent: 100, HealMPPercent: 100, GaugePoint: 3, ReturnPosition: 10, UsableInField: true, UsableInBattle: true},
 	{ID: "phoenix_down", Name: "不死鳥の息吹缶", Description: "味方1人を戦闘不能から復活させ、HPを25%回復", Target: TargetSingle, HealHPPercent: 25, Revive: true, GaugePoint: 1, ReturnPosition: 50, UsableInField: true, UsableInBattle: true},
-	{ID: "timer_booster", Name: "タイマーブースター", Description: "使うとゲージがたくさんたまる", Target: TargetOther, GaugePoint: 6, ReturnPosition: 50, UsableInBattle: true},
+	{ID: "timer_booster", Name: "ゲージブースター", Description: "使うとゲージがたくさんたまる", Target: TargetOther, GaugePoint: 6, ReturnPosition: 50, UsableInBattle: true},
 	{ID: "exp_booster", Name: "けいけんブースター", Description: "この戦闘で手に入る経験値が2倍（ボス戦では使えない）", Target: TargetAll, GaugePoint: 1, ReturnPosition: 50, DoubleEXP: true, UsableInBattle: true},
 	{ID: "smoke_bomb", Name: "さよならえんまく", Description: "確実に戦闘から逃げる（ボス戦・会話のある戦いでは使えない）", Target: TargetOther, GuaranteedEscape: true, UsableInBattle: true},
 	{ID: "speed_booster", Name: "スピードブースター", Description: "味方1人の次の2回の行動のCTが半分になる", Target: TargetSingle, GaugePoint: 1, ReturnPosition: 50, NextActionCTReduction: 2, UsableInBattle: true},
