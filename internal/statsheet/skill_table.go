@@ -118,6 +118,13 @@ const sealed = "金縛り(たたかうだけ)"
 // untilCovered は、いつまで の列で、かばうを使い切るまで続く上げ下げの書き方。
 const untilCovered = "かばい終わるまで"
 
+// untilBattleEnd は、敵の技の いつまで の列で、戦闘が終わるまで続く効果の書き方。
+// 秒数は、どの戦闘よりも長い UntilBattleEnd にする。
+const untilBattleEnd = "戦闘が終わるまで"
+
+// UntilBattleEnd は、戦闘が終わるまで続く効果の秒数。
+const UntilBattleEnd = 99999
+
 // units は、どれだけ と いつまで の列の単位。
 func (k tableKind) units() (num, sec string) {
 	num, sec = "%", "秒"
@@ -250,8 +257,9 @@ func partyTableKind(name string) (tableKind, bool) {
 var tableNameMarks = strings.NewReplacer("：", ":", " ", "", "　", "")
 
 // tableCells は1行の効果の列を全部読む。find が知らない効果は、ゲームがまだ
-// できないものとして p.unsupported に入れる(無いものとして読み進める)。
-func (p *parser) tableCells(s *sheet, r row, label string, find func(string) (tableKind, bool)) []tableCell {
+// できないものとして p.unsupported に入れる(無いものとして読み進める)。wholeBattle なら、
+// いつまで の列の秒数に untilBattleEnd と書ける。
+func (p *parser) tableCells(s *sheet, r row, label string, find func(string) (tableKind, bool), wholeBattle bool) []tableCell {
 	var out []tableCell
 	for _, slot := range tableEffectSlots {
 		nameKey, numKey, allKey, secKey := "効果"+slot, "どれだけ"+slot, "全員にはどれだけ"+slot, "いつまで"+slot
@@ -281,6 +289,9 @@ func (p *parser) tableCells(s *sheet, r row, label string, find func(string) (ta
 		cell := func(key, unit string) string {
 			if key == secKey && kind.sec == optional && s.get(r, key) == untilCovered {
 				return "" // 空と同じ。かばうが無ければ partySkillRow でまちがいになる
+			}
+			if wholeBattle && key == secKey && kind.sec != unused && s.get(r, key) == untilBattleEnd {
+				return strconv.Itoa(UntilBattleEnd)
 			}
 			return p.tableUnitCell(s, r, key, label, name, unit)
 		}
@@ -387,7 +398,7 @@ func (p *parser) enemySkillTable(s *sheet, r row, name string) EnemySkill {
 		bad("出し方の「%s」がわかりません(空 / 1回だけ / 〇〇の次)", how)
 	}
 
-	for _, c := range p.tableCells(s, r, name, enemyTableKind) {
+	for _, c := range p.tableCells(s, r, name, enemyTableKind, true) {
 		who := c.who
 		if who == "" {
 			who = target
@@ -530,7 +541,7 @@ func (p *parser) partySkillTable(s *sheet, r row, label string, l *PartySkillLev
 		PhysDef: p.tableNum(s, r, "物防+", label), MagicDef: p.tableNum(s, r, "魔防+", label),
 		Spd: p.tableNum(s, r, "素早さ+", label), Luck: p.tableNum(s, r, "運+", label),
 	}
-	cells := p.tableCells(s, r, label, partyTableKind)
+	cells := p.tableCells(s, r, label, partyTableKind, false)
 	for _, c := range cells {
 		switch c.kind {
 		case "かばう":

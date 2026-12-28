@@ -3,6 +3,8 @@ package main
 import (
 	"slices"
 	"testing"
+
+	"my-rpg/internal/statsheet"
 )
 
 // 敵のアイコンは上げ下げの差で出し、防御が1になっている間は必ず下向きにする。
@@ -32,6 +34,10 @@ func TestPartyStatusLabels(t *testing.T) {
 	want := []partyStatusLabel{{"金縛り 59秒", true}, {"カウンター 1秒", false}, {"かばう 2回", false}, {"守りの祈り 1回", false}}
 	if got := s.partyStatusLabels(0); !slices.Equal(got, want) {
 		t.Errorf("状態 = %v, want %v", got, want)
+	}
+	s.sealTimer[0] = statsheet.UntilBattleEnd - 600
+	if got := s.partyStatusLabels(0); got[0].text != "金縛り" {
+		t.Errorf("戦闘が終わるまでの金縛り = %v", got[0])
 	}
 	s.game.PlayerHP[0] = 0
 	if got := s.partyStatusLabels(0); len(got) != 0 {

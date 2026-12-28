@@ -7,6 +7,8 @@ import (
 
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/text/v2"
+
+	"my-rpg/internal/statsheet"
 )
 
 // statIconOrder is the fixed left-to-right order the per-stat icons are drawn
@@ -110,7 +112,11 @@ func (s *BattleScene) partyStatusLabels(i int) []partyStatusLabel {
 	}
 	var out []partyStatusLabel
 	if t := s.sealTimer[i]; t > 0 {
-		out = append(out, partyStatusLabel{fmt.Sprintf("金縛り %d秒", int(math.Ceil(t))), true})
+		label := "金縛り"
+		if t <= statsheet.UntilBattleEnd/2 { // 戦闘が終わるまで続くものは、残りを出さない
+			label = fmt.Sprintf("金縛り %d秒", int(math.Ceil(t)))
+		}
+		out = append(out, partyStatusLabel{label, true})
 	}
 	if t := s.counterTimer[i]; t > 0 {
 		out = append(out, partyStatusLabel{fmt.Sprintf("カウンター %d秒", int(math.Ceil(t))), false})

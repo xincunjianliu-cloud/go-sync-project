@@ -81,7 +81,7 @@ var enemySkillTable = map[string]EnemySkill{
 	"骨格崩し":         {Name: "骨格崩し", Target: TargetSingle, Element: ElemMagicNone, Power: 150, ReturnPosition: 20},
 	"第九の咆哮":        {Name: "第九の咆哮", Target: TargetSingle, Element: ElemMagicNone, Power: 200, ReturnPosition: 10},
 	"月光の三拍子":       {Name: "月光の三拍子", Target: TargetAll, Element: ElemMagicNone, Power: 150, ReturnPosition: 10, Effects: []SkillEffect{{Type: EffectDebuffAtk, Percent: 20, Seconds: 15}, {Type: EffectDebuffMagicDef, Percent: 20, Seconds: 15}}},
-	"運命の宣告":        {Name: "運命の宣告", Target: TargetAll, Element: ElemPhysicalNone, Power: 0, ReturnPosition: 0},
+	"運命の宣告":        {Name: "運命の宣告", Target: TargetSingle, Element: ElemPhysicalNone, Power: 0, ReturnPosition: 0},
 	"運命の呪音":        {Name: "運命の呪音", Target: TargetAll, Element: ElemPhysicalNone, Power: 0, ReturnPosition: 0, MaxHPPercent: 75, After: "運命の宣告"},
 	"テンペストの呪縛":     {Name: "テンペストの呪縛", Target: TargetAll, Element: ElemPhysicalNone, Power: 0, ReturnPosition: 50, Knockback: 100},
 	"熱情の崩壊":        {Name: "熱情の崩壊", Target: TargetAll, Element: ElemMagicNone, Power: 200, ReturnPosition: 10},
@@ -107,6 +107,6 @@ var enemySkillTable = map[string]EnemySkill{
 	"2":            {Name: "2", Target: TargetSingle, Element: ElemPhysicalNone, Power: 0, ReturnPosition: 60, MinHP: 6, BelowHP: 20, After: "3"},
 	"1":            {Name: "1", Target: TargetSingle, Element: ElemPhysicalNone, Power: 0, ReturnPosition: 60, MinHP: 6, BelowHP: 20, After: "2"},
 	"万物を裏返す禁断の鏡世界": {Name: "万物を裏返す禁断の鏡世界", Target: TargetAll, Element: ElemPhysicalNone, Power: 0, ReturnPosition: 0, Effects: []SkillEffect{{Type: EffectDebuffAtk, Percent: 30, Seconds: 20}, {Type: EffectDebuffDefBoth, Percent: 30, Seconds: 20}}, Knockback: 20, HPToOne: true, MinHP: 6, BelowHP: 20, After: "1"},
-	"鏡が割れた…！":      {Name: "鏡が割れた…！", Target: TargetSingle, Element: ElemPhysicalNone, Power: 0, ReturnPosition: 0, SelfEffects: []SkillEffect{{Type: EffectDebuffDefBoth, Percent: 90, Seconds: 999}}, OnceBelow: 6},
+	"鏡が割れた…！":      {Name: "鏡が割れた…！", Target: TargetSingle, Element: ElemPhysicalNone, Power: 0, ReturnPosition: 0, SelfEffects: []SkillEffect{{Type: EffectDebuffDefBoth, Percent: 90, Seconds: 99999}}, OnceBelow: 6},
 	"抵抗":           {Name: "抵抗", Target: TargetSingle, Element: ElemPhysicalNone, Power: 10, ReturnPosition: 70, BelowHP: 6},
 }
