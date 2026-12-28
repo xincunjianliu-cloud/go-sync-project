@@ -42,6 +42,8 @@ const (
 	EffectBuffPhysAtkUp
 	EffectBuffPhysDefUp
 	EffectBuffDefBothUp
+	EffectBuffMagicAtkUp
+	EffectBuffMagicDefUp
 )
 
 // SkillEffect is a buff/debuff (or ATB push) applied by a skill. Buffs and
@@ -465,6 +467,10 @@ func effectStats(t EffectType) (stats []StatKind, isBuff bool, ok bool) {
 		return []StatKind{StatAtk}, true, true
 	case EffectBuffPhysDefUp:
 		return []StatKind{StatDef}, true, true
+	case EffectBuffMagicAtkUp:
+		return []StatKind{StatMat}, true, true
+	case EffectBuffMagicDefUp:
+		return []StatKind{StatMdf}, true, true
 	case EffectBuffDefBothUp:
 		return []StatKind{StatDef, StatMdf}, true, true
 	}

@@ -127,6 +127,10 @@ func TestApplySkillEffectsBothStats(t *testing.T) {
 	if s.effectiveAtk(1) != 120 || s.effectiveMagicAtk(1) != 100 {
 		t.Fatalf("物攻 buff: atk=%d mat=%d, want 120/100", s.effectiveAtk(1), s.effectiveMagicAtk(1))
 	}
+	s.applySkillEffects([]SkillEffect{{Type: EffectBuffMagicAtkUp, Percent: 30, Seconds: 20}}, false, 1, false)
+	if s.effectiveAtk(1) != 120 || s.effectiveMagicAtk(1) != 130 {
+		t.Fatalf("魔攻 buff: atk=%d mat=%d, want 120/130", s.effectiveAtk(1), s.effectiveMagicAtk(1))
+	}
 }
 
 // 並べ替える前のセーブ（位置で持つスキルレベル）を読むと、各スキルの

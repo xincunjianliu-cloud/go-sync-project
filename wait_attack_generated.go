@@ -4,4 +4,4 @@
 package main
 
 // waitAttack is the attack once all four party members wait (たいき).
-var waitAttack = SkillLevelData{Description: "味方全員と連携して大ダメージを与えます", Target: TargetSingle, Element: ElemPhysicalNone, PowerSingle: 200, MPCost: 0, ReturnPosition: 5, GaugePoint: 0}
+var waitAttack = SkillLevelData{Description: "味方全員と連携して大ダメージを与える", Target: TargetSingle, Element: ElemPhysicalNone, PowerSingle: 200, MPCost: 0, ReturnPosition: 5, GaugePoint: 0}

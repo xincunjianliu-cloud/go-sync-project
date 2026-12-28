@@ -229,8 +229,10 @@ var sheetDebuffs = map[string]EffectType{
 // sheetBuffs は効果の列で上げる能力(statsheet.BuffStats)の、ゲームでの効果。
 var sheetBuffs = map[string]EffectType{
 	"物攻": EffectBuffPhysAtkUp,
+	"魔攻": EffectBuffMagicAtkUp,
 	"攻撃": EffectBuffAtkUp,
 	"物防": EffectBuffPhysDefUp,
+	"魔防": EffectBuffMagicDefUp,
 	"防御": EffectBuffDefBothUp,
 }
 

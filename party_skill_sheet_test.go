@@ -79,11 +79,11 @@ func partySkillSheetCSV() []byte {
 			sec    float64
 		}{
 			{d.KnockbackPerTG > 0, "ゲージLvごとにノック+", int(d.KnockbackPerTG), 0, 0},
-			{d.TGPowerLevel > 0, fmt.Sprintf("ゲージLv%dで倍率", d.TGPowerLevel), d.TGPowerSingle, d.TGPowerAll, 0},
-			{d.TGMPHealLevel > 0, fmt.Sprintf("ゲージLv%dでMP回復", d.TGMPHealLevel), d.MPHealSingle, d.MPHealAll, 0},
+			{d.TGPowerLevel > 0, fmt.Sprintf("ゲージLv%d以上で倍率", d.TGPowerLevel), d.TGPowerSingle, d.TGPowerAll, 0},
+			{d.TGMPHealLevel > 0, fmt.Sprintf("ゲージLv%d以上でMP回復", d.TGMPHealLevel), d.MPHealSingle, d.MPHealAll, 0},
 			{d.Scan, "HPと弱点を調べる", 0, 0, 0},
-			{d.NonLethal, "HPを1残す", 0, 0, 0},
-			{d.ReviveHPPercent > 0, "復活HP", d.ReviveHPPercent, 0, 0},
+			{d.NonLethal, "敵のHPを必ず1残す", 0, 0, 0},
+			{d.ReviveHPPercent > 0, "このHPで復活", d.ReviveHPPercent, 0, 0},
 			{d.DrainPercent > 0, "MP吸収", d.DrainPercent, 0, 0},
 			{d.DrainPercent > 0, "MP吸収の上限", d.DrainMax, 0, 0},
 			{d.CritVsDefDown, "物防ダウン中の敵にクリティカル", 0, 0, 0},

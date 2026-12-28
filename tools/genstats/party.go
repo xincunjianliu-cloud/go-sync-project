@@ -47,8 +47,8 @@ var (
 		statsheet.TargetBoth: "TargetBoth", statsheet.TargetSelf: "TargetSelf",
 	}
 	buffConsts = map[string]string{
-		"物攻": "EffectBuffPhysAtkUp", "攻撃": "EffectBuffAtkUp",
-		"物防": "EffectBuffPhysDefUp", "防御": "EffectBuffDefBothUp",
+		"物攻": "EffectBuffPhysAtkUp", "魔攻": "EffectBuffMagicAtkUp", "攻撃": "EffectBuffAtkUp",
+		"物防": "EffectBuffPhysDefUp", "魔防": "EffectBuffMagicDefUp", "防御": "EffectBuffDefBothUp",
 	}
 )
 

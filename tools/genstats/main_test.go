@@ -153,7 +153,7 @@ func TestGeneratePartySkills(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := "var waitAttack = SkillLevelData{Description: \"味方全員と連携して大ダメージを与えます\", Target: TargetSingle, Element: ElemPhysicalNone, PowerSingle: 200, MPCost: 0, ReturnPosition: 5, GaugePoint: 0}\n"; !strings.HasSuffix(string(wait), want) {
+	if want := "var waitAttack = SkillLevelData{Description: \"味方全員と連携して大ダメージを与える\", Target: TargetSingle, Element: ElemPhysicalNone, PowerSingle: 200, MPCost: 0, ReturnPosition: 5, GaugePoint: 0}\n"; !strings.HasSuffix(string(wait), want) {
 		t.Errorf("generated wait attack:\n%s", wait)
 	}
 	for _, s := range statsheet.BuffStats {

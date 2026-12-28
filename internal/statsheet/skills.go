@@ -93,7 +93,7 @@ type Debuff struct {
 var DebuffStats = []string{"物攻", "魔攻", "攻撃", "物防", "魔防", "防御"}
 
 // BuffStats は味方の技の効果の列で上げられる能力の名前。
-var BuffStats = []string{"物攻", "攻撃", "物防", "防御"}
+var BuffStats = []string{"物攻", "魔攻", "攻撃", "物防", "魔防", "防御"}
 
 // PartySkill は味方の技1つ(技Lvの行をまとめたもの)。
 type PartySkill struct {
@@ -335,7 +335,7 @@ func (p *parser) waitAttack(s *sheet, r row) *PartySkillLevel {
 	rest.Knockback, rest.KnockbackPerTG, rest.TGPowerLevel, rest.TGPowerSingle, rest.TGPowerAll = 0, 0, 0, 0, 0
 	rest.Effects = nil
 	if !reflect.DeepEqual(rest, PartySkillLevel{}) || slices.ContainsFunc(l.Effects, func(e StatEffect) bool { return e.Up }) {
-		bad("%sで使える効果は、〇〇ダウン・ゲージLvごとにノック+・ゲージLv5で倍率 だけです", WaitName)
+		bad("%sで使える効果は、〇〇ダウン・ゲージLvごとにノック+・ゲージLv5以上で倍率 だけです", WaitName)
 	}
 	return &l
 }
