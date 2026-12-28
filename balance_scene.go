@@ -21,7 +21,7 @@ type balView int
 const (
 	balViewSetup   balView = iota // 条件を選ぶ
 	balViewResult                 // 戦闘の結果
-	balViewTweak                  // 細かい条件(仮の数値)
+	balViewTweak                  // 能力を変える(仮の数値)
 	balViewSkills                 // 敵の技
 	balViewSim                    // 自動で戦う
 	balViewDetail                 // 技ごとの内訳
@@ -44,7 +44,9 @@ type BalanceScene struct {
 	zoneMaps int // zonesを作ったときに読み込みの済んでいたマップの数
 	zonePage int
 
-	tweakEnemy string // 「細かい条件」で選んだ敵
+	tweakEnemy string // 「能力を変える」で選んだ敵
+	tweakParty bool   // 「能力を変える」で、敵ではなく味方の数字を出しているか
+	tweakWho   int    // 「能力を変える」で選んだ味方
 
 	skillEnemy string // 「敵の技」で見ている敵
 	skillPage  int
@@ -417,7 +419,7 @@ func (s *BalanceScene) setupButtons() []balanceButton {
 		{label: "戦う", strong: true, disabled: s.cannotFight(), action: s.fight},
 		{label: "自動で戦う", action: s.open(balViewSim)},
 		{label: "技のダメージ", selected: s.setup.FirstSkill != "", action: s.openSkills},
-		{label: "細かい条件", selected: s.setup.tweaked(), action: s.open(balViewTweak)},
+		{label: "能力を変える", selected: s.setup.tweaked(), action: s.open(balViewTweak)},
 	} {
 		b.rect = tapRect{balLeftX + float64(i)*(menuW+balGridGap), balFightY, menuW, balFightH}
 		add(b)

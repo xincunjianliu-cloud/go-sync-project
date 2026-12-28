@@ -49,6 +49,14 @@ func TestBalanceSim(t *testing.T) {
 	if m := runSim(t, hard); m.wins != 0 || m.done != 100 || m.charDown != [partySize]int{100, 100, 100, 100} {
 		t.Errorf("強すぎる敵: %d回中%d勝 倒れた回数%v", m.done, m.wins, m.charDown)
 	}
+
+	// 仮の数字で味方を強くすると、自動の戦闘でも勝てるようになる。
+	for i := range partySize {
+		hard.PartyAdd[i] = PlayerStats{HP: 5000, PhysAtk: 500}
+	}
+	if m := runSim(t, hard); m.wins != 100 {
+		t.Errorf("味方を強くしたのに、%d回中%d勝", m.done, m.wins)
+	}
 }
 
 // どのボスとも、技を使う自動の戦闘が、止まらずに決着までいく。
@@ -154,18 +162,18 @@ func TestBalanceTallyMatchesHP(t *testing.T) {
 	}
 }
 
-// 仮の数値・最初のHP・最初の技が、戦闘の敵に入る。技は最初の1回だけ。
+// 仮の数値と最初の技が、戦闘の敵に入る。技は最初の1回だけ。
 func TestBalanceTweaksReachBattle(t *testing.T) {
 	setup := testSetup(5, 1, "boss_2")
 	base, _ := balanceEnemyStats("boss_2")
 	skill := base.Skills[len(base.Skills)-1].Name
-	setup.Tweaks = map[string]enemyTweak{"boss_2": {HP: 900, PhysAtk: 41, MagicAtk: 42, PhysDef: 43, MagicDef: 44, Spd: 999, StartHP: 123}}
+	setup.Tweaks = map[string]enemyTweak{"boss_2": {HP: 900, PhysAtk: 41, MagicAtk: 42, PhysDef: 43, MagicDef: 44, Spd: 999}}
 	setup.FirstSkill = skill
 	g := &Game{}
 	g.applyBalanceParty(setup)
 	battle := newBalanceBattle(g, setup)
 	e := &battle.enemies[0]
-	if e.MaxHP != 900 || e.HP != 123 || e.PhysAtk != 41 || e.MagicAtk != 42 || e.Def != 43 || e.MagicDef != 44 || e.Speed != 999 {
+	if e.MaxHP != 900 || e.HP != 900 || e.PhysAtk != 41 || e.MagicAtk != 42 || e.Def != 43 || e.MagicDef != 44 || e.Speed != 999 {
 		t.Errorf("敵の数値 = %+v (元 %+v)", e, base)
 	}
 	// 速さは、最初の並びにも効く。

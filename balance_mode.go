@@ -350,8 +350,13 @@ type balanceSetup struct {
 	// 選び直し、Enemiesは出る敵の種類になる。nilなら、Enemiesの全員と戦う。
 	Zone *balanceZone `json:"zone,omitempty"`
 
-	// Tweaks は「細かい条件」で変えた、敵ごとの仮の数字。
+	// Tweaks は「能力を変える」で変えた、敵ごとの仮の数字。
 	Tweaks map[string]enemyTweak `json:"tweaks,omitempty"`
+	// PartyAdd は「能力を変える」で、味方の能力に足す数(引くならマイナス)。味方は
+	// レベルごとに能力が違うので、どのレベルにも同じだけ足す。
+	PartyAdd [partySize]PlayerStats `json:"party_add,omitzero"`
+	// PartyFrom は、PartyAddを決めたときのシートの数字(balance_tweak.go)。
+	PartyFrom [partySize]partyFrom `json:"party_from,omitzero"`
 
 	FirstSkill string `json:"first_skill"` // 敵が最初の番に使う技。空ならふだん通り
 
@@ -422,6 +427,7 @@ func (b *balanceSetup) normalize() {
 func (b balanceSetup) sameFight(o balanceSetup) bool {
 	for _, v := range []*balanceSetup{&b, &o} {
 		v.Level, v.SimCount, v.SweepStep = 0, 0, 0
+		v.PartyFrom = [partySize]partyFrom{}
 	}
 	return reflect.DeepEqual(b, o)
 }
@@ -465,7 +471,7 @@ func (b *balanceSetup) removeEnemy(i int) {
 	b.checkFirstSkill()
 }
 
-// tweakLabel は、ふだんと違う細かい条件を並べたもの。無ければ空。
+// tweakLabel は、仮の数字と、最初の技を並べたもの。無ければ空。
 func (b *balanceSetup) tweakLabel() string {
 	var parts []string
 	keys := uniqueNames(b.Enemies)
@@ -481,6 +487,17 @@ func (b *balanceSetup) tweakLabel() string {
 			parts = append(parts, e.Name+"の")
 		}
 		parts = append(parts, changed...)
+	}
+	for i := range partySize {
+		var changed []string
+		for _, r := range b.partyTweakRows(i) {
+			if r.add != 0 {
+				changed = append(changed, fmt.Sprintf("%s%+d", r.label, r.add))
+			}
+		}
+		if len(changed) > 0 {
+			parts = append(append(parts, PlayerNames[i]+"の"), changed...)
+		}
 	}
 	if b.FirstSkill != "" {
 		parts = append(parts, "最初に"+b.FirstSkill)
@@ -577,6 +594,7 @@ func (g *Game) applyBalanceParty(setup balanceSetup) {
 		g.PlayerNextEXP[i] = PlayerExpToNextByLevel[setup.Level-1]
 		g.PlayerSkillLv[i] = setup.skillLevels(i)
 		g.ApplyLevelUpGrowth(i)
+		g.addPlayerStats(i, setup.partyAdd(i))
 		g.PlayerHP[i] = g.PlayerMaxHP[i]
 		g.PlayerMP[i] = g.PlayerMaxMP[i]
 	}
@@ -601,8 +619,14 @@ func (b *balanceSetup) skillLevels(charIdx int) (levels [8]int) {
 	return levels
 }
 
-// partyStats はこの条件でのcharIdxの能力(技を上げた分も足したもの)。
+// partyStats はこの条件でのcharIdxの能力(技を上げた分と、「能力を変える」で足した分も
+// 入れたもの)。
 func (b *balanceSetup) partyStats(charIdx int) PlayerStats {
+	return b.partyBase(charIdx).add(b.partyAdd(charIdx))
+}
+
+// partyBase は、「能力を変える」で足す前のcharIdxの能力。
+func (b *balanceSetup) partyBase(charIdx int) PlayerStats {
 	return PlayerStatsByLevel[b.Level-1][charIdx].add(skillStatBonus(charIdx, b.skillLevels(charIdx)))
 }
 
@@ -640,7 +664,7 @@ func newBalanceBattle(g *Game, setup balanceSetup) *BattleScene {
 		if !ok {
 			continue
 		}
-		e.HP, e.MaxHP, e.PhysAtk, e.MagicAtk, e.Def, e.MagicDef = setup.startHP(name), st.HP, st.PhysAtk, st.MagicAtk, st.PhysDef, st.MagicDef
+		e.HP, e.MaxHP, e.PhysAtk, e.MagicAtk, e.Def, e.MagicDef = st.HP, st.HP, st.PhysAtk, st.MagicAtk, st.PhysDef, st.MagicDef
 		e.Speed = float64(st.Spd)
 		e.FirstSkill = 1 + slices.IndexFunc(e.Skills, func(sk EnemySkill) bool { return sk.Name == setup.FirstSkill })
 	}

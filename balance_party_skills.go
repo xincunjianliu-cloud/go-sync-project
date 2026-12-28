@@ -134,13 +134,14 @@ type partyRowsKey struct {
 	enemy               string
 	who, level, skillLv int
 	tweak               enemyTweak
+	partyAdd            [partySize]PlayerStats
 	all                 bool
 	loadedAt            time.Time
 }
 
 func (s *BalanceScene) partyRows() []partySkillRow {
 	b := &s.setup
-	key := partyRowsKey{s.skillEnemy, s.partyWho, b.Level, b.SkillLv, b.Tweaks[s.skillEnemy], s.partyAll, s.loadedAt}
+	key := partyRowsKey{s.skillEnemy, s.partyWho, b.Level, b.SkillLv, b.Tweaks[s.skillEnemy], b.PartyAdd, s.partyAll, s.loadedAt}
 	if s.partyCache == nil || s.partyCacheKey != key {
 		s.partyCacheKey, s.partyCache = key, b.partySkillRows(s.skillEnemy, s.partyWho, s.partyAll)
 	}
