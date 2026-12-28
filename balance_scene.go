@@ -161,7 +161,7 @@ func (s *BalanceScene) finishReload(l balanceLoad) {
 	case first:
 		s.status += "(公開中のものと同じです)"
 	default:
-		s.status += "(前と同じ。直した後は反映に5分ほどかかります)"
+		s.status = clock + "に読みました(前と同じ。反映に5分ほどかかります)"
 	}
 	if len(l.data.Unsupported) > 0 {
 		s.problems = l.data.Unsupported
@@ -252,8 +252,8 @@ const (
 	balRightX = 600.0
 	balRightW = 344.0
 
-	balSPX      = 160.0 // 題の右の、SPの目安
-	balStatusY  = 34.0
+	balTitleY   = 6.0  // 題と、読んだシートの時刻
+	balHintY    = 34.0 // その画面の説明
 	balRow1Y    = 66.0
 	balRow2Y    = 116.0
 	balRowH     = 44.0
@@ -284,15 +284,15 @@ const (
 
 // balStatTable は能力表1つ分の列。数値は列の右端にそろえる。
 type balStatTable struct {
-	nameW, colW float64
-	labels      []string
+	nameX, nameW, colW float64 // nameXは、名前を右にずらす幅
+	labels             []string
 }
 
-// 敵にはMPも運も無いので、味方とは列を分ける。どちらも4桁まで隣に
-// くっつかない。敵の名前の幅には、いちばん長い「ジャイアントバット1」が入る。
+// 敵にはMPも運も無いので、味方より2列少ない。列の位置は、右端から味方とそろえる。
+// どちらも4桁まで隣にくっつかない。敵の名前の左には、外すための「×」が入る。
 var (
-	balPartyTable = balStatTable{80, 60, []string{"HP", "MP", "攻撃", "魔法", "防御", "魔防", "速さ", "運"}}
-	balEnemyTable = balStatTable{156, 63, []string{"HP", "攻撃", "魔法", "防御", "魔防", "速さ"}}
+	balPartyTable = balStatTable{0, 80, 60, []string{"HP", "MP", "攻撃", "魔法", "防御", "魔防", "速さ", "運"}}
+	balEnemyTable = balStatTable{32, 200, 60, []string{"HP", "攻撃", "魔法", "防御", "魔防", "速さ"}}
 )
 
 // colX は列iの右端。
@@ -308,6 +308,8 @@ var (
 	balColorUp     = color.RGBA{105, 215, 255, 255} // 前回より上がった・下がった数字
 	balColorDown   = color.RGBA{255, 155, 85, 255}
 )
+
+var balReloadRect = tapRect{780, 8, 164, 48}
 
 // bottomRect は、画面の下に並べるn個のボタンのi番目の場所。
 func bottomRect(i, n int) tapRect {
@@ -326,7 +328,7 @@ func (s *BalanceScene) open(v balView) func() {
 
 func (s *BalanceScene) buttons() []balanceButton {
 	reload := balanceButton{
-		rect: tapRect{780, 8, 164, 48}, label: "シートを読み直す", disabled: s.loading || s.running(), action: s.reload,
+		rect: balReloadRect, label: "シートを読み直す", disabled: s.loading || s.running(), action: s.reload,
 	}
 	left := tapRect{balLeftX, balFightY, balHalfW, balFightH}
 	right := tapRect{balHalfX2, balFightY, balHalfW, balFightH}
@@ -394,13 +396,8 @@ func (s *BalanceScene) setupButtons() []balanceButton {
 			selected: s.setup.SkillLv == lv, action: func() { s.setup.SkillLv = lv },
 		})
 	}
-	toggleX := balLeftX + balLeftW - balToggleW
 	add(balanceButton{
-		rect: tapRect{toggleX, balRow1Y, balToggleW, balRowH}, label: "アイテム " + ariNashi(s.setup.Items),
-		selected: s.setup.Items, action: func() { s.setup.Items = !s.setup.Items },
-	})
-	add(balanceButton{
-		rect: tapRect{toggleX, balRow2Y, balToggleW, balRowH}, label: "ゲージ " + ariNashi(s.setup.Gauge),
+		rect: tapRect{balLeftX + balLeftW - balToggleW, balRow2Y, balToggleW, balRowH}, label: "ゲージ " + ariNashi(s.setup.Gauge),
 		selected: s.setup.Gauge, action: func() { s.setup.Gauge = !s.setup.Gauge },
 	})
 
@@ -544,27 +541,78 @@ func (s *BalanceScene) pages() [][]string {
 	return pages
 }
 
+// balTitle は、まちがいが無いときの題。
+const balTitle = "お試しモード"
+
+// balStatusX は、題の右に出す、読んだシートの時刻の左端。
+func balStatusX(title string, face text.Face) float64 {
+	return balLeftX + text.Advance(title, face) + 24
+}
+
+// hint は、2行目に出す、開いている画面の説明。
+func (s *BalanceScene) hint() (string, color.Color) {
+	party := fmt.Sprintf("味方 Lv%d 技%d  ", s.setup.Level, s.setup.SkillLv)
+	switch s.view {
+	case balViewSetup:
+		line, short := s.setup.spLine()
+		if short {
+			return line, uiColorDanger
+		}
+		return line, balColorSub
+	case balViewResult:
+		return s.result.Setup.summary(), balColorSub
+	case balViewTweak:
+		return s.tweakHint(), balColorSub
+	case balViewSkills:
+		return party + "技を押すと、敵が最初に使う技になります", balColorSub
+	case balViewParty:
+		return party + "枠のある技は、押すと1人と全員が変わります", balColorSub
+	case balViewSim:
+		if s.sweepRows() != nil {
+			return "行を押すと、そのレベルの内訳が出ます", balColorSub
+		}
+	case balViewDetail:
+		if m := s.detailSim; m != nil {
+			return fmt.Sprintf("Lv%dで%d回戦った、1戦の平均です", m.setup.Level, m.done), balColorSub
+		}
+		return "自分で戦った1回分です", balColorSub
+	}
+	return "", balColorSub
+}
+
+// hintW は、説明に使える幅。
+func (s *BalanceScene) hintW() float64 {
+	if s.showsChangesButton() {
+		return balChangesRect.x - balGridGap - balLeftX
+	}
+	return balReloadRect.x - balGridGap - balLeftX
+}
+
 func (s *BalanceScene) Draw(screen *ebiten.Image) {
 	screen.Fill(balColorBg)
 	face := s.game.FontFace(balFont)
 
-	title, titleColor := "お試しモード", uiColorSelect
+	title, titleColor := balTitle, uiColorSelect
 	switch {
 	case s.unsupported:
 		title, titleColor = "ゲームがまだできない効果があります", uiColorDanger
 	case len(s.problems) > 0:
 		title, titleColor = "シートを読めませんでした", uiColorDanger
 	}
-	drawText(screen, title, face, balLeftX, 6, titleColor)
+	drawText(screen, title, face, balLeftX, balTitleY, titleColor)
 	sub := s.status
 	if s.notice != "" {
 		sub = s.notice
 	}
-	statusW := 780.0 - balLeftX*2
-	if s.showsChangesButton() {
-		statusW = balChangesRect.x - balLeftX - balGridGap
+	statusX, statusEnd := balStatusX(title, face), balReloadRect.x-balGridGap
+	if len(s.problems) > 0 { // 「シートを読み直す」が無い
+		statusEnd = gameWidth - balLeftX
 	}
-	drawText(screen, fitText(sub, face, statusW), face, balLeftX, balStatusY, balColorSub)
+	drawText(screen, fitText(sub, face, statusEnd-statusX), face, statusX, balTitleY, balColorSub)
+	if len(s.problems) == 0 {
+		hint, clr := s.hint()
+		drawText(screen, fitText(hint, face, s.hintW()), face, balLeftX, balHintY, clr)
+	}
 
 	switch {
 	case len(s.problems) > 0:
@@ -613,7 +661,7 @@ func (s *BalanceScene) drawButton(screen *ebiten.Image, b balanceButton) {
 	case b.stats != nil:
 		y := cy - balFont/2
 		s.drawStatRow(screen, &balEnemyTable, b.label, b.stats, y, fg)
-		drawText(screen, "×", face, b.rect.x+b.rect.w-24, y, balColorSub)
+		drawText(screen, "×", face, b.rect.x+10, y, balColorSub)
 		return
 	case b.sub != "":
 		drawTextAligned(screen, b.sub, face, cx, cy+balLineH/2, balColorSub, text.AlignCenter, text.AlignCenter)
@@ -625,11 +673,13 @@ func (s *BalanceScene) drawButton(screen *ebiten.Image, b balanceButton) {
 // drawStatRow は能力表の1行を描く。数値は右にそろえる。
 func (s *BalanceScene) drawStatRow(screen *ebiten.Image, t *balStatTable, name string, stats []string, y float64, clr color.Color) {
 	face := s.game.FontFace(balFont)
-	drawText(screen, name, face, balLeftX+6, y, clr)
+	drawText(screen, name, face, balLeftX+t.nameX, y, clr)
 	for i, v := range stats {
 		drawTextAligned(screen, v, face, t.colX(i), y, clr, text.AlignEnd, text.AlignStart)
 	}
 }
+
+const balZakoHead = "このLvまでに"
 
 func (s *BalanceScene) drawSetup(screen *ebiten.Image) {
 	g := s.game
@@ -639,12 +689,10 @@ func (s *BalanceScene) drawSetup(screen *ebiten.Image) {
 	drawText(screen, "技のレベル", face, balLeftX, balRow2Y+rowTextY, uiColorText)
 	drawTextAligned(screen, fmt.Sprint(s.setup.Level), g.FontFace(balFontBig), balControlX+2*balStepW+(balStepW-balGridGap)/2, balRow1Y+balRowH/2, uiColorSelect, text.AlignCenter, text.AlignCenter)
 
-	if line, short := s.setup.spLine(); line != "" {
-		clr := color.Color(balColorSub)
-		if short {
-			clr = uiColorDanger
+	if line := s.setup.zakoLine(); line != "" { // レベルのボタンの右の、空いている所
+		for i, l := range []string{balZakoHead, line} {
+			drawTextAligned(screen, l, face, balLeftX+balLeftW, balRow1Y+1+float64(i)*22, balColorSub, text.AlignEnd, text.AlignStart)
 		}
-		drawText(screen, line, face, balSPX, 6, clr)
 	}
 
 	// 味方の能力。技を上げた分も足した、戦闘で実際に使う値を出す。
@@ -671,7 +719,8 @@ func (s *BalanceScene) drawSetup(screen *ebiten.Image) {
 	if s.setup.Zone != nil {
 		label = "この中の" + s.setup.Zone.countLabel()
 	}
-	s.drawStatRow(screen, &balEnemyTable, label, balEnemyTable.labels, balLineupY, balColorSub)
+	drawText(screen, label, face, balLeftX, balLineupY, balColorSub)
+	s.drawStatRow(screen, &balEnemyTable, "", balEnemyTable.labels, balLineupY, balColorSub)
 }
 
 func (s *BalanceScene) drawProblems(screen *ebiten.Image) {
@@ -715,8 +764,6 @@ func (s *BalanceScene) drawResult(screen *ebiten.Image) {
 	face := g.FontFace(balFont)
 	drawText(screen, "時間 "+minSec(r.Seconds), face, 184, 70, uiColorText)
 	drawText(screen, fmt.Sprintf("味方全体の残りHP %d％", percent(r.PartyHPRatio)), face, 184, 98, uiColorText)
-	drawText(screen, fmt.Sprintf("レベル %d  技のレベル %d", r.Setup.Level, r.Setup.SkillLv), face, 500, 70, balColorSub)
-	drawText(screen, fmt.Sprintf("ゲージ %s  アイテム %s", ariNashi(r.Setup.Gauge), ariNashi(r.Setup.Items)), face, 500, 98, balColorSub)
 
 	// 前の戦闘の割合を右端に並べる。敵は、同じ顔ぶれのときだけ。
 	prev := s.prevResult
@@ -739,9 +786,6 @@ func (s *BalanceScene) drawResult(screen *ebiten.Image) {
 			before(prev.EnemyHP[i], prev.EnemyMaxHP[i], y)
 		}
 		y += balResultRowH
-	}
-	if extra := r.Setup.tweakLabel(); extra != "" {
-		drawText(screen, fitText(extra, face, gameWidth-balLeftX*2), face, balLeftX, 428, balColorSub)
 	}
 	if prev != nil {
 		line := fmt.Sprintf("前回 %s %s 残りHP %d％  %s", outcomeLabel(prev.Outcome), minSec(prev.Seconds), percent(prev.PartyHPRatio), prev.Setup.summary())

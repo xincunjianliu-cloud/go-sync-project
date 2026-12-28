@@ -10,7 +10,7 @@ import (
 // (BattleScene.step)で、味方の行動だけをここで決める。
 
 // balanceSimCounts は選べるくり返しの回数。
-var balanceSimCounts = []int{100, 300, 1000}
+var balanceSimCounts = []int{100, 1000}
 
 // balanceSimMaxSteps は1回の戦闘を打ち切るフレーム数(戦闘の中の20分)。
 const balanceSimMaxSteps = 20 * 60 * 60

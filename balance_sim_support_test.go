@@ -155,10 +155,7 @@ func TestSimNotesFit(t *testing.T) {
 			t.Errorf("「%s」が回数のボタンにかかる(%.0f)", l, left-right)
 		}
 	}
-	// 内訳の上の、レベル・見出し・味方それぞれの割合。
-	if end := balDetailLevelX + max(text.Advance("Lv50", face), text.Advance("1000回", face)); end > balDetailLabelX-4 {
-		t.Errorf("内訳のレベルが見出しにかかる(%.0f)", end)
-	}
+	// 内訳の上の、見出しと味方それぞれの割合。
 	edge := balDetailLabelX + text.Advance("残りHP", face)
 	for i, name := range PlayerNames {
 		if left := detailPartyX(i) - text.Advance(name+"100％", face); left < edge+4 {
@@ -217,7 +214,7 @@ func TestShownSweeps(t *testing.T) {
 	}
 	a1 := run()
 	check("1回目", a1, nil)
-	s.setup.SimCount, s.setup.Level = 300, 20
+	s.setup.SimCount, s.setup.Level = 1000, 20
 	check("回数とレベルだけ変えた", a1, nil)
 	s.setup.SimCount, s.setup.Level = 100, 10
 	s.setup.Tweaks = map[string]enemyTweak{b: {HP: 50}}

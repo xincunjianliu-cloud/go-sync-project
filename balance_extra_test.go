@@ -220,6 +220,51 @@ func TestSPEarnedBelowLowestEnemy(t *testing.T) {
 	}
 }
 
+// レベルまでに倒すザコの数は、そのレベルまでのザコの経験値の平均で数える。
+func TestZakoNeeded(t *testing.T) {
+	keepStatTables(t)
+	EnemyDatabase = []EnemyStats{{Lv: 5, Exp: 20}, {Lv: 5, Exp: 40}, {Lv: 9, Exp: 90}, {Lv: 5}}
+	for i := range PlayerExpToNextByLevel {
+		PlayerExpToNextByLevel[i] = 50
+	}
+	for lv, want := range map[int]int{
+		1:  0,
+		2:  2,  // 50÷30。ザコよりレベルが低くても、いちばん低いザコで数える
+		8:  12, // 350÷30
+		9:  8,  // 400÷50
+		50: 49, // 2450÷50
+	} {
+		b := testSetup(lv, 1)
+		if got := b.zakoNeeded(); got != want {
+			t.Errorf("Lv%d = %d体, want %d体", lv, got, want)
+		}
+	}
+	EnemyDatabase[2].Exp = 3 // 2450÷21=116.7
+	b := testSetup(50, 1)
+	if got := b.zakoLine(); got != "ザコ約120体" {
+		t.Errorf("100体より多いとき = %q", got)
+	}
+	EnemyDatabase = nil
+	if got := b.zakoLine(); got != "" {
+		t.Errorf("ザコがいないとき = %q", got)
+	}
+}
+
+// 今のシートの数値で、どのレベルでも、数がレベルのボタンにかからない。
+func TestZakoLineFits(t *testing.T) {
+	g := gameWithFont(t)
+	face := g.FontFace(balFont)
+	edge := balControlX + 5*balStepW - balGridGap // 「+5」のボタンの右端
+	for lv := 1; lv <= maxPlayerLevel; lv++ {
+		b := testSetup(lv, 1)
+		for _, l := range []string{balZakoHead, b.zakoLine()} {
+			if left := balLeftX + balLeftW - text.Advance(l, face); left < edge+4 {
+				t.Errorf("Lv%d: 「%s」がボタンにかかる(%.0f)", lv, l, left)
+			}
+		}
+	}
+}
+
 // 足した画面の字とボタンも、収まって重ならない。
 func TestBalanceExtraViewsFit(t *testing.T) {
 	g := gameWithFont(t)
@@ -269,9 +314,8 @@ func TestBalanceExtraViewsFit(t *testing.T) {
 							t.Errorf("「%s」「%s」が次の列にかかる(%.0f)", r.Name, partyNote(r), end)
 						}
 						for _, c := range r.Levels {
-							top, bottom := c.lines()
-							if max(width(top), width(bottom)) > balPartyColW-16 {
-								t.Errorf("%s %s: 「%s」「%s」が長すぎる", key, r.Name, top, bottom)
+							if width(c.label()) > balPartyColW-16 {
+								t.Errorf("%s %s: 「%s」が長すぎる", key, r.Name, c.label())
 							}
 						}
 					}

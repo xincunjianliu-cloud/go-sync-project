@@ -77,17 +77,17 @@ func TestBalanceStatColumnsFit(t *testing.T) {
 			}
 		}
 		for _, name := range list {
-			if end := balLeftX + 6 + text.Advance(name, face); end > table.colX(0)-text.Advance("9999", face) {
+			if end := balLeftX + table.nameX + text.Advance(name, face); end > table.colX(0)-text.Advance("9999", face) {
 				t.Errorf("「%s」がHPの数値に重なる", name)
 			}
 		}
 	}
-	if right := balPartyTable.colX(len(balPartyTable.labels) - 1); right > balLeftX+balLeftW {
-		t.Errorf("味方の能力表の右端%vがはみ出す", right)
+	party, enemy := balPartyTable.colX(len(balPartyTable.labels)-1), balEnemyTable.colX(len(balEnemyTable.labels)-1)
+	if party != enemy || party > balLeftX+balLeftW-6 {
+		t.Errorf("能力表の右端がそろっていないか、はみ出す(味方%v, 敵%v)", party, enemy)
 	}
-	// 敵の行の右端には、外すための「×」がある。
-	if right := balEnemyTable.colX(len(balEnemyTable.labels) - 1); right > balLeftX+balLeftW-28 {
-		t.Errorf("敵の能力表の右端%vが「×」に重なる", right)
+	if end := balLeftX + 10 + text.Advance("×", face); end > balLeftX+balEnemyTable.nameX {
+		t.Errorf("「×」が敵の名前に重なる(%.0f)", end)
 	}
 }
 
@@ -97,7 +97,7 @@ func TestBalanceStatusFits(t *testing.T) {
 	g := gameWithFont(t)
 	face := g.FontFace(balFont)
 	s := &BalanceScene{game: g, setup: balanceSetup{Level: 1, SkillLv: 1}}
-	limit := s.buttons()[0].rect.x - balLeftX
+	limit := balReloadRect.x - balGridGap - balStatusX(balTitle, face)
 	check := func() {
 		t.Helper()
 		if w := text.Advance(s.status, face); w > limit {
@@ -117,9 +117,37 @@ func TestBalanceStatusFits(t *testing.T) {
 	d.Enemies[0].HP++
 	s.finishReload(balanceLoad{data: d})
 	check()
+	d.Enemies[0].HP--
+	s.finishReload(balanceLoad{data: d})
+	check()
+	if !strings.Contains(s.status, "前の数値に戻りました") {
+		t.Errorf("status = %q", s.status)
+	}
 	s.loadedAt = time.Now()
 	s.finishReload(balanceLoad{err: errors.New("offline")})
 	check()
+}
+
+// 2行目の説明は、どの画面でも「全部見る」のボタンにかからない。
+func TestBalanceHintFits(t *testing.T) {
+	g := gameWithFont(t)
+	face := g.FontFace(balFont)
+	setup := testSetup(maxPlayerLevel, maxSkillLevel, "boss_4")
+	setup.Gauge = true
+	s := &BalanceScene{game: g, setup: setup, changes: []string{"変わった"}, tweakParty: true, sweep: newBalanceSweep(setup)}
+	s.sweep.Sims[0].done = 1000
+	s.result = &balanceResult{Setup: setup}
+	check := func(v balView, m *balanceSim) {
+		t.Helper()
+		s.view, s.detailSim = v, m
+		if hint, _ := s.hint(); hint == "" || text.Advance(hint, face) > s.hintW() {
+			t.Errorf("画面%d: 「%s」の幅%.0f, 入るのは%.0f", v, hint, text.Advance(hint, face), s.hintW())
+		}
+	}
+	for _, v := range []balView{balViewSetup, balViewResult, balViewTweak, balViewSkills, balViewParty, balViewSim, balViewDetail} {
+		check(v, nil)
+	}
+	check(balViewDetail, &balanceSim{setup: setup, done: 1000})
 }
 
 // まちがいが多いときは入るだけ出して、残りは件数にする。

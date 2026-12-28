@@ -344,7 +344,6 @@ type balanceSetup struct {
 	Level   int      `json:"level"`
 	SkillLv int      `json:"skill_lv"` // 覚えている技すべてのレベル
 	Gauge   bool     `json:"gauge"`    // シナジーゲージが使える(ボス1を倒した後)か
-	Items   bool     `json:"items"`    // アイテムを持って戦うか
 	Enemies []string `json:"enemies"`  // 敵の名前。ボス戦は"boss_N"が1つだけ
 	// Zone はマップの「敵が出る場所」。選んでいれば、戦うたびにここから敵を
 	// 選び直し、Enemiesは出る敵の種類になる。nilなら、Enemiesの全員と戦う。
@@ -365,7 +364,7 @@ type balanceSetup struct {
 	SweepStep int  `json:"sweep_step"` // 自動で戦うときの、レベルの間隔
 }
 
-// balanceItemCount は「アイテム あり」のとき、全種類を何個ずつ持つか。
+// balanceItemCount は、全種類のアイテムを何個ずつ持って始まるか。
 const balanceItemCount = 5
 
 const balanceSetupPath = "balance_test.json"
@@ -515,9 +514,6 @@ func (b *balanceSetup) summaryNoLevel() string {
 	if b.Gauge {
 		parts = append(parts, "ゲージ")
 	}
-	if b.Items {
-		parts = append(parts, "アイテム")
-	}
 	if b.Zone != nil {
 		parts = append(parts, b.Zone.Place+b.Zone.countLabel())
 	} else {
@@ -598,10 +594,8 @@ func (g *Game) applyBalanceParty(setup balanceSetup) {
 		g.PlayerHP[i] = g.PlayerMaxHP[i]
 		g.PlayerMP[i] = g.PlayerMaxMP[i]
 	}
-	if setup.Items {
-		for _, def := range ItemDatabase {
-			g.AddItem(def.ID, balanceItemCount)
-		}
+	for _, def := range ItemDatabase {
+		g.AddItem(def.ID, balanceItemCount)
 	}
 }
 

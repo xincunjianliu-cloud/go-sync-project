@@ -305,11 +305,8 @@ func (s *BalanceScene) drawSim(screen *ebiten.Image) {
 		}
 		return
 	}
-	now, before := s.shownSweeps()
-	if before != nil && sweepSummary(before.Sims[0].setup) != summary {
+	if _, before := s.shownSweeps(); before != nil && sweepSummary(before.Sims[0].setup) != summary {
 		line("前回 "+sweepSummary(before.Sims[0].setup), balSweepPrevY, balColorSub)
-	} else if now != nil {
-		line("行を押すと、そのレベルの内訳が出ます", balSweepPrevY, balColorSub)
 	}
 	var changes [][3]simChange
 	hasPrev := false

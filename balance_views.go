@@ -93,7 +93,7 @@ func (s *BalanceScene) moveSkillEnemy(step int) {
 }
 
 // skillTableColX は味方iの列の右端。
-func skillTableColX(i int) float64 { return 596 + float64(i)*112 }
+func skillTableColX(i int) float64 { return 531 + float64(i)*135 }
 
 const (
 	balSkillNameX   = balLeftX + 10
@@ -149,9 +149,9 @@ func (s *BalanceScene) drawSkillRow(screen *ebiten.Image, r enemySkillRow, y flo
 		case r.ToOne:
 			label, clr = "HP1に", uiColorDanger
 		case !r.Harmless:
-			p := r.percentOfMax(i, s.setup.partyStats(i))
-			label, clr = fmt.Sprintf("%d％", p), uiColorText
-			if p >= 100 {
+			st := s.setup.partyStats(i)
+			label, clr = r.damageText(i, st), uiColorText
+			if r.percentOfMax(i, st) >= 100 {
 				clr = uiColorDanger
 			}
 		}
@@ -159,14 +159,19 @@ func (s *BalanceScene) drawSkillRow(screen *ebiten.Image, r enemySkillRow, y flo
 	}
 }
 
+// skillHead は味方iの列の見出し。減る数と比べられるように、最大HPも出す。
+func (s *BalanceScene) skillHead(i int) string {
+	return fmt.Sprintf("%s HP%d", PlayerNames[i], s.setup.partyStats(i).HP)
+}
+
+const balSkillHint = "1回で減るHP (最大HPの何％か)"
+
 func (s *BalanceScene) drawSkills(screen *ebiten.Image) {
 	face := s.game.FontFace(balFont)
 	s.drawEnemyPick(screen)
-	drawText(screen, fmt.Sprintf("味方 Lv%d 技%d", s.setup.Level, s.setup.SkillLv), face, balLeftX+410, balRow1Y+2, balColorSub)
-	drawText(screen, "押すと最初に使う技になります", face, balLeftX+410, balRow1Y+24, balColorSub)
-	drawText(screen, "1回で減るHP", face, balSkillNameX, balTableHeadY, balColorSub)
+	drawText(screen, balSkillHint, face, balSkillNameX, balTableHeadY, balColorSub)
 	for i := range partySize {
-		drawTextAligned(screen, PlayerNames[i], face, skillTableColX(i), balTableHeadY, balColorSub, text.AlignEnd, text.AlignStart)
+		drawTextAligned(screen, s.skillHead(i), face, skillTableColX(i), balTableHeadY, balColorSub, text.AlignEnd, text.AlignStart)
 	}
 }
 
@@ -271,26 +276,21 @@ func (s *BalanceScene) detailButtons() []balanceButton {
 
 const (
 	balDetailActionX = 190.0
-	balDetailUsesX   = 500.0
-	balDetailDamageX = 610.0
-	balDetailShareX  = 700.0
-	balDetailHealX   = 810.0
+	balDetailUsesX   = 540.0
+	balDetailDamageX = 680.0
+	balDetailShareX  = 800.0
+	balDetailHealX   = gameWidth - balLeftX
 )
 
 // detailPartyX は、内訳の上に出す味方iの欄の右端。
-func detailPartyX(i int) float64 { return gameWidth - balLeftX - float64(partySize-1-i)*118 }
+func detailPartyX(i int) float64 { return gameWidth - balLeftX - float64(partySize-1-i)*130 }
 
-const (
-	balDetailLevelX = 316.0
-	balDetailLabelX = 392.0
-)
+const balDetailLabelX = 330.0
 
 // drawDetailParty は、自動で戦った後の味方それぞれの残りHPと、倒れて終わった割合。
 func (s *BalanceScene) drawDetailParty(screen *ebiten.Image, m *balanceSim) {
 	face := s.game.FontFace(balFont)
 	const y1, y2 = balRow1Y + 1, balRow1Y + 23
-	drawText(screen, fmt.Sprintf("Lv%d", m.setup.Level), face, balDetailLevelX, y1, uiColorSelect)
-	drawText(screen, fmt.Sprintf("%d回", m.done), face, balDetailLevelX, y2, balColorSub)
 	drawText(screen, "残りHP", face, balDetailLabelX, y1, balColorSub)
 	drawText(screen, "倒れた", face, balDetailLabelX, y2, balColorSub)
 	n := float64(max(m.decided(), 1))
@@ -313,17 +313,15 @@ func (s *BalanceScene) drawDetail(screen *ebiten.Image) {
 		drawTextAligned(screen, str, face, x, y, clr, text.AlignEnd, text.AlignStart)
 	}
 	rows, runs := s.detailRows()
-	action := "行動"
 	if s.detailSim != nil {
 		s.drawDetailParty(screen, s.detailSim)
-		action = "行動(1戦の平均)"
 	}
 	total := 0
 	for _, r := range rows {
 		total += r.damage
 	}
 	drawText(screen, "だれ", face, balLeftX, balTableHeadY, balColorSub)
-	drawText(screen, action, face, balDetailActionX, balTableHeadY, balColorSub)
+	drawText(screen, "行動", face, balDetailActionX, balTableHeadY, balColorSub)
 	right("使った回数", balDetailUsesX, balTableHeadY, balColorSub)
 	right("ダメージ", balDetailDamageX, balTableHeadY, balColorSub)
 	right("割合", balDetailShareX, balTableHeadY, balColorSub)

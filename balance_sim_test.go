@@ -391,7 +391,7 @@ func TestBalanceViewsFit(t *testing.T) {
 				t.Errorf("敵の技: 「%s」が次の列にかかる", r.Name)
 			}
 			for i := range partySize {
-				label := fmt.Sprintf("%d％", r.percentOfMax(i, s.setup.partyStats(i)))
+				label := r.damageText(i, s.setup.partyStats(i))
 				left := skillTableColX(i) - text.Advance(label, face)
 				edge := balSkillTargetX + text.Advance(r.target(), face)
 				if i > 0 {
@@ -403,13 +403,15 @@ func TestBalanceViewsFit(t *testing.T) {
 			}
 		}
 	}
-	line, _ := testSetupPtr(maxPlayerLevel, maxSkillLevel).spLine()
-	if end := balSPX + text.Advance(line, face); end > s.buttons()[0].rect.x-8 {
-		t.Errorf("SPの目安が右上のボタンにかかる(%.0f)", end)
+	s.setup.Level = maxPlayerLevel // 最大HPがいちばん大きくなる
+	edge := balSkillNameX + text.Advance(balSkillHint, face)
+	for i := range partySize {
+		if left := skillTableColX(i) - text.Advance(s.skillHead(i), face); left < edge+4 {
+			t.Errorf("敵の技: 見出し「%s」が左にかかる", s.skillHead(i))
+		}
+		edge = skillTableColX(i)
 	}
-}
-
-func testSetupPtr(level, skillLv int) *balanceSetup {
-	b := testSetup(level, skillLv)
-	return &b
+	if end, left := balSkillNameX+text.Advance(balPartySkillHint, face), partyColX(0)-text.Advance("技Lv1", face); left < end+4 {
+		t.Errorf("味方の技: 見出しが「技Lv1」にかかる(%.0f)", end)
+	}
 }

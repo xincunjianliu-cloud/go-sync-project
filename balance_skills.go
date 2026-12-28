@@ -3,6 +3,7 @@ package main
 import (
 	"cmp"
 	"fmt"
+	"math"
 	"slices"
 )
 
@@ -38,6 +39,11 @@ func (r enemySkillRow) target() string {
 // 1%より小さくても1にする。
 func (r enemySkillRow) percentOfMax(i int, st PlayerStats) int {
 	return max(r.Damage[i]*100/max(st.HP, 1), 1)
+}
+
+// damageText は味方iの1マス。減るHPの数と、かっこの中に最大HPの何%か。
+func (r enemySkillRow) damageText(i int, st PlayerStats) string {
+	return fmt.Sprintf("%d (%d％)", r.Damage[i], r.percentOfMax(i, st))
 }
 
 // enemySkillRows は、eの通常攻撃と技を、今の条件の味方に当てたときの行。
@@ -96,24 +102,62 @@ func (b *balanceSetup) spLine() (line string, short bool) {
 	return fmt.Sprintf("技のレベル%dに必要なSP %d (Lv%dまでにザコから約%d〜%d)", b.SkillLv, need, b.Level, lo, hi), need > hi
 }
 
-// spEarned は、ザコ戦だけでこのレベルになるまでにもらえるSPの、少ない場合と
-// 多い場合の目安。そのレベルまでのザコの、経験値1あたりのSPから出す。まだどの
-// ザコよりもレベルが低ければ、いちばん低いザコで数える。
-func (b *balanceSetup) spEarned() (lo, hi int) {
+// expNeeded は、Lv1からこのレベルになるまでにいる経験値。
+func (b *balanceSetup) expNeeded() int {
 	exp := 0
 	for _, n := range PlayerExpToNextByLevel[:b.Level-1] {
 		exp += n
 	}
-	limit := b.Level
-	if len(EnemyDatabase) > 0 {
-		lowest := slices.MinFunc(EnemyDatabase, func(a, b EnemyStats) int { return cmp.Compare(a.Lv, b.Lv) })
-		limit = max(limit, lowest.Lv)
+	return exp
+}
+
+// zakoUpToLevel は、このレベルまでの、経験値をくれるザコ。まだどのザコよりも
+// レベルが低ければ、いちばん低いザコ。
+func (b *balanceSetup) zakoUpToLevel() []EnemyStats {
+	if len(EnemyDatabase) == 0 {
+		return nil
 	}
-	first := true
+	lowest := slices.MinFunc(EnemyDatabase, func(a, b EnemyStats) int { return cmp.Compare(a.Lv, b.Lv) })
+	limit := max(b.Level, lowest.Lv)
+	var out []EnemyStats
 	for _, e := range EnemyDatabase {
-		if e.Lv > limit || e.Exp <= 0 {
-			continue
+		if e.Lv <= limit && e.Exp > 0 {
+			out = append(out, e)
 		}
+	}
+	return out
+}
+
+// zakoNeeded は、このレベルになるまでに倒すザコの数の目安。zakoUpToLevelを
+// 同じ数ずつ倒したとして数える。ボスの経験値は入れない。100体からは10体きざみ。
+func (b *balanceSetup) zakoNeeded() int {
+	zako, sum := b.zakoUpToLevel(), 0
+	for _, e := range zako {
+		sum += e.Exp
+	}
+	if sum == 0 {
+		return 0
+	}
+	n := float64(b.expNeeded()*len(zako)) / float64(sum)
+	if n >= 100 {
+		return int(math.Round(n/10)) * 10
+	}
+	return int(math.Ceil(n))
+}
+
+// zakoLine は、レベルの横に出す目安。Lv1なら空。
+func (b *balanceSetup) zakoLine() string {
+	if n := b.zakoNeeded(); n > 0 {
+		return fmt.Sprintf("ザコ約%d体", n)
+	}
+	return ""
+}
+
+// spEarned は、ザコ戦だけでこのレベルになるまでにもらえるSPの、少ない場合と
+// 多い場合の目安。そのレベルまでのザコの、経験値1あたりのSPから出す。
+func (b *balanceSetup) spEarned() (lo, hi int) {
+	exp, first := b.expNeeded(), true
+	for _, e := range b.zakoUpToLevel() {
 		sp := exp * e.SP / e.Exp
 		if first {
 			lo, hi, first = sp, sp, false

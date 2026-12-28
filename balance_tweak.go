@@ -326,7 +326,6 @@ func (s *BalanceScene) tweakHint() string {
 
 func (s *BalanceScene) drawTweak(screen *ebiten.Image) {
 	face := s.game.FontFace(balFont)
-	drawText(screen, s.tweakHint(), face, balSPX, 6, balColorSub)
 	rows := s.shownTweakRows()
 	if len(rows) == 0 {
 		drawText(screen, "条件の画面で、戦う相手を選んでください", face, balLeftX, balTweakRowY, balColorSub)

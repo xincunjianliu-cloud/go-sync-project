@@ -188,9 +188,6 @@ func TestPartyTweakViewFits(t *testing.T) {
 	if last := tweakRowRect(len(partyTweakStats)-1, 0, 1); last.y+last.h > balFightY-4 {
 		t.Error("最後の行が下のボタンにかかる")
 	}
-	if end := balSPX + text.Advance(s.tweakHint(), g.FontFace(balFont)); end > s.buttons()[0].rect.x-8 {
-		t.Errorf("数字の見方が右上のボタンにかかる(%.0f)", end)
-	}
 }
 
 // 戦った後で画面の数字を変えても、結果に残った条件は変わらない。

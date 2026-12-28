@@ -9,8 +9,8 @@ import (
 	"github.com/hajimehoshi/ebiten/v2/text/v2"
 )
 
-// お試しモードの「味方の技」: 味方の技を選んだ敵に1回使ったときのダメージと
-// 使うMPを、技のレベルごとに並べる。計算は戦闘と同じ処理で、ゲージ・強化・
+// お試しモードの「味方の技」: 味方の技を選んだ敵に1回使ったときのダメージを、
+// 技のレベルごとに並べる。計算は戦闘と同じ処理で、ゲージ・強化・
 // 弱体・会心・ばらつき(±10%)は入れない。
 
 // partySkillCell は、技の1つのレベルの強さ。
@@ -19,7 +19,6 @@ type partySkillCell struct {
 	Percent int    // ダメージが敵の最大HPの何%か
 	Heal    bool   // Amountは回復
 	Text    string // ダメージも回復も無い技の、主な効果
-	MP      int    // 使うMP
 }
 
 // partySkillRow は技1つ。1行目はいつも「たたかう」で、Levelsは1つだけ。
@@ -56,7 +55,7 @@ func (b *balanceSetup) partySkillRows(enemy string, who int, all bool) []partySk
 		for _, data := range sk.Levels {
 			isAll := data.Target == TargetAll || data.Target == TargetBoth && all
 			row.Both = row.Both || data.Target == TargetBoth
-			c := partySkillCell{MP: data.MPCost}
+			var c partySkillCell
 			heal := data.HealMultiplierSingle
 			if isAll {
 				heal = data.HealMultiplierAll
@@ -184,20 +183,15 @@ func partyNote(r partySkillRow) string {
 	return r.Target
 }
 
-// lines は1マスの上の行(強さ)と、下の行(使うMP)。
-func (c partySkillCell) lines() (top, bottom string) {
+// label は1マスの字。
+func (c partySkillCell) label() string {
 	switch {
 	case c.Text != "":
-		top = c.Text
+		return c.Text
 	case c.Heal:
-		top = fmt.Sprintf("回復 %d", c.Amount)
-	default:
-		top = fmt.Sprintf("%d (%d％)", c.Amount, c.Percent)
+		return fmt.Sprintf("回復 %d", c.Amount)
 	}
-	if c.MP > 0 {
-		bottom = fmt.Sprintf("MP%d", c.MP)
-	}
-	return top, bottom
+	return fmt.Sprintf("%d (%d％)", c.Amount, c.Percent)
 }
 
 // partyColX は、技のレベルlv(0から)の列の右端。
@@ -205,7 +199,8 @@ func partyColX(lv int) float64 { return balPartyFirstX + float64(lv+1)*balPartyC
 
 func (s *BalanceScene) drawPartyRow(screen *ebiten.Image, i int, r partySkillRow) {
 	face := s.game.FontFace(balFont)
-	y1 := partyRowRect(i).y + 1
+	rect := partyRowRect(i)
+	y1 := rect.y + 1
 	y2 := y1 + 21
 	clr, sub := color.Color(uiColorText), color.Color(balColorSub)
 	if r.Unlock > 0 {
@@ -214,20 +209,20 @@ func (s *BalanceScene) drawPartyRow(screen *ebiten.Image, i int, r partySkillRow
 	drawText(screen, r.Name, face, balSkillNameX, y1, clr)
 	drawText(screen, partyNote(r), face, balSkillNameX, y2, sub)
 	for lv, c := range r.Levels {
-		top, bottom := c.lines()
-		topClr := clr
+		cellClr := clr
 		if c.Percent >= 100 && r.Unlock == 0 {
-			topClr = uiColorSelect
+			cellClr = uiColorSelect
 		}
-		drawTextAligned(screen, top, face, partyColX(lv), y1, topClr, text.AlignEnd, text.AlignStart)
-		drawTextAligned(screen, bottom, face, partyColX(lv), y2, sub, text.AlignEnd, text.AlignStart)
+		drawTextAligned(screen, c.label(), face, partyColX(lv), rect.y+(rect.h-balFont)/2, cellClr, text.AlignEnd, text.AlignStart)
 	}
 }
+
+const balPartySkillHint = "ダメージ (敵の最大HPの何％か)"
 
 func (s *BalanceScene) drawPartySkills(screen *ebiten.Image) {
 	face := s.game.FontFace(balFont)
 	s.drawEnemyPick(screen)
-	drawText(screen, fmt.Sprintf("味方 Lv%d 技%d", s.setup.Level, s.setup.SkillLv), face, balSkillNameX, balTableHeadY, balColorSub)
+	drawText(screen, balPartySkillHint, face, balSkillNameX, balTableHeadY, balColorSub)
 	for lv := range maxSkillLevel {
 		clr := color.Color(balColorSub)
 		if s.setup.SkillLv == lv+1 {
