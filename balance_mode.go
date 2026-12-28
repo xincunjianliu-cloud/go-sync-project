@@ -357,7 +357,7 @@ type balanceSetup struct {
 
 	SimCount  int  `json:"sim_count"`  // 自動でくり返す回数
 	SimSkills bool `json:"sim_skills"` // 自動で戦うとき、技も使うか
-	SweepStep int  `json:"sweep_step"` // 「レベルごと」で調べるレベルの間隔
+	SweepStep int  `json:"sweep_step"` // 自動で戦うときの、レベルの間隔
 }
 
 // balanceItemCount は「アイテム あり」のとき、全種類を何個ずつ持つか。

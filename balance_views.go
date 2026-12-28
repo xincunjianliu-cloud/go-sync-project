@@ -10,8 +10,8 @@ import (
 	"github.com/hajimehoshi/ebiten/v2/text/v2"
 )
 
-// お試しモードの、条件と結果のほかの画面: 敵の技・自動でくり返す・技ごとの
-// 内訳・変わった数値。
+// お試しモードの、条件と結果のほかの画面: 敵の技・変わった数値・技ごとの内訳。
+// 自動で戦う画面は balance_sweep.go。
 
 const (
 	balTableHeadY = 116.0
@@ -22,10 +22,6 @@ const (
 
 	balDetailRows = 11
 	balDetailRowH = 29.0
-
-	balSimTextY = 172.0
-	balSimRowH  = 26.0
-	balSimNoteY = balSimTextY + balSimRowH*(partySize+1) + 12
 
 	// balSimBudget は、自動のくり返しを1フレームに進める時間。1/60秒より短くして、
 	// 途中でも画面とボタンが動くようにする。
@@ -174,193 +170,6 @@ func (s *BalanceScene) drawSkills(screen *ebiten.Image) {
 	}
 }
 
-// ---- 自動でくり返す ----
-
-// shownSims は、「自動で戦う」に出す今回と前回。今回は、今の条件と同じ条件で戦った
-// 結果だけ。前回は、同じ相手と戦った中でいちばん新しいもの。無ければnil。
-func (s *BalanceScene) shownSims() (now, before *balanceSim) {
-	setup := s.setup.snapshot()
-	past := []*balanceSim{s.sim, s.prevSim}
-	if s.sim != nil && s.sim.setup.Level == setup.Level && s.sim.setup.sameFight(setup) {
-		now, past = s.sim, past[1:]
-	}
-	for _, m := range past {
-		if m != nil && m.done > 0 && m.setup.sameEnemies(setup) {
-			return now, m
-		}
-	}
-	return now, nil
-}
-
-func (s *BalanceScene) startSim() {
-	if s.cannotFight() {
-		return
-	}
-	s.setup.save()
-	switch now, before := s.shownSims(); {
-	case now != nil && now.done > 0:
-		s.prevSim = now
-	case before != nil:
-		s.prevSim = before
-	case s.sim != nil && s.sim.done > 0: // 別の相手の結果も、選び直せば見られるように残す
-		s.prevSim = s.sim
-	}
-	s.sim = newBalanceSim(s.setup)
-	s.simRunning = true
-}
-func (s *BalanceScene) simButtons() []balanceButton {
-	start := balanceButton{rect: bottomRect(0, 4), label: "始める", strong: true, disabled: s.cannotFight(), action: s.startSim}
-	if s.simRunning {
-		start.label, start.disabled, start.action = "止める", false, s.stopRunning
-	}
-	now, _ := s.shownSims()
-	return append(s.simOptionButtons(),
-		start,
-		balanceButton{rect: bottomRect(1, 4), label: "レベルごとの表", disabled: s.simRunning, action: s.open(balViewSweep)},
-		balanceButton{rect: bottomRect(2, 4), label: "技ごとの内訳", disabled: now == nil || now.done == 0 || s.simRunning, action: s.openDetail},
-		balanceButton{rect: bottomRect(3, 4), label: "条件の画面へ", action: func() {
-			s.stopRunning()
-			s.open(balViewSetup)()
-		}})
-}
-
-// simOptionButtons は、自動の戦闘の味方の動きと回数。「レベルごと」と共通。
-func (s *BalanceScene) simOptionButtons() []balanceButton {
-	out := []balanceButton{
-		{rect: tapRect{120, balRow1Y, 150, balRowH}, label: "たたかうだけ", selected: !s.setup.SimSkills, disabled: s.running(),
-			action: func() { s.setup.SimSkills = false }},
-		{rect: tapRect{278, balRow1Y, 150, balRowH}, label: "技も使う", selected: s.setup.SimSkills, disabled: s.running(),
-			action: func() { s.setup.SimSkills = true }},
-	}
-	for i, n := range balanceSimCounts {
-		out = append(out, balanceButton{
-			rect: tapRect{530 + float64(i)*98, balRow1Y, 90, balRowH}, label: fmt.Sprintf("%d回", n),
-			selected: s.setup.SimCount == n, disabled: s.running(), action: func() { s.setup.SimCount = n },
-		})
-	}
-	return out
-}
-
-// simCells は自動のくり返しの結果を、画面の左の表の行にする。
-func (m *balanceSim) simCells() []string {
-	if m == nil || m.done == 0 {
-		return nil
-	}
-	n := float64(m.done)
-	cells := []string{fmt.Sprintf("%d％", percent(float64(m.wins)/n)), minSec(m.seconds / n)}
-	if m.decided() == 0 {
-		return append(cells, "－", fmt.Sprintf("%d回", m.timeouts))
-	}
-	return append(cells, fmt.Sprintf("%d％", percent(m.hpSum/float64(m.decided()))), fmt.Sprintf("%d回", m.timeouts))
-}
-
-// balSimNote は、結果の下に出す説明。
-const balSimNote = "残りHPは、負けた戦いを0％として数えます。色の付いた数字は、たまたまではなさそうな差です。"
-
-// balSimLabels は表の行の名前。最後の行は、決着のつかない戦いがあったときだけ出す。
-var balSimLabels = []string{"勝った割合", "平均の時間", "残りHPの平均", "20分で終わらず"}
-
-// simLabels は、今回と前回の結果で出す行。
-func simLabels(now, before *balanceSim) []string {
-	for _, m := range []*balanceSim{now, before} {
-		if m != nil && m.timeouts > 0 {
-			return balSimLabels
-		}
-	}
-	return balSimLabels[:len(balSimLabels)-1]
-}
-func (s *BalanceScene) drawSimOptions(screen *ebiten.Image) {
-	face := s.game.FontFace(balFont)
-	const rowTextY = (balRowH - balFont) / 2
-	drawText(screen, "味方の動き", face, balLeftX, balRow1Y+rowTextY, uiColorText)
-	drawText(screen, "回数", face, 470, balRow1Y+rowTextY, uiColorText)
-}
-
-// drawProgress は、何回まで進んだか。
-func (s *BalanceScene) drawProgress(screen *ebiten.Image, done, total int) {
-	drawTextAligned(screen, fmt.Sprintf("%d/%d", done, total), s.game.FontFace(balFont),
-		gameWidth-balLeftX, balRow1Y+(balRowH-balFont)/2, uiColorSelect, text.AlignEnd, text.AlignStart)
-}
-
-func (s *BalanceScene) drawSim(screen *ebiten.Image) {
-	face := s.game.FontFace(balFont)
-	s.drawSimOptions(screen)
-	if len(s.setup.Enemies) == 0 {
-		drawText(screen, "条件の画面で、戦う相手を選んでください", face, balLeftX, 116, uiColorText)
-		return
-	}
-	m, prev := s.shownSims()
-	drawText(screen, fitText("今回 "+simStyle(s.setup)+s.setup.summary(), face, gameWidth-balLeftX*2), face, balLeftX, 116, uiColorText)
-	if prev != nil {
-		drawText(screen, fitText("前回 "+prev.summary(), face, gameWidth-balLeftX*2), face, balLeftX, 116+balSimRowH, balColorSub)
-	}
-	if s.simRunning {
-		s.drawProgress(screen, m.done, m.setup.SimCount)
-	}
-
-	right := func(str string, x, y float64, clr color.Color) {
-		drawTextAligned(screen, str, face, x, y, clr, text.AlignEnd, text.AlignStart)
-	}
-	now, before := m.simCells(), prev.simCells()
-	if now == nil && before == nil {
-		if !s.simRunning {
-			drawText(screen, fmt.Sprintf("「始める」を押すと、%d回戦った結果がここに出ます。", s.setup.SimCount), face, balLeftX, balSimTextY, balColorSub)
-		}
-		return
-	}
-	drawText(screen, balSimNote, face, balLeftX, balSimNoteY, balColorSub)
-	if now != nil {
-		right(fmt.Sprintf("今回(%d回)", m.done), 320, balSimTextY, balColorSub)
-	}
-	if before != nil {
-		right(fmt.Sprintf("前回(%d回)", prev.done), 470, balSimTextY, balColorSub)
-	}
-	changes := m.simChanges(prev)
-	s.drawChangeLegend(screen, changes)
-	for i, l := range simLabels(m, prev) {
-		y := balSimTextY + float64(i+1)*balSimRowH
-		drawText(screen, l, face, balLeftX, y, uiColorText)
-		if now != nil {
-			clr := color.Color(uiColorText)
-			if i < len(changes) {
-				clr = changeColor(changes[i], clr)
-			}
-			right(now[i], 320, y, clr)
-		}
-		if before != nil {
-			right(before[i], 470, y, balColorSub)
-		}
-	}
-	if now == nil {
-		return
-	}
-
-	const colX, col1, col2 = 520.0, 790.0, 930.0
-	y := balSimTextY
-	drawText(screen, "味方", face, colX, y, balColorSub)
-	right("残りHP", col1, y, balColorSub)
-	right("倒れた", col2, y, balColorSub)
-	n := float64(max(m.decided(), 1))
-	for i := range partySize {
-		y += balSimRowH
-		drawText(screen, PlayerNames[i], face, colX, y, uiColorText)
-		right(fmt.Sprintf("%d％", percent(m.charHP[i]/n)), col1, y, uiColorText)
-		right(fmt.Sprintf("%d％", percent(float64(m.charDown[i])/n)), col2, y, uiColorText)
-	}
-}
-
-// summary は条件と味方の動きを1行にまとめたもの。
-func (m *balanceSim) summary() string {
-	return simStyle(m.setup) + m.setup.summary()
-}
-
-func simStyle(setup balanceSetup) string {
-	if setup.SimSkills {
-		return "技も使う "
-	}
-	return "たたかうだけ "
-}
-
 // ---- 変わった数値 ----
 
 // balChangesRect は、読み込みの説明の右に出す「全部見る」。
@@ -420,14 +229,20 @@ func (s *BalanceScene) drawChanges(screen *ebiten.Image) {
 // ---- 技ごとの内訳 ----
 
 func (s *BalanceScene) openDetail() {
-	s.detailFrom, s.detailPage = s.view, 0
+	s.detailFrom, s.detailPage, s.detailSim = s.view, 0, nil
 	s.open(balViewDetail)()
+}
+
+// openDetailOf は、自動で戦った1つのレベルの内訳を開く。
+func (s *BalanceScene) openDetailOf(m *balanceSim) {
+	s.openDetail()
+	s.detailSim = m
 }
 
 // detailRows は内訳の行と、何回分の合計か。
 func (s *BalanceScene) detailRows() ([]tallyRow, int) {
-	if s.detailFrom == balViewSim {
-		return s.sim.rows(s.detailSide), s.sim.done
+	if m := s.detailSim; m != nil {
+		return m.rows(s.detailSide), m.done
 	}
 	return tallyRows(s.result.Tally, s.detailSide, s.result.EnemyNames), 1
 }
@@ -462,22 +277,53 @@ const (
 	balDetailHealX   = 810.0
 )
 
+// detailPartyX は、内訳の上に出す味方iの欄の右端。
+func detailPartyX(i int) float64 { return gameWidth - balLeftX - float64(partySize-1-i)*118 }
+
+const (
+	balDetailLevelX = 316.0
+	balDetailLabelX = 392.0
+)
+
+// drawDetailParty は、自動で戦った後の味方それぞれの残りHPと、倒れて終わった割合。
+func (s *BalanceScene) drawDetailParty(screen *ebiten.Image, m *balanceSim) {
+	face := s.game.FontFace(balFont)
+	const y1, y2 = balRow1Y + 1, balRow1Y + 23
+	drawText(screen, fmt.Sprintf("Lv%d", m.setup.Level), face, balDetailLevelX, y1, uiColorSelect)
+	drawText(screen, fmt.Sprintf("%d回", m.done), face, balDetailLevelX, y2, balColorSub)
+	drawText(screen, "残りHP", face, balDetailLabelX, y1, balColorSub)
+	drawText(screen, "倒れた", face, balDetailLabelX, y2, balColorSub)
+	n := float64(max(m.decided(), 1))
+	for i := range partySize {
+		for _, c := range []struct {
+			y     float64
+			label string
+		}{
+			{y1, fmt.Sprintf("%s%d％", PlayerNames[i], percent(m.charHP[i]/n))},
+			{y2, fmt.Sprintf("%d％", percent(float64(m.charDown[i])/n))},
+		} {
+			drawTextAligned(screen, c.label, face, detailPartyX(i), c.y, uiColorText, text.AlignEnd, text.AlignStart)
+		}
+	}
+}
+
 func (s *BalanceScene) drawDetail(screen *ebiten.Image) {
 	face := s.game.FontFace(balFont)
 	right := func(str string, x, y float64, clr color.Color) {
 		drawTextAligned(screen, str, face, x, y, clr, text.AlignEnd, text.AlignStart)
 	}
 	rows, runs := s.detailRows()
-	sim := s.detailFrom == balViewSim
-	if sim {
-		drawText(screen, fmt.Sprintf("%d回の平均(1回あたり)", runs), face, 330, balRow1Y+(balRowH-balFont)/2, balColorSub)
+	action := "行動"
+	if s.detailSim != nil {
+		s.drawDetailParty(screen, s.detailSim)
+		action = "行動(1戦の平均)"
 	}
 	total := 0
 	for _, r := range rows {
 		total += r.damage
 	}
 	drawText(screen, "だれ", face, balLeftX, balTableHeadY, balColorSub)
-	drawText(screen, "行動", face, balDetailActionX, balTableHeadY, balColorSub)
+	drawText(screen, action, face, balDetailActionX, balTableHeadY, balColorSub)
 	right("使った回数", balDetailUsesX, balTableHeadY, balColorSub)
 	right("ダメージ", balDetailDamageX, balTableHeadY, balColorSub)
 	right("割合", balDetailShareX, balTableHeadY, balColorSub)
@@ -487,7 +333,7 @@ func (s *BalanceScene) drawDetail(screen *ebiten.Image) {
 		if n == 0 {
 			return "－"
 		}
-		if !sim {
+		if s.detailSim == nil {
 			return fmt.Sprint(n)
 		}
 		switch avg := float64(n) / float64(runs); {

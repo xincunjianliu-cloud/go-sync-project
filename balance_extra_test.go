@@ -68,8 +68,7 @@ func TestBalanceReloadChanges(t *testing.T) {
 func TestBalanceHistory(t *testing.T) {
 	setup := testSetup(10, 1, EnemyDatabase[0].Name)
 	setup.SimSkills = true
-	s := &BalanceScene{setup: setup, sim: runSim(t, setup)}
-	s.sweep = newBalanceSweep(setup)
+	s := &BalanceScene{setup: setup, sweep: newBalanceSweep(setup)}
 	for !s.sweep.Sims.advance(time.Now().Add(time.Second)) {
 	}
 	run := &balanceRun{setup: setup}
@@ -84,32 +83,27 @@ func TestBalanceHistory(t *testing.T) {
 	if !reflect.DeepEqual(got.result, s.result) {
 		t.Errorf("戦闘の結果\n got %+v\nwant %+v", got.result, s.result)
 	}
-	if got.sim == nil || got.sweep == nil {
+	if got.sweep == nil {
 		t.Fatal("自動の結果が戻らない")
 	}
-	if !slices.Equal(got.sim.simCells(), s.sim.simCells()) || got.sim.summary() != s.sim.summary() {
-		t.Errorf("自動 = %q %q", got.sim.simCells(), got.sim.summary())
-	}
-	for _, side := range []tallySide{tallyParty, tallyEnemy} {
-		if !reflect.DeepEqual(got.sim.rows(side), s.sim.rows(side)) {
-			t.Errorf("内訳が変わった: %+v", got.sim.rows(side))
+	got.setup = setup
+	want := s.sweepRows()
+	for i, r := range got.sweepRows() {
+		if r.cells() != want[i].cells() {
+			t.Errorf("自動 = %q, want %q", r.cells(), want[i].cells())
+		}
+		for _, side := range []tallySide{tallyParty, tallyEnemy} {
+			if !reflect.DeepEqual(r.now.rows(side), want[i].now.rows(side)) {
+				t.Errorf("内訳が変わった: %+v", r.now.rows(side))
+			}
 		}
 	}
-	for i := range s.sweep.Levels {
-		if got.sweepCells(i) != s.sweepCells(i) {
-			t.Errorf("レベルごと = %q, want %q", got.sweepCells(i), s.sweepCells(i))
-		}
-		if !got.sweep.Sims[i].setup.sameFight(s.sweep.Sims[i].setup) {
-			t.Error("保存すると、同じ条件と見なされなくなる")
-		}
-	}
-
-	for _, bad := range []string{"{", `{"result":{"Outcome":9}}`, `{"sim":{}}`, `{"sweep":{"Levels":[1],"Sims":[null]}}`} {
+	for _, bad := range []string{"{", `{"result":{"Outcome":9}}`, `{"sweep":{"Levels":[1],"Sims":[null]}}`} {
 		if err := writeRuntimeFile(balanceHistoryPath, []byte(bad)); err != nil {
 			t.Fatal(err)
 		}
 		var broken BalanceScene
-		if broken.loadHistory(); broken.result != nil || broken.sim != nil || broken.sweep != nil {
+		if broken.loadHistory(); broken.result != nil || broken.sweep != nil {
 			t.Errorf("壊れたデータ %q が残った", bad)
 		}
 	}
@@ -132,27 +126,8 @@ func TestSweepLevels(t *testing.T) {
 		t.Error("途中で止めた結果がおかしい")
 	}
 	s.startSweep()
-	if s.prevSweep.at(5) == nil || s.sweepCells(0)[2] == "" {
+	if s.prevSweep.at(5) == nil || s.sweepRows()[0].cells()[2] == "" {
 		t.Error("前回の結果が並ばない")
-	}
-	// 回数だけ違うなら比べられる。ほかの条件が1つでも違えば、前回を並べない。
-	now := &s.sweep.Sims[0].setup
-	same := *now
-	now.SimCount = 1000
-	if c := s.sweepCells(0); c[2] == "" || c[4] == "" || c[6] == "" {
-		t.Errorf("回数だけ違うのに前回が並ばない: %q", c)
-	}
-	for name, change := range map[string]func(){
-		"相手":    func() { now.Enemies = []string{EnemyDatabase[1].Name} },
-		"味方の動き": func() { now.SimSkills = true },
-		"技のレベル": func() { now.SkillLv = 2 },
-		"ゲージ":   func() { now.Gauge = true },
-		"仮の数値":  func() { now.Tweaks = map[string]enemyTweak{now.Enemies[0]: {HP: 150}} },
-	} {
-		*now = same
-		if change(); s.sweepCells(0)[2] != "" {
-			t.Errorf("%sが違うのに前回が並ぶ", name)
-		}
 	}
 }
 
@@ -255,20 +230,22 @@ func TestBalanceExtraViewsFit(t *testing.T) {
 		s.changes = append(s.changes, strings.Repeat("長い名前", 20)+string(rune('a'+i%26)))
 	}
 
-	s.view = balViewSweep
-	checkBalanceButtons(t, "レベルごと(まだ)", s)
+	s.view = balViewSim
+	checkBalanceButtons(t, "自動(まだ)", s)
 	s.sweep = newBalanceSweep(s.setup)
 	s.prevSweep = s.sweep
 	for _, m := range s.sweep.Sims {
 		m.done, m.wins, m.hpSum, m.seconds = 1000, 1000, 1000, 1000*1200
 	}
-	checkBalanceButtons(t, "レベルごと", s)
+	s.sweepRunning = true // 途中でも、今回と前回が並ぶ
+	checkBalanceButtons(t, "自動", s)
 	for c, col := range balSweepCols {
-		left := col.x - max(width(col.label), width(s.sweepCells(9)[c]))
+		left := col.x - max(width(col.label), width(s.sweepRows()[9].cells()[c]))
 		if edge := balLeftX; c == 0 && left < edge || c > 0 && left < balSweepCols[c-1].x+6 {
-			t.Errorf("レベルごと: 「%s」が左の列にかかる", col.label)
+			t.Errorf("自動: 「%s」が左の列にかかる", col.label)
 		}
 	}
+	s.sweepRunning = false
 
 	s.view = balViewChanges
 	checkBalanceButtons(t, "変わった数値", s)

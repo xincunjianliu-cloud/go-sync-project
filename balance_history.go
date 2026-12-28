@@ -14,21 +14,19 @@ const balanceHistoryPath = "balance_test_results.json"
 
 // balanceSimVersion は、自動の味方の動き方と、保存する条件の版。変えたら増やす。前の版の
 // 結果は、今の結果と比べられないので捨てる。
-const balanceSimVersion = 3
+const balanceSimVersion = 4
 
 // balanceHistory は保存する結果。どれも、まだ無ければnil。
 type balanceHistory struct {
 	SimVersion int            `json:"sim_version,omitempty"`
 	Result     *balanceResult `json:"result,omitempty"`
 	PrevResult *balanceResult `json:"prev_result,omitempty"`
-	Sim        *balanceSim    `json:"sim,omitempty"`
-	PrevSim    *balanceSim    `json:"prev_sim,omitempty"`
 	Sweep      *balanceSweep  `json:"sweep,omitempty"`
 	PrevSweep  *balanceSweep  `json:"prev_sweep,omitempty"`
 }
 
 func (s *BalanceScene) saveHistory() {
-	h := balanceHistory{balanceSimVersion, s.result, s.prevResult, s.sim, s.prevSim, s.sweep, s.prevSweep}
+	h := balanceHistory{balanceSimVersion, s.result, s.prevResult, s.sweep, s.prevSweep}
 	if data, err := json.Marshal(h); err == nil {
 		_ = writeRuntimeFile(balanceHistoryPath, data)
 	}
@@ -50,19 +48,14 @@ func (s *BalanceScene) loadHistory() {
 		}
 	}
 	if h.SimVersion != balanceSimVersion {
-		h.Sim, h.PrevSim, h.Sweep, h.PrevSweep = nil, nil, nil, nil
-	}
-	for _, m := range []**balanceSim{&h.Sim, &h.PrevSim} {
-		if *m != nil && (*m).done <= 0 {
-			*m = nil
-		}
+		h.Sweep, h.PrevSweep = nil, nil
 	}
 	for _, w := range []**balanceSweep{&h.Sweep, &h.PrevSweep} {
 		if *w != nil && !(*w).valid() {
 			*w = nil
 		}
 	}
-	s.result, s.prevResult, s.sim, s.prevSim, s.sweep, s.prevSweep = h.Result, h.PrevResult, h.Sim, h.PrevSim, h.Sweep, h.PrevSweep
+	s.result, s.prevResult, s.sweep, s.prevSweep = h.Result, h.PrevResult, h.Sweep, h.PrevSweep
 }
 
 func (r *balanceResult) valid() bool {

@@ -334,10 +334,9 @@ func TestBalanceViewsFit(t *testing.T) {
 	s := &BalanceScene{game: g, setup: testSetup(maxPlayerLevel, maxSkillLevel, "boss_4")}
 	s.setup.SimSkills = true
 	s.result = &balanceResult{Setup: s.setup, EnemyNames: []string{BossNames[3]}, Tally: battleTally{}}
-	s.sim = newBalanceSim(s.setup)
-	s.sim.setup.SimCount = 2
-	s.sim.advance(time.Now().Add(time.Minute))
-
+	m := newBalanceSim(s.setup)
+	m.setup.SimCount = 2
+	m.advance(time.Now().Add(time.Minute))
 	s.page = len(s.pages())
 	s.refreshZones()
 	for page := range 3 {
@@ -348,12 +347,12 @@ func TestBalanceViewsFit(t *testing.T) {
 		s.view = v
 		checkBalanceButtons(t, fmt.Sprintf("画面%d", v), s)
 	}
-	s.simRunning = true
-	checkBalanceButtons(t, "自動の途中", s)
-	s.simRunning = false
-	for _, from := range []balView{balViewResult, balViewSim} {
-		s.view = from
-		s.openDetail()
+	for _, sim := range []*balanceSim{nil, m} {
+		s.view = balViewResult
+		if s.openDetail(); sim != nil {
+			s.view = balViewSim
+			s.openDetailOf(sim)
+		}
 		for _, side := range []tallySide{tallyParty, tallyEnemy} {
 			s.detailSide = side
 			checkBalanceButtons(t, "内訳", s)

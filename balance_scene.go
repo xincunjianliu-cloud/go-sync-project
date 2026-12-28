@@ -23,10 +23,9 @@ const (
 	balViewResult                 // 戦闘の結果
 	balViewTweak                  // 細かい条件(仮の数値)
 	balViewSkills                 // 敵の技
-	balViewSim                    // 自動でくり返す
+	balViewSim                    // 自動で戦う
 	balViewDetail                 // 技ごとの内訳
 	balViewParty                  // 味方の技
-	balViewSweep                  // レベルごとに自動でくり返す
 	balViewChanges                // 読み直して変わった数値
 )
 
@@ -55,9 +54,6 @@ type BalanceScene struct {
 	partyCacheKey partyRowsKey
 	partyCache    []partySkillRow
 
-	sim, prevSim *balanceSim
-	simRunning   bool
-
 	sweep, prevSweep *balanceSweep
 	sweepRunning     bool
 
@@ -68,7 +64,8 @@ type BalanceScene struct {
 	changesFrom balView
 	olderFields []statsheet.Field
 
-	detailFrom balView // 「内訳」を開いた画面
+	detailFrom balView     // 「内訳」を開いた画面
+	detailSim  *balanceSim // 自動で戦った内訳なら、その結果
 	detailSide tallySide
 	detailPage int
 
@@ -201,7 +198,7 @@ func (s *BalanceScene) Update(dt float64) Scene {
 	default:
 	}
 	deadline := time.Now().Add(balSimBudget)
-	if s.simRunning && s.sim.advance(deadline) || s.sweepRunning && s.sweep.Sims.advance(deadline) {
+	if s.sweepRunning && s.sweep.Sims.advance(deadline) {
 		s.stopRunning()
 	}
 
@@ -355,8 +352,6 @@ func (s *BalanceScene) buttons() []balanceButton {
 		out = s.detailButtons()
 	case balViewParty:
 		out = s.partyButtons()
-	case balViewSweep:
-		out = s.sweepButtons()
 	case balViewChanges:
 		out = s.changesButtons()
 	default:
@@ -584,8 +579,6 @@ func (s *BalanceScene) Draw(screen *ebiten.Image) {
 		s.drawDetail(screen)
 	case s.view == balViewParty:
 		s.drawPartySkills(screen)
-	case s.view == balViewSweep:
-		s.drawSweep(screen)
 	case s.view == balViewChanges:
 		s.drawChanges(screen)
 	default:

@@ -145,19 +145,30 @@ func TestSimNotesFit(t *testing.T) {
 	face := gameWithFont(t).FontFace(balFont)
 	s := &BalanceScene{game: gameWithFont(t), setup: testSetup(1, 1, "boss_1")}
 	right := 0.0
-	for _, b := range s.simOptionButtons() {
-		right = max(right, b.rect.x+b.rect.w)
+	for _, b := range s.simButtons() {
+		if b.rect.y == balRow1Y {
+			right = max(right, b.rect.x+b.rect.w)
+		}
 	}
 	for _, l := range []string{balLegendUp, balLegendDown} {
 		if left := gameWidth - balLeftX - text.Advance(l, face); left < right+6 {
 			t.Errorf("「%s」が回数のボタンにかかる(%.0f)", l, left-right)
 		}
 	}
-	if w := text.Advance(balSimNote, face); w > gameWidth-balLeftX*2 {
-		t.Errorf("説明が1行に入らない(%.0f)", w)
+	// 内訳の上の、レベル・見出し・味方それぞれの割合。
+	if end := balDetailLevelX + max(text.Advance("Lv50", face), text.Advance("1000回", face)); end > balDetailLabelX-4 {
+		t.Errorf("内訳のレベルが見出しにかかる(%.0f)", end)
 	}
-	if bottom := balSimTextY + balSimRowH*float64(len(balSimLabels)+1); bottom > balSimNoteY {
-		t.Errorf("表が説明にかかる(%.0f)", bottom)
+	edge := balDetailLabelX + text.Advance("残りHP", face)
+	for i, name := range PlayerNames {
+		if left := detailPartyX(i) - text.Advance(name+"100％", face); left < edge+4 {
+			t.Errorf("内訳の%sが左にかかる(%.0f)", name, left-edge)
+		}
+		edge = detailPartyX(i)
+	}
+	// 途中の打ち切りがあった行。
+	if w := text.Advance("時間切れ1000回", face); balSweepCols[3].x-w < balSweepCols[2].x+6 {
+		t.Errorf("時間切れの字が左の列にかかる(%.0f)", w)
 	}
 }
 
@@ -167,7 +178,8 @@ func TestBalanceHistoryDropsOldSims(t *testing.T) {
 	battle, _ := newBalanceTestBattle(setup)
 	run := &balanceRun{setup: setup}
 	run.finish(battle, balanceWon)
-	s := &BalanceScene{setup: setup, result: run.result, sim: runSim(t, setup)}
+	s := &BalanceScene{setup: setup, result: run.result, sweep: newBalanceSweep(setup)}
+	s.sweep.Sims[0].advance(time.Now().Add(time.Minute))
 	s.saveHistory()
 	data, err := readRuntimeFile(balanceHistoryPath)
 	if err != nil {
@@ -178,38 +190,52 @@ func TestBalanceHistoryDropsOldSims(t *testing.T) {
 		t.Fatal(err)
 	}
 	var got BalanceScene
-	if got.loadHistory(); got.sim != nil || got.result == nil {
-		t.Errorf("自動 %v, 戦った結果 %v", got.sim, got.result)
+	if got.loadHistory(); got.sweep != nil || got.result == nil {
+		t.Errorf("自動 %v, 戦った結果 %v", got.sweep, got.result)
 	}
 }
 
 // 「自動で戦う」の今回は、今の条件で戦った結果だけ。前回は、同じ相手の結果だけ。
-func TestShownSims(t *testing.T) {
+func TestShownSweeps(t *testing.T) {
 	a, b := EnemyDatabase[0].Name, EnemyDatabase[1].Name
 	s := &BalanceScene{setup: testSetup(10, 1, a)}
-	run := func() *balanceSim {
-		s.startSim()
-		s.sim.advance(time.Now().Add(time.Minute))
-		s.simRunning = false
-		return s.sim
+	run := func() *balanceSweep {
+		s.startSweep()
+		s.sweep.Sims[0].advance(time.Now().Add(time.Minute))
+		s.stopRunning()
+		return s.sweep
 	}
-	check := func(name string, wantNow, wantBefore *balanceSim) {
+	check := func(name string, wantNow, wantBefore *balanceSweep) {
 		t.Helper()
-		if now, before := s.shownSims(); now != wantNow || before != wantBefore {
+		if now, before := s.shownSweeps(); now != wantNow || before != wantBefore {
 			t.Errorf("%s: 今回 %p 前回 %p, want %p %p", name, now, before, wantNow, wantBefore)
 		}
 	}
 	check("まだ戦っていない", nil, nil)
+	if s.sweepRows() != nil {
+		t.Error("まだ戦っていないのに表が出る")
+	}
 	a1 := run()
 	check("1回目", a1, nil)
-	s.setup.SimCount = 300
-	check("回数だけ変えた", a1, nil)
-	s.setup.SimCount = 100
+	s.setup.SimCount, s.setup.Level = 300, 20
+	check("回数とレベルだけ変えた", a1, nil)
+	s.setup.SimCount, s.setup.Level = 100, 10
 	s.setup.Tweaks = map[string]enemyTweak{b: {HP: 50}}
 	check("関係ない敵の数字を変えた", a1, nil)
-	s.setup.Level = 11
-	check("レベルを変えた", nil, a1)
-	s.setup.Level = 10
+	for name, change := range map[string]func(){
+		"味方の動き": func() { s.setup.SimSkills = true },
+		"技のレベル": func() { s.setup.SkillLv = 2 },
+		"ゲージ":   func() { s.setup.Gauge = true },
+		"仮の数字":  func() { s.setup.Tweaks = map[string]enemyTweak{a: {HP: 150}} },
+	} {
+		same := s.setup
+		change()
+		check(name+"を変えた", nil, a1)
+		if r := s.sweepRows()[0]; r.now != nil || r.before != a1.Sims[0] {
+			t.Errorf("%sを変えた後の行 = %+v", name, r)
+		}
+		s.setup = same
+	}
 	s.setup.Enemies = []string{b}
 	check("相手を変えた", nil, nil)
 	b1 := run()
@@ -220,41 +246,39 @@ func TestShownSims(t *testing.T) {
 	check("戻してもう一度", a2, a1)
 	a3 := run()
 	check("さらにもう一度", a3, a2)
-}
-
-// 「レベルごと」の表も、今の条件で調べたものだけを出す。
-func TestShownSweep(t *testing.T) {
-	a, b := EnemyDatabase[0].Name, EnemyDatabase[1].Name
-	s := &BalanceScene{setup: testSetup(10, 1, a)}
-	run := func() *balanceSweep {
-		s.startSweep()
-		s.sweep.Sims[0].advance(time.Now().Add(time.Minute))
-		s.stopRunning()
-		return s.sweep
-	}
-	a1 := run()
-	s.setup.Level = 20
-	if s.shownSweep() != a1 {
-		t.Error("レベルを変えただけで表が消える")
-	}
-	s.setup.Enemies = []string{b}
-	if s.shownSweep() != nil {
-		t.Error("相手を変えたのに、前の相手の表が出る")
-	}
-	run()
-	s.setup.Enemies = []string{a}
-	if run(); s.prevSweep != a1 {
-		t.Error("同じ相手の前回が残っていない")
+	if a2.Sims[0].tally != nil || a3.Sims[0].tally == nil {
+		t.Error("内訳は、今回の分だけ残すはず")
 	}
 }
 
-// 決着のつかない戦いの行は、あったときだけ出す。
-func TestSimLabels(t *testing.T) {
-	if n := len(simLabels(&balanceSim{done: 9}, nil)); n != 3 {
-		t.Errorf("無いとき %d行", n)
+// 表の行を押すと、そのレベルの内訳が開いて、表に戻れる。まだ戦っていない行は押せない。
+func TestSweepRowOpensDetail(t *testing.T) {
+	s := &BalanceScene{game: gameWithFont(t), view: balViewSim, setup: testSetup(10, 1, EnemyDatabase[0].Name)}
+	s.startSweep()
+	s.sweep.Sims[0].advance(time.Now().Add(time.Minute))
+	s.stopRunning()
+	buttons := s.simButtons()
+	first := buttons[len(buttons)-balanceSweepRows:]
+	if first[0].disabled || !first[1].disabled {
+		t.Errorf("押せるか: Lv5 %v, Lv10 %v", !first[0].disabled, !first[1].disabled)
 	}
-	if n := len(simLabels(nil, &balanceSim{done: 9, timeouts: 1})); n != 4 {
-		t.Errorf("あるとき %d行", n)
+	first[0].action()
+	if rows, runs := s.detailRows(); s.view != balViewDetail || s.detailSim != s.sweep.Sims[0] || runs != 100 || len(rows) == 0 {
+		t.Errorf("内訳 = 画面%d %d行 %d回", s.view, len(rows), runs)
+	}
+	s.detailButtons()[0].action()
+	if s.view != balViewSim {
+		t.Errorf("戻った先 = %d", s.view)
+	}
+}
+
+// 決着のつかない戦いがあったら、平均の時間の代わりに回数を出す。
+func TestSimCellsTimeout(t *testing.T) {
+	if got := (&balanceSim{done: 10, timeouts: 3, seconds: 100, hpSum: 7}).simCells(); got[1] != "時間切れ3回" || got[2] != "100％" {
+		t.Errorf("一部が時間切れ = %q", got)
+	}
+	if got := (&balanceSim{done: 10, timeouts: 10}).simCells(); got[2] != "－" {
+		t.Errorf("全部が時間切れ = %q", got)
 	}
 }
 
