@@ -9,7 +9,6 @@ type EnemySkill struct {
 	Target  SkillTarget
 	Element Element // ElemPhysicalNone or ElemMagicNone
 	Power   int     // 0 = no damage: only its effects, or nothing at all
-	MPCost  int
 	// Effects are applied to the party members hit. Only debuffs make sense
 	// here: buff effects would land on the player.
 	Effects []SkillEffect
@@ -129,16 +128,8 @@ func (sk EnemySkill) random() bool {
 //
 // A boss (NoRepeatSkill) that gets the skill it used last turn picks again
 // among the others, in proportion to their Chance. It repeats the skill only
-// if no other is usable (抵抗). A skill e lacks the MP for becomes a normal
-// attack.
+// if no other is usable (抵抗).
 func pickEnemySkill(e *EnemyUnit, roll func(n int) int) int {
-	afford := func(i int) int {
-		if e.MP < e.Skills[i].MPCost {
-			return 0
-		}
-		return i + 1
-	}
-
 	once := -1
 	for i, sk := range e.Skills {
 		if sk.OnceBelow == 0 || e.OnceUsed[sk.Name] || e.HP*100 >= sk.OnceBelow*e.MaxHP {
@@ -153,14 +144,14 @@ func pickEnemySkill(e *EnemyUnit, roll func(n int) int) int {
 		}
 	}
 	if once >= 0 {
-		return afford(once)
+		return once + 1
 	}
 
 	if e.LastSkill >= 1 && e.LastSkill <= len(e.Skills) {
 		last := e.Skills[e.LastSkill-1].Name
 		for i, sk := range e.Skills {
 			if sk.After == last && sk.usableAt(e.HP, e.MaxHP) {
-				return afford(i)
+				return i + 1
 			}
 		}
 	}
@@ -189,5 +180,5 @@ func pickEnemySkill(e *EnemyUnit, roll func(n int) int) int {
 			picked, _ = pick(roll(others), picked)
 		}
 	}
-	return afford(picked)
+	return picked + 1
 }

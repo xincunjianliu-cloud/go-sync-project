@@ -38,15 +38,15 @@ type Player struct {
 
 // Enemy は敵かボスの1行。
 type Enemy struct {
-	Name                      string // 敵の名前。ボスは"boss_N"
-	Lv, Exp                   int
-	HP, MP, PhysAtk, MagicAtk int
-	PhysDef, MagicDef         int
-	Spd, SP                   int
-	Element                   string     // none / fire / lightning / ice / wind
-	Resist                    [4]int     // 火・雷・氷・風
-	Skills                    []SkillUse // 使う技
-	Drops                     []Drop     // 倒したときに落とすアイテム
+	Name                  string // 敵の名前。ボスは"boss_N"
+	Lv, Exp               int
+	HP, PhysAtk, MagicAtk int
+	PhysDef, MagicDef     int
+	Spd, SP               int
+	Element               string     // none / fire / lightning / ice / wind
+	Resist                [4]int     // 火・雷・氷・風
+	Skills                []SkillUse // 使う技
+	Drops                 []Drop     // 倒したときに落とすアイテム
 }
 
 // SkillUse は敵・ボスの技の列の1つ: 技の名前と、その敵の番でその技を
@@ -114,9 +114,9 @@ func cols(keys ...string) []column {
 }
 
 var (
-	statKeys      = []string{"HP", "MP", "物攻", "魔攻", "物防", "魔防", "素早さ"}
-	enemyKeys     = append(append([]string{"レベル", "経験値"}, statKeys...), "SP", "属性", "火耐性", "雷耐性", "氷耐性", "風耐性", "技")
-	playerColumns = cols(append(append([]string{"キャラ", "レベル"}, statKeys...), "運")...)
+	// 敵とボスにはMPが無い。
+	enemyKeys     = []string{"レベル", "経験値", "HP", "物攻", "魔攻", "物防", "魔防", "素早さ", "SP", "属性", "火耐性", "雷耐性", "氷耐性", "風耐性", "技"}
+	playerColumns = cols("キャラ", "レベル", "HP", "MP", "物攻", "魔攻", "物防", "魔防", "素早さ", "運")
 	expColumns    = cols("レベル", "次のレベルまで")
 	// ドロップの列が無い敵・ボスのシートは、ゲームに今入っているドロップのまま。
 	dropColumns  = []column{{key: "ドロップ", optional: true}, {key: "ドロップ確率", optional: true}, {key: "ドロップ個数", optional: true}}
@@ -463,7 +463,6 @@ func (p *parser) enemies(s *sheet, boss bool) []Enemy {
 			Lv:       p.num(s, r, "レベル", label),
 			Exp:      p.num(s, r, "経験値", label),
 			HP:       p.hp(s, r, label),
-			MP:       p.num(s, r, "MP", label),
 			PhysAtk:  p.num(s, r, "物攻", label),
 			MagicAtk: p.num(s, r, "魔攻", label),
 			PhysDef:  p.num(s, r, "物防", label),

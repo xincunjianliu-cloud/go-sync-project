@@ -272,14 +272,10 @@ func (s *BattleScene) rollEnemyAction() {
 	if chosen >= 1 && chosen <= len(skills) {
 		skill := skills[chosen-1]
 		if s.enemyRepeating {
-			// 2回目はMPを使わず、もう繰り返さない。
+			// 2回目からは、もう繰り返さない。
 			s.enemyRepeating = false
-		} else {
-			e := &s.enemies[s.actingEnemySlot]
-			e.MP = max(e.MP-skill.MPCost, 0)
-			if skill.Repeat {
-				s.enemyRepeatSkill = chosen
-			}
+		} else if skill.Repeat {
+			s.enemyRepeatSkill = chosen
 		}
 		s.rollEnemySkill(skill, aliveList)
 		return

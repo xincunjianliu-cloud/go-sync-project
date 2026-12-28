@@ -40,7 +40,7 @@ func builtinSheet() *statsheet.Data {
 	}
 	row := func(name string, e EnemyStats) statsheet.Enemy {
 		return statsheet.Enemy{
-			Name: name, Lv: e.Lv, Exp: e.Exp, HP: e.HP, MP: e.MP, PhysAtk: e.PhysAtk, MagicAtk: e.MagicAtk,
+			Name: name, Lv: e.Lv, Exp: e.Exp, HP: e.HP, PhysAtk: e.PhysAtk, MagicAtk: e.MagicAtk,
 			PhysDef: e.PhysDef, MagicDef: e.MagicDef, Spd: e.Spd, SP: e.SP,
 			Element: names[e.Element], Resist: e.ElementResist, Skills: skillUses(e.Skills),
 		}
@@ -80,7 +80,7 @@ func builtinSheet() *statsheet.Data {
 		sk := enemySkillTable[name]
 		row := statsheet.EnemySkill{
 			Name: name, Power: sk.Power, All: sk.Target == TargetAll, Magic: sk.Element == ElemMagicNone,
-			MP: sk.MPCost, CT: 100 - int(sk.ReturnPosition), Knockback: int(sk.Knockback), Repeat: sk.Repeat,
+			CT: 100 - int(sk.ReturnPosition), Knockback: int(sk.Knockback), Repeat: sk.Repeat,
 			SealSeconds: int(sk.SealSeconds), HPToOne: sk.HPToOne, MaxHPPercent: sk.MaxHPPercent,
 			DrainNum: sk.DrainNum, DrainDen: sk.DrainDen, DrainMax: sk.DrainMax,
 			SelfHealPercent: sk.SelfHealPercent, SelfLoss: sk.SelfLoss, SelfLossPercent: sk.SelfLossPercent,

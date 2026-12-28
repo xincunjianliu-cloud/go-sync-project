@@ -441,7 +441,6 @@ type EnemyUnit struct {
 	Def, MagicDef     int
 	Speed             float64
 	Exp, SP           int
-	MP                int // 技を使うと減る。足りない技は使わない
 	ElementResist     [elementalTypeCount]int
 	Skills            []EnemySkill
 	// NoRepeatSkill (bosses) keeps the enemy from picking the same skill on
@@ -765,7 +764,6 @@ func newEnemyUnit(game *Game, evType string, chosen EnemyStats) EnemyUnit {
 		Speed:         float64(chosen.Spd),
 		Exp:           chosen.Exp,
 		SP:            chosen.SP,
-		MP:            chosen.MP,
 		ElementResist: chosen.ElementResist,
 		Skills:        enemySkillList(chosen.Skills),
 		NoRepeatSkill: strings.HasPrefix(evType, "boss_"),
@@ -784,7 +782,7 @@ func NewBattleScene(game *Game, originMap string, originX, originY float64, orig
 		if bossData, exists := BossDatabase[evType]; exists {
 			chosen = bossData
 		} else {
-			chosen = EnemyStats{Name: "未知の強敵", Lv: 10, Exp: 100, HP: 200, MP: 30, PhysAtk: 18, MagicAtk: 14, PhysDef: 10, MagicDef: 10, Spd: 20, SP: 100}
+			chosen = EnemyStats{Name: "未知の強敵", Lv: 10, Exp: 100, HP: 200, PhysAtk: 18, MagicAtk: 14, PhysDef: 10, MagicDef: 10, Spd: 20, SP: 100}
 		}
 		enemies = []EnemyUnit{newEnemyUnit(game, evType, chosen)}
 	} else {

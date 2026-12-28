@@ -219,8 +219,8 @@ func generateSkills(skills []statsheet.EnemySkill) ([]byte, error) {
 		if sk.Magic {
 			elem = "ElemMagicNone"
 		}
-		fmt.Fprintf(&b, "\t%q: {Name: %q, Target: %s, Element: %s, Power: %d, MPCost: %d, ReturnPosition: %d",
-			sk.Name, sk.Name, target, elem, sk.Power, sk.MP, 100-sk.CT)
+		fmt.Fprintf(&b, "\t%q: {Name: %q, Target: %s, Element: %s, Power: %d, ReturnPosition: %d",
+			sk.Name, sk.Name, target, elem, sk.Power, 100-sk.CT)
 		if len(sk.Debuffs) > 0 {
 			b.WriteString(", Effects: []SkillEffect{")
 			for i, d := range sk.Debuffs {
@@ -417,8 +417,8 @@ func generate(data *statsheet.Data) ([]byte, error) {
 // writeEnemy writes one EnemyStats literal. key is the map key part (bosses
 // only), name the Go expression for Name, and drops the drop table's name.
 func writeEnemy(b *strings.Builder, key, name, drops string, e statsheet.Enemy) {
-	fmt.Fprintf(b, "\t%s{Name: %s, Lv: %d, Exp: %d, HP: %d, MP: %d, PhysAtk: %d, MagicAtk: %d, PhysDef: %d, MagicDef: %d, Spd: %d, SP: %d, Element: %s, ElementResist: [%d]int{%d, %d, %d, %d},\n",
-		key, name, e.Lv, e.Exp, e.HP, e.MP, e.PhysAtk, e.MagicAtk, e.PhysDef, e.MagicDef, e.Spd, e.SP, elemConsts[e.Element],
+	fmt.Fprintf(b, "\t%s{Name: %s, Lv: %d, Exp: %d, HP: %d, PhysAtk: %d, MagicAtk: %d, PhysDef: %d, MagicDef: %d, Spd: %d, SP: %d, Element: %s, ElementResist: [%d]int{%d, %d, %d, %d},\n",
+		key, name, e.Lv, e.Exp, e.HP, e.PhysAtk, e.MagicAtk, e.PhysDef, e.MagicDef, e.Spd, e.SP, elemConsts[e.Element],
 		elementalTypeCount, e.Resist[0], e.Resist[1], e.Resist[2], e.Resist[3])
 	fmt.Fprintf(b, "\t\tDrops: %s[%q]", drops, e.Name)
 	if len(e.Skills) > 0 {

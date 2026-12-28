@@ -18,9 +18,8 @@ type EnemySkill struct {
 	Power     int  // 倍率(%)。0ならダメージなし(効果だけ・何も起きない技)
 	All       bool // 対象が全員
 	Magic     bool // 魔攻と魔防で計算する
-	MP        int
-	CT        int // 使った後、次の番までの重さ(0〜100)
-	Knockback int // 当たった味方の行動順を下げる量(0〜100)
+	CT        int  // 使った後、次の番までの重さ(0〜100)
+	Knockback int  // 当たった味方の行動順を下げる量(0〜100)
 	Repeat    bool
 	Debuffs   []Debuff
 
@@ -193,7 +192,7 @@ func (p *parser) enemySkills(s *sheet) []EnemySkill {
 
 // checkEnemySkill は、数の範囲を調べる。
 func (p *parser) checkEnemySkill(s *sheet, r row, sk EnemySkill) EnemySkill {
-	p.mpCT(s, r, sk.Name, sk.MP, sk.CT)
+	p.checkCT(s, r, sk.Name, sk.CT)
 	if sk.Knockback > 100 {
 		p.add("%s %d行目(%s): ノックバックは100までにしてください", s.name, r.line, sk.Name)
 	}
@@ -203,10 +202,7 @@ func (p *parser) checkEnemySkill(s *sheet, r row, sk EnemySkill) EnemySkill {
 	return sk
 }
 
-func (p *parser) mpCT(s *sheet, r row, label string, mp, ct int) {
-	if mp < 0 {
-		p.add("%s %d行目(%s): MPはマイナスにできません", s.name, r.line, label)
-	}
+func (p *parser) checkCT(s *sheet, r row, label string, ct int) {
 	if ct < 0 || ct > 100 {
 		p.add("%s %d行目(%s): CTは0〜100にしてください(今は%d)", s.name, r.line, label, ct)
 	}
@@ -377,7 +373,10 @@ func (p *parser) partySkillRow(s *sheet, r row, label string) PartySkillLevel {
 	}
 	l.Element = p.element(s, r, label)
 	p.partySkillTable(s, r, label, &l)
-	p.mpCT(s, r, label, l.MP, l.CT)
+	if l.MP < 0 {
+		p.add("%s %d行目(%s): MPはマイナスにできません", s.name, r.line, label)
+	}
+	p.checkCT(s, r, label, l.CT)
 	for _, e := range l.Effects {
 		if e.Seconds == 0 && l.CoverCount == 0 {
 			p.add("%s %d行目(%s): 効果の%sの いつまで に秒数を書いてください", s.name, r.line, label, cmp.Or(statPairs[e.Stat], e.Stat))

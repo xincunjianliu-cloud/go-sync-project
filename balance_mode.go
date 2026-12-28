@@ -197,7 +197,7 @@ var builtinItems = func() []statsheet.GameItem {
 
 func sheetEnemyStats(e statsheet.Enemy, name string, drops []ItemDrop) EnemyStats {
 	return EnemyStats{
-		Name: name, Lv: e.Lv, Exp: e.Exp, HP: e.HP, MP: e.MP,
+		Name: name, Lv: e.Lv, Exp: e.Exp, HP: e.HP,
 		PhysAtk: e.PhysAtk, MagicAtk: e.MagicAtk, PhysDef: e.PhysDef, MagicDef: e.MagicDef,
 		Spd: e.Spd, SP: e.SP, Element: sheetElements[e.Element], ElementResist: e.Resist,
 		Drops: drops, Skills: sheetSkillUses(e.Skills),
@@ -303,7 +303,7 @@ func sheetStatEffects(list []statsheet.StatEffect) []SkillEffect {
 func sheetEnemySkill(sk statsheet.EnemySkill) EnemySkill {
 	out := EnemySkill{
 		Name: sk.Name, Target: TargetSingle, Element: ElemPhysicalNone,
-		Power: sk.Power, MPCost: sk.MP, ReturnPosition: float64(100 - sk.CT),
+		Power: sk.Power, ReturnPosition: float64(100 - sk.CT),
 		Knockback: float64(sk.Knockback), Repeat: sk.Repeat,
 		SealSeconds: float64(sk.SealSeconds), HPToOne: sk.HPToOne,
 		MaxHPPercent: sk.MaxHPPercent, DrainNum: sk.DrainNum, DrainDen: sk.DrainDen, DrainMax: sk.DrainMax,

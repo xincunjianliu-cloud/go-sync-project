@@ -58,7 +58,7 @@ func TestGenerateSkillsRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, want := range []string{
-		`"怪しい液体": {Name: "怪しい液体", Target: TargetSingle, Element: ElemPhysicalNone, Power: 0, MPCost: 0, ReturnPosition: 30, Effects: []SkillEffect{{Type: EffectDebuffDefBoth, Percent: 10, Seconds: 15}}},`,
+		`"怪しい液体": {Name: "怪しい液体", Target: TargetSingle, Element: ElemPhysicalNone, Power: 0, ReturnPosition: 30, Effects: []SkillEffect{{Type: EffectDebuffDefBoth, Percent: 10, Seconds: 15}}},`,
 		`SealSeconds: 60},`,
 		`HPToOne: true},`,
 		`DrainNum: 1, DrainDen: 2, DrainMax: 100},`,
@@ -71,7 +71,7 @@ func TestGenerateSkillsRoundTrip(t *testing.T) {
 		`InvincibleSeconds: 20},`,
 		`MaxHPPercent: 75, After: "運命の宣告"},`,
 		`SelfEffects: []SkillEffect{{Type: EffectBuffDefBothUp, Percent: 30, Seconds: 180}}, GaugeToZero: true, OnceBelow: 20},`,
-		`"溶ける": {Name: "溶ける", Target: TargetAll, Element: ElemPhysicalNone, Power: 0, MPCost: 0, ReturnPosition: 20, Knockback: 30},`,
+		`"溶ける": {Name: "溶ける", Target: TargetAll, Element: ElemPhysicalNone, Power: 0, ReturnPosition: 20, Knockback: 30},`,
 		`Repeat: true},`,
 	} {
 		if !strings.Contains(strings.Join(strings.Fields(string(src)), " "), want) {

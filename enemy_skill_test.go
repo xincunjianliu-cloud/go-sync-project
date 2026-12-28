@@ -75,15 +75,12 @@ func fixedRoll(v int) func(int) int {
 	return func(n int) int { return min(v, n-1) }
 }
 
-// 確率どおりに技を選び、残りは通常攻撃。MPが足りない技は通常攻撃。
+// 確率どおりに技を選び、残りは通常攻撃。
 func TestPickEnemySkill(t *testing.T) {
-	skills := []EnemySkill{{Name: "a", Chance: 70}, {Name: "b", Chance: 20, MPCost: 5}}
-	for _, c := range []struct{ mp, roll, want int }{
-		{0, 0, 1}, {0, 69, 1}, {5, 70, 2}, {5, 89, 2}, {5, 90, 0}, {5, 99, 0},
-		{4, 70, 0}, // MP不足
-	} {
-		if got := pickEnemySkill(&EnemyUnit{HP: 10, MaxHP: 10, MP: c.mp, Skills: skills}, fixedRoll(c.roll)); got != c.want {
-			t.Errorf("pickEnemySkill(mp=%d, roll=%d) = %d, want %d", c.mp, c.roll, got, c.want)
+	skills := []EnemySkill{{Name: "a", Chance: 70}, {Name: "b", Chance: 20}}
+	for _, c := range []struct{ roll, want int }{{0, 1}, {69, 1}, {70, 2}, {89, 2}, {90, 0}, {99, 0}} {
+		if got := pickEnemySkill(&EnemyUnit{HP: 10, MaxHP: 10, Skills: skills}, fixedRoll(c.roll)); got != c.want {
+			t.Errorf("pickEnemySkill(roll=%d) = %d, want %d", c.roll, got, c.want)
 		}
 	}
 	if got := pickEnemySkill(&EnemyUnit{HP: 10, MaxHP: 10}, fixedRoll(0)); got != 0 {
@@ -188,13 +185,11 @@ func TestBossDoesNotRepeatSkill(t *testing.T) {
 	}
 }
 
-// 「もう1回この技をやる」技は、MPを1回分だけ使って2回続けて出し、
-// 2回目からはもう繰り返さない。
+// 「もう1回この技をやる」技は、2回続けて出し、3回目は無い。
 func TestEnemySkillRepeat(t *testing.T) {
 	s, _ := newBalanceTestBattle(balanceSetup{Level: 50, SkillLv: 1, Enemies: []string{EnemyDatabase[0].Name}})
 	e := &s.enemies[0]
-	e.Skills = []EnemySkill{{Name: "二連", Power: 1, Repeat: true, Chance: 100, MPCost: 5, Knockback: 10, ReturnPosition: 40}}
-	e.MP = 7
+	e.Skills = []EnemySkill{{Name: "二連", Power: 1, Repeat: true, Chance: 100, Knockback: 10, ReturnPosition: 40}}
 	s.actingEnemySlot = 0
 	s.enemyIsActing = true
 
@@ -203,24 +198,18 @@ func TestEnemySkillRepeat(t *testing.T) {
 		t.Fatalf("技を選ばない: %d", s.enemyChosenSkill)
 	}
 	s.rollEnemyAction()
-	if e.MP != 2 || s.pendingEnemySkillName != "二連" || s.pendingEnemyKnockback != 10 {
-		t.Errorf("1回目: MP = %d, 技 = %q, ノックバック = %v", e.MP, s.pendingEnemySkillName, s.pendingEnemyKnockback)
+	if s.pendingEnemySkillName != "二連" || s.pendingEnemyKnockback != 10 {
+		t.Errorf("1回目: 技 = %q, ノックバック = %v", s.pendingEnemySkillName, s.pendingEnemyKnockback)
 	}
 	if !s.startEnemyRepeat() || s.enemyWindupTimer <= 0 {
 		t.Fatal("2回目の構えに入らない")
 	}
 	s.rollEnemyAction()
-	if e.MP != 2 || s.pendingEnemySkillName != "二連" {
-		t.Errorf("2回目: MP = %d, 技 = %q", e.MP, s.pendingEnemySkillName)
+	if s.pendingEnemySkillName != "二連" {
+		t.Errorf("2回目: 技 = %q", s.pendingEnemySkillName)
 	}
 	if s.startEnemyRepeat() {
 		t.Error("3回目に入った")
-	}
-
-	// MPが足りないと通常攻撃。
-	s.chooseEnemyAction()
-	if s.enemyChosenSkill != 0 {
-		t.Errorf("MP %d で技を選んだ", e.MP)
 	}
 }
 

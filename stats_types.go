@@ -16,7 +16,6 @@ type EnemyStats struct {
 	Lv            int
 	Exp           int
 	HP            int
-	MP            int
 	PhysAtk       int
 	MagicAtk      int
 	PhysDef       int

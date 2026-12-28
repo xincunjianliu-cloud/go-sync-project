@@ -91,7 +91,7 @@ func (p *parser) items(s *sheet, gameItems []GameItem) []Item {
 		it.HealMP, it.HealMPPercent = p.heal(s, r, "MP回復", label)
 		it.TP = p.optNum(s, r, "ゲージ", label)
 		it.CT = p.num(s, r, "CT", label)
-		p.mpCT(s, r, label, 0, it.CT)
+		p.checkCT(s, r, label, it.CT)
 		it.Field, it.Battle = p.itemPlace(s, r, label)
 		effects(p, s, r, label, "効果", itemEffectRules, &it)
 		out = append(out, it)
