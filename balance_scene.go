@@ -28,6 +28,7 @@ const (
 	balViewParty                  // 味方の技
 	balViewSweep                  // レベルごとに自動でくり返す
 	balViewChanges                // 読み直して変わった数値
+	balViewRoster                 // 全部の敵と自動でくり返す
 )
 
 // BalanceScene はお試しモード(balance_mode.go)の画面。このファイルは条件を選ぶ
@@ -58,6 +59,10 @@ type BalanceScene struct {
 
 	sweep, prevSweep *balanceSweep
 	sweepRunning     bool
+
+	roster, prevRoster simList // 全部の敵の表
+	rosterRunning      bool
+	rosterPage         int // 表で開いているページ(0=ボス、その後ザコ)
 
 	// changes は最後にシートを読んだとき変わった数値。olderFields は、その
 	// ひとつ前に変わる前の数値(古い表が届いて元に戻ったのに気づくため)。
@@ -203,7 +208,8 @@ func (s *BalanceScene) Update(dt float64) Scene {
 	default:
 	}
 	deadline := time.Now().Add(balSimBudget)
-	if s.simRunning && s.sim.advance(deadline) || s.sweepRunning && s.sweep.advance(deadline) {
+	if s.simRunning && s.sim.advance(deadline) || s.sweepRunning && s.sweep.Sims.advance(deadline) ||
+		s.rosterRunning && s.roster.advance(deadline) {
 		s.stopRunning()
 	}
 
@@ -308,6 +314,8 @@ var (
 	balColorLine   = color.NRGBA{110, 118, 145, 255}
 	balColorSub    = color.RGBA{180, 186, 205, 255}
 	balColorBar    = color.RGBA{90, 200, 110, 255}
+	balColorUp     = color.RGBA{105, 215, 255, 255} // 前回より上がった・下がった数字
+	balColorDown   = color.RGBA{255, 155, 85, 255}
 )
 
 // bottomRect は、画面の下に並べるn個のボタンのi番目の場所。
@@ -359,6 +367,8 @@ func (s *BalanceScene) buttons() []balanceButton {
 		out = s.sweepButtons()
 	case balViewChanges:
 		out = s.changesButtons()
+	case balViewRoster:
+		out = s.rosterButtons()
 	default:
 		out = s.setupButtons()
 	}
@@ -437,12 +447,9 @@ func (s *BalanceScene) setupButtons() []balanceButton {
 	s.page = max(0, min(s.page, len(pages)))
 	tabW := (balRightW - balGridGap*float64(len(pages))) / float64(len(pages)+1)
 	for i := range len(pages) + 1 {
-		label := "ボス"
-		switch {
-		case i == len(pages):
+		label := enemyPageLabel(i)
+		if i == len(pages) {
 			label = "マップ"
-		case i > 0:
-			label = fmt.Sprintf("ザコ%d", i)
 		}
 		add(balanceButton{
 			rect: tapRect{balRightX + float64(i)*(tabW+balGridGap), balRow1Y, tabW, balRowH}, label: label,
@@ -529,6 +536,14 @@ func fitText(s string, face text.Face, maxW float64) string {
 	return string(r) + "…"
 }
 
+// enemyPageLabel は pages のi番目のページの名前。
+func enemyPageLabel(i int) string {
+	if i == 0 {
+		return "ボス"
+	}
+	return fmt.Sprintf("ザコ%d", i)
+}
+
 // pages は右の一覧の中身。0ページ目がボス、その後はザコをシートの順に並べる。
 func (s *BalanceScene) pages() [][]string {
 	var bosses []string
@@ -588,6 +603,8 @@ func (s *BalanceScene) Draw(screen *ebiten.Image) {
 		s.drawSweep(screen)
 	case s.view == balViewChanges:
 		s.drawChanges(screen)
+	case s.view == balViewRoster:
+		s.drawRoster(screen)
 	default:
 		s.drawSetup(screen)
 	}
@@ -661,6 +678,11 @@ func (s *BalanceScene) drawSetup(screen *ebiten.Image) {
 			cells = append(cells, fmt.Sprint(v))
 		}
 		s.drawStatRow(screen, &balPartyTable, PlayerNames[i], cells, balTableY+float64(i+1)*balLineH, uiColorText)
+	}
+
+	// マップの一覧は、マップを読み込むまで空。
+	if s.page == len(s.pages()) && len(s.zones) == 0 {
+		drawText(screen, "マップを読み込み中...", face, balRightX, balRow2Y+rowTextY, balColorSub)
 	}
 
 	if len(s.setup.Enemies) == 0 {

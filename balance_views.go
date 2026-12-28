@@ -303,32 +303,34 @@ func (s *BalanceScene) startSim() {
 }
 
 func (s *BalanceScene) simButtons() []balanceButton {
-	start := balanceButton{rect: bottomRect(0, 4), label: "始める", strong: true, disabled: s.cannotFight(), action: s.startSim}
+	start := balanceButton{rect: bottomRect(0, 5), label: "始める", strong: true, disabled: s.cannotFight(), action: s.startSim}
 	if s.simRunning {
 		start.label, start.disabled, start.action = "止める", false, s.stopRunning
 	}
-	return append(s.simOptionButtons(),
+	return append(s.simOptionButtons(balanceSimCounts, &s.setup.SimCount),
 		start,
-		balanceButton{rect: bottomRect(1, 4), label: "レベルごとの表", disabled: s.simRunning, action: s.open(balViewSweep)},
-		balanceButton{rect: bottomRect(2, 4), label: "技ごとの内訳", disabled: s.sim == nil || s.sim.done == 0 || s.simRunning, action: s.openDetail},
-		balanceButton{rect: bottomRect(3, 4), label: "条件を変える", action: func() {
+		balanceButton{rect: bottomRect(1, 5), label: "レベルごとの表", disabled: s.simRunning, action: s.open(balViewSweep)},
+		balanceButton{rect: bottomRect(2, 5), label: "全部の敵の表", disabled: s.simRunning, action: s.open(balViewRoster)},
+		balanceButton{rect: bottomRect(3, 5), label: "技ごとの内訳", disabled: s.sim == nil || s.sim.done == 0 || s.simRunning, action: s.openDetail},
+		balanceButton{rect: bottomRect(4, 5), label: "条件を変える", action: func() {
 			s.stopRunning()
 			s.open(balViewSetup)()
 		}})
 }
 
-// simOptionButtons は、自動の戦闘の味方の動きと回数。「レベルごと」と共通。
-func (s *BalanceScene) simOptionButtons() []balanceButton {
+// simOptionButtons は、自動の戦闘の味方の動きと回数。表の画面と共通で、
+// 回数はcountsから選んでcountに入れる。
+func (s *BalanceScene) simOptionButtons(counts []int, count *int) []balanceButton {
 	out := []balanceButton{
 		{rect: tapRect{120, balRow1Y, 150, balRowH}, label: "たたかうだけ", selected: !s.setup.SimSkills, disabled: s.running(),
 			action: func() { s.setup.SimSkills = false }},
 		{rect: tapRect{278, balRow1Y, 150, balRowH}, label: "技も使う", selected: s.setup.SimSkills, disabled: s.running(),
 			action: func() { s.setup.SimSkills = true }},
 	}
-	for i, n := range balanceSimCounts {
+	for i, n := range counts {
 		out = append(out, balanceButton{
 			rect: tapRect{530 + float64(i)*98, balRow1Y, 90, balRowH}, label: fmt.Sprintf("%d回", n),
-			selected: s.setup.SimCount == n, disabled: s.running(), action: func() { s.setup.SimCount = n },
+			selected: *count == n, disabled: s.running(), action: func() { *count = n },
 		})
 	}
 	return out
@@ -348,6 +350,9 @@ func (m *balanceSim) simCells() []string {
 		fmt.Sprintf("%d％", percent(m.hpSum/float64(m.decided()))),
 		fmt.Sprintf("%d％", percent(m.hpMin)), fmt.Sprintf("%d％", percent(m.hpMax)), fmt.Sprintf("%d回", m.timeouts))
 }
+
+// balSimNote は、結果の下に出す説明。
+const balSimNote = "負けた戦いの残りHPは0％です。「技も使う」は、強化や守りの技も得なときだけ使います(たいき・アイテムは使いません)。今回の数字に色が付くのは、たまたまではなさそうな差です。"
 
 var balSimLabels = []string{"勝った割合", "平均の時間", "残りHPの平均", "いちばん少ない", "いちばん多い", "20分で終わらず"}
 
@@ -385,7 +390,7 @@ func (s *BalanceScene) drawSim(screen *ebiten.Image) {
 		drawTextAligned(screen, str, face, x, y, clr, text.AlignEnd, text.AlignStart)
 	}
 	y := balSimTextY + balSimRowH*float64(len(balSimLabels)+1) + 8
-	for i, l := range wrapByWidth("負けた戦いの残りHPは0％です。味方が技を使うのは、攻撃・回復・復活だけです(能力の上げ下げ・かばう・カウンター・たいき・アイテムは使いません)。", face, 460) {
+	for i, l := range wrapByWidth(balSimNote, face, 460) {
 		drawText(screen, l, face, balLeftX, y+float64(i)*24, balColorSub)
 	}
 	if m == nil {
@@ -402,10 +407,16 @@ func (s *BalanceScene) drawSim(screen *ebiten.Image) {
 	if before != nil {
 		right(fmt.Sprintf("前回(%d回)", s.prevSim.done), 470, balSimTextY, balColorSub)
 	}
+	changes := m.simChanges(s.prevSim)
+	s.drawChangeLegend(screen, changes)
 	for i, l := range balSimLabels {
 		y := balSimTextY + float64(i+1)*balSimRowH
 		drawText(screen, l, face, balLeftX, y, uiColorText)
-		right(now[i], 320, y, uiColorSelect)
+		clr := color.Color(uiColorText)
+		if i < len(changes) {
+			clr = changeColor(changes[i], clr)
+		}
+		right(now[i], 320, y, clr)
 		if before != nil {
 			right(before[i], 470, y, balColorSub)
 		}

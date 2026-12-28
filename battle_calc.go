@@ -298,8 +298,12 @@ func (s *BattleScene) tgLevel() int {
 }
 
 // reduceAtb は対象のATBゲージをamount減らす(0未満にはしない)。
+// たいき中の味方は下げない(ゴールの下に並ぶアイコンが、列から外れてしまう)。
 func (s *BattleScene) reduceAtb(targetIsEnemy bool, targetIdx int, amount float64) {
 	actor := targetIdx
+	if !targetIsEnemy && (s.waitStance[actor] || s.waitCancelHold[actor] > 0) {
+		return
+	}
 	if targetIsEnemy {
 		if targetIdx < 0 || targetIdx >= len(s.enemies) {
 			return

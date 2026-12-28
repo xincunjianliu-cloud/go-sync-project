@@ -25,7 +25,7 @@ import (
 // セーブデータにも触らない。
 //
 // 画面は balance_scene.go と balance_views.go、戦闘の記録は balance_run.go、
-// 自動でくり返す戦闘は balance_sim.go と balance_sweep.go、味方の技の一覧は
+// 自動でくり返す戦闘は balance_sim.go・balance_sweep.go・balance_roster.go、味方の技の一覧は
 // balance_party_skills.go、変わった数値は balance_changes.go、結果の保存は
 // balance_history.go。
 
@@ -362,6 +362,8 @@ type balanceSetup struct {
 	SimCount  int  `json:"sim_count"`  // 自動でくり返す回数
 	SimSkills bool `json:"sim_skills"` // 自動で戦うとき、技も使うか
 	SweepStep int  `json:"sweep_step"` // 「レベルごと」で調べるレベルの間隔
+
+	RosterCount int `json:"roster_count"` // 「全部の敵の表」で、敵1体につきくり返す回数
 }
 
 const (
@@ -431,7 +433,18 @@ func (b *balanceSetup) normalize() {
 	if !slices.Contains(balanceSweepSteps, b.SweepStep) {
 		b.SweepStep = balanceSweepSteps[0]
 	}
+	if !slices.Contains(balanceRosterCounts, b.RosterCount) {
+		b.RosterCount = balanceRosterCount
+	}
 	b.checkFirstSkill()
+}
+
+// sameFight は、味方のレベルとくり返す回数のほかが、oと同じ条件か。
+func (b balanceSetup) sameFight(o balanceSetup) bool {
+	for _, v := range []*balanceSetup{&b, &o} {
+		v.Level, v.SimCount, v.SweepStep, v.RosterCount = 0, 0, 0, 0
+	}
+	return reflect.DeepEqual(b, o)
 }
 
 // checkFirstSkill は、選んだ技を使う敵がもういなければ、選ぶのをやめる。

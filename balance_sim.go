@@ -23,7 +23,9 @@ type balanceSim struct {
 	done, wins int
 	timeouts   int // 20分たっても決着がつかなかった回数
 	seconds    float64
+	secSq      float64 // かかった秒数の2乗の合計(ばらつきを出すのに使う)
 	hpSum      float64 // 終わったときの、味方全体の残りHPの割合の合計
+	hpSq       float64 // その2乗の合計
 	hpMin      float64
 	hpMax      float64
 	charHP     [partySize]float64 // それぞれの残りHPの割合の合計
@@ -120,6 +122,7 @@ func (m *balanceSim) endBattle() {
 		m.wins++
 	}
 	m.seconds += m.runSec
+	m.secSq += m.runSec * m.runSec
 	for k, e := range m.runTally {
 		m.tally.add(k, e)
 		m.seen[k]++
@@ -131,6 +134,7 @@ func (m *balanceSim) endBattle() {
 		return
 	}
 	m.hpSum += res.PartyHPRatio
+	m.hpSq += res.PartyHPRatio * res.PartyHPRatio
 	m.hpMin, m.hpMax = min(m.hpMin, res.PartyHPRatio), max(m.hpMax, res.PartyHPRatio)
 	for i := range partySize {
 		m.charHP[i] += float64(max(res.HP[i], 0)) / float64(max(res.MaxHP[i], 1))
@@ -177,16 +181,15 @@ const (
 	simActionSeconds = 1.5
 )
 
-// simUseSkill は、番が来た味方に技を使わせる。使うのは、倒れた味方の復活、
-// HPが減った味方の回復、「たたかう」より時間あたりのダメージが大きい攻撃技だけ。
-// 能力の上げ下げ・かばう・カウンター・たいき・アイテム・巻き戻しは使わない。
-// 使わなければfalse。
+// simUseSkill は、番が来た味方に技を使わせる。倒れた味方の復活、HPが減った味方の
+// 回復、「たたかう」より得な攻撃か補助の順に考える(simAct)。たいき・アイテム・
+// 巻き戻しは使わない。使わなければfalse。
 func (s *BattleScene) simUseSkill() bool {
 	p := s.waitingActor
 	if p < 0 || p >= partySize || s.sealTimer[p] > 0 {
 		return false
 	}
-	return s.simRecover(p) || s.simAttack(p)
+	return s.simRecover(p) || s.simAct(p)
 }
 
 // eachUsableSkill は、pが今のMPで使える技とレベルを順に渡す。
@@ -263,59 +266,4 @@ func (s *BattleScene) simRecover(p int) bool {
 	s.healTargetIndex = best.target
 	data, ok := s.pendingSkillData()
 	return ok && s.executeAllySkill(p, data)
-}
-
-// simAttack は、「たたかう」より時間あたりのダメージが大きい攻撃技があれば使う。
-func (s *BattleScene) simAttack(p int) bool {
-	alive := s.aliveEnemyIndices()
-	if len(alive) == 0 {
-		return false
-	}
-	// 残りHPより大きいダメージは、残りHPの分だけ数える。
-	hit := func(slot int, dmg float64, spare int) float64 {
-		return min(float64(s.enemyDamageTaken(slot, int(dmg))), float64(s.enemies[slot].HP-spare))
-	}
-
-	normal := 0.0
-	for _, slot := range alive {
-		dmg := baseDamage(float64(s.effectiveAtk(p)), 100+float64(s.gaugeAtkBonus()), float64(s.effectiveEnemyDef(slot, false)), 1)
-		normal = max(normal, hit(slot, dmg, 0))
-	}
-	bestScore := s.perSecond(p, normal, normalAttackReturnPosition)
-	bestIdx, bestLv, bestTarget := -1, 0, 0
-
-	s.eachUsableSkill(p, func(idx, lv int, data SkillLevelData) {
-		if data.targetsAlly() {
-			return
-		}
-		spare := 0
-		if data.NonLethal {
-			spare = 1
-		}
-		try := func(target int, slots []int, isAll bool) {
-			total := 0.0
-			for _, slot := range slots {
-				atk, power, def, mult := s.skillDamageInputs(p, data, isAll, slot)
-				total += hit(slot, baseDamage(atk, power, def, mult), spare)
-			}
-			if score := s.perSecond(p, total, data.ReturnPosition); score > bestScore {
-				bestScore, bestIdx, bestLv, bestTarget = score, idx, lv, target
-			}
-		}
-		if data.Target != TargetAll {
-			for _, slot := range alive {
-				try(slot, []int{slot}, false)
-			}
-		}
-		if data.Target == TargetAll || data.Target == TargetBoth {
-			try(maxEnemies, alive, true)
-		}
-	})
-	if bestIdx < 0 {
-		return false
-	}
-	s.chooseSkill(p, bestIdx, bestLv)
-	s.targetIndex = bestTarget
-	s.executeAttackSkill(p)
-	return true
 }

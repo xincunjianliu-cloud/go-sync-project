@@ -45,6 +45,7 @@ func TestBalanceSim(t *testing.T) {
 	}
 
 	hard := testSetup(1, 1, "boss_4")
+	hard.EnemyHP, hard.EnemyAtk = balanceMaxPercent, balanceMaxPercent // 元の数値だと、まれに勝つ
 	if m := runSim(t, hard); m.wins != 0 || m.done != 100 || m.charDown != [partySize]int{100, 100, 100, 100} {
 		t.Errorf("強すぎる敵: %d回中%d勝 倒れた回数%v", m.done, m.wins, m.charDown)
 	}

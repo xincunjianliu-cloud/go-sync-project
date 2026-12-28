@@ -177,10 +177,11 @@ func (g *Game) carryOver(prev *balanceResult) {
 // balanceSpeeds は早送りのボタンで切り替わる速さ。
 var balanceSpeeds = []int{1, 2, 4}
 
-// 戦闘中に出すボタン。行動順のバーの下の右端に置く。
+// 戦闘中に出すボタン。行動順のバーの下の右端で、ゴールの下に並ぶ「たいき」の
+// アイコンに重ならない幅にする。
 var (
-	balQuitRect  = tapRect{x: gameWidth - 92, y: 92, w: 84, h: 36}
-	balSpeedRect = tapRect{x: gameWidth - 92, y: 134, w: 84, h: 36}
+	balQuitRect  = tapRect{x: gameWidth - 68, y: 92, w: 64, h: 36}
+	balSpeedRect = tapRect{x: gameWidth - 68, y: 134, w: 64, h: 36}
 )
 
 // update はお試しモードの戦闘を1フレーム進める。早送りの分は、コマンドを

@@ -103,6 +103,27 @@ func TestWaitAttackFollowsSheet(t *testing.T) {
 	}
 }
 
+// たいき中の味方は、敵のノックバックを受けてもゴールの列から動かない。
+// たいきしていない味方は、今までどおり下がる。
+func TestKnockbackKeepsWaitingIconsInPlace(t *testing.T) {
+	s, _ := newBalanceTestBattle(balanceSetup{Level: 50, SkillLv: 1, Enemies: []string{EnemyDatabase[0].Name}})
+	s.enterWaitStance(0)
+	s.atbGauge[1], s.waitCancelHold[1] = atbMax, 1
+	s.atbGauge[2] = 90
+	s.pendingEnemyKnockback = 60
+	for i := range 3 {
+		s.applyEnemyHit(pendingEnemyHit{target: i, noDamage: true}, &enemyHitSounds{})
+	}
+	for i := range 2 {
+		if got, want := s.actorPosX(i), s.goalScreenX()-iconSize/2; got != want {
+			t.Errorf("味方%dのアイコンの横 = %v, want %v", i, got, want)
+		}
+	}
+	if s.atbGauge[2] >= 90 {
+		t.Errorf("たいきしていない味方が下がらない: %v", s.atbGauge[2])
+	}
+}
+
 func TestSkillPowerAndKnockbackByGauge(t *testing.T) {
 	d := SkillLevelData{PowerSingle: 100, PowerAll: 50, TGPowerLevel: 3, TGPowerAll: 80, Knockback: 7, KnockbackPerTG: 2}
 	if a, b, c := d.powerAt(2, true), d.powerAt(3, true), d.powerAt(3, false); a != 50 || b != 80 || c != 100 {

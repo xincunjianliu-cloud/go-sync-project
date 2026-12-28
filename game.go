@@ -673,12 +673,14 @@ func (g *Game) updateSceneLoading() {
 
 // isLoading はLoading表示を出すべき状態かを返す。タイトル画面では、
 // 「はじめから」で先へ進めるようになる(フィールド段階の完了)まで出す。
-// 暗転中は、ロード地点(scene_prep.go先頭を参照)のときだけ出す。
+// お試しモードの画面では、右下のボタンに重なるので出さない(戦闘に入るときの
+// ロード地点で出す)。暗転中は、ロード地点(scene_prep.go先頭を参照)のときだけ出す。
 func (g *Game) isLoading() bool {
-	if !g.assetTierReady(assetTierField) {
+	if g.fadeMode == FadeLoading && g.pendingPrep.loadPoint {
 		return true
 	}
-	return g.fadeMode == FadeLoading && g.pendingPrep.loadPoint
+	_, trial := g.currentScene.(*BalanceScene)
+	return !trial && !g.assetTierReady(assetTierField)
 }
 
 // loadProgress は今待っている段階の読み込み進捗(0〜1)を返す。段階の読み込みを

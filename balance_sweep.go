@@ -3,7 +3,6 @@ package main
 import (
 	"fmt"
 	"image/color"
-	"slices"
 	"time"
 
 	"github.com/hajimehoshi/ebiten/v2"
@@ -21,7 +20,33 @@ var balanceSweepSteps = []int{5, 1}
 
 type balanceSweep struct {
 	Levels []int
-	Sims   []*balanceSim // Levelsと同じ並び
+	Sims   simList // Levelsと同じ並び
+}
+
+// simList は、表にするために条件を変えて順に進める自動の戦闘。
+type simList []*balanceSim
+
+// done は、終わった戦闘の回数の合計。
+func (l simList) done() int {
+	n := 0
+	for _, m := range l {
+		n += m.done
+	}
+	return n
+}
+
+// advance はdeadlineまで戦闘を進め、全部終わったらtrueを返す。
+func (l simList) advance(deadline time.Time) bool {
+	for _, m := range l {
+		if m.finished() {
+			continue
+		}
+		if !m.advance(deadline) {
+			return false
+		}
+		m.tally, m.seen, m.faced = nil, nil, nil // 表には要らず、保存すると大きい
+	}
+	return true
 }
 
 func newBalanceSweep(setup balanceSetup) *balanceSweep {
@@ -54,30 +79,7 @@ func (w *balanceSweep) valid() bool {
 			return false
 		}
 	}
-	return w.done() > 0
-}
-
-// done は、終わった戦闘の回数の合計。
-func (w *balanceSweep) done() int {
-	n := 0
-	for _, m := range w.Sims {
-		n += m.done
-	}
-	return n
-}
-
-// advance はdeadlineまで戦闘を進め、全部終わったらtrueを返す。
-func (w *balanceSweep) advance(deadline time.Time) bool {
-	for _, m := range w.Sims {
-		if m.finished() {
-			continue
-		}
-		if !m.advance(deadline) {
-			return false
-		}
-		m.tally, m.seen, m.faced = nil, nil, nil // 表には要らず、保存すると大きい
-	}
-	return true
+	return w.Sims.done() > 0
 }
 
 // at はレベルlvの結果。調べていなければnil。
@@ -105,21 +107,25 @@ const (
 	balSweepRowH  = 29.0
 )
 
-// balSweepCols は表の列の右端。
-var balSweepCols = [...]struct {
+// balCol は表の列の見出しと、右端の場所。
+type balCol struct {
 	label string
 	x     float64
-}{{"レベル", 96}, {"勝った割合", 250}, {"前回", 330}, {"平均の時間", 480}, {"残りHPの平均", 650}, {"いちばん少ない", 820}, {"回数", 930}}
+}
+
+var balSweepCols = [...]balCol{
+	{"レベル", 84}, {"勝った割合", 198}, {"前回", 268}, {"平均の時間", 384}, {"前回", 484}, {"残りHPの平均", 622}, {"前回", 692}, {"いちばん少ない", 846}, {"回数", 934},
+}
 
 // running は、自動の戦闘を進めている途中か。
-func (s *BalanceScene) running() bool { return s.simRunning || s.sweepRunning }
+func (s *BalanceScene) running() bool { return s.simRunning || s.sweepRunning || s.rosterRunning }
 
 func (s *BalanceScene) startSweep() {
 	if s.cannotFight() {
 		return
 	}
 	s.setup.save()
-	if s.sweep != nil && s.sweep.done() > 0 {
+	if s.sweep != nil && s.sweep.Sims.done() > 0 {
 		s.prevSweep = s.sweep
 	}
 	s.sweep = newBalanceSweep(s.setup)
@@ -129,7 +135,7 @@ func (s *BalanceScene) startSweep() {
 // stopRunning は自動の戦闘を途中で止める。そこまでの結果は残る。
 func (s *BalanceScene) stopRunning() {
 	if s.running() {
-		s.simRunning, s.sweepRunning = false, false
+		s.simRunning, s.sweepRunning, s.rosterRunning = false, false, false
 		s.saveHistory()
 	}
 }
@@ -139,7 +145,7 @@ func (s *BalanceScene) sweepButtons() []balanceButton {
 	if s.sweepRunning {
 		start.label, start.disabled, start.action = "止める", false, s.stopRunning
 	}
-	out := append(s.simOptionButtons(), start,
+	out := append(s.simOptionButtons(balanceSimCounts, &s.setup.SimCount), start,
 		balanceButton{rect: bottomRect(1, 3), label: "1つのレベルで戦う", disabled: s.sweepRunning, action: s.open(balViewSim)},
 		balanceButton{rect: bottomRect(2, 3), label: "条件を変える", action: func() {
 			s.stopRunning()
@@ -165,16 +171,24 @@ func (s *BalanceScene) sweepButtons() []balanceButton {
 	return out
 }
 
+// sweepPrev は、i番目のレベルの前回の結果。レベルと回数のほかの条件が全部同じ
+// ときだけ比べる。無ければnil。
+func (s *BalanceScene) sweepPrev(i int) *balanceSim {
+	if prev := s.prevSweep.at(s.sweep.Levels[i]); prev != nil && prev.setup.sameFight(s.sweep.Sims[i].setup) {
+		return prev
+	}
+	return nil
+}
+
 // sweepCells は表の1行。
 func (s *BalanceScene) sweepCells(i int) [len(balSweepCols)]string {
 	lv, m := s.sweep.Levels[i], s.sweep.Sims[i]
 	out := [len(balSweepCols)]string{fmt.Sprintf("Lv%d", lv)}
-	// 前回とは、同じ相手のときだけ比べる。
-	if prev := s.prevSweep.at(lv); prev != nil && slices.Equal(prev.setup.Enemies, m.setup.Enemies) {
-		out[2] = prev.simCells()[0]
+	if cells := s.sweepPrev(i).simCells(); cells != nil {
+		out[2], out[4], out[6] = cells[0], cells[1], cells[2]
 	}
 	if cells := m.simCells(); cells != nil {
-		out[1], out[3], out[4], out[5], out[6] = cells[0], cells[1], cells[2], cells[3], fmt.Sprint(m.done)
+		out[1], out[3], out[5], out[7], out[8] = cells[0], cells[1], cells[2], cells[3], fmt.Sprint(m.done)
 	}
 	return out
 }
@@ -184,10 +198,14 @@ func (s *BalanceScene) drawSweepRow(screen *ebiten.Image, i int, y float64, fg c
 	if s.sweepRunning { // 押せない間も、出た結果は読めるようにする
 		fg = uiColorText
 	}
+	changes := s.sweep.Sims[i].simChanges(s.sweepPrev(i))
 	for c, cell := range s.sweepCells(i) {
 		clr := fg
 		if c != 1 && c != 0 {
 			clr = balColorSub
+		}
+		if c == 1 || c == 3 || c == 5 {
+			clr = changeColor(changes[c/2], clr)
 		}
 		drawTextAligned(screen, cell, face, balSweepCols[c].x, y, clr, text.AlignEnd, text.AlignStart)
 	}
@@ -204,7 +222,7 @@ func (s *BalanceScene) drawSweep(screen *ebiten.Image) {
 	}
 	drawText(screen, fitText(line, face, 700), face, balLeftX, 120, uiColorText)
 	if s.sweepRunning {
-		s.drawProgress(screen, s.sweep.done(), balanceSweepRows*s.sweep.Sims[0].setup.SimCount)
+		s.drawProgress(screen, s.sweep.Sims.done(), balanceSweepRows*s.sweep.Sims[0].setup.SimCount)
 	}
 	if s.sweep == nil {
 		for i, l := range wrapByWidth("味方のレベルだけを変えて、自動の戦闘をくり返します。「5ずつ」はLv5〜50、「1ずつ」は今のレベルのまわりの10レベルを調べます。表の行を押すと、そのレベルが条件の画面に入ります。", face, 900) {
@@ -212,6 +230,11 @@ func (s *BalanceScene) drawSweep(screen *ebiten.Image) {
 		}
 		return
 	}
+	var changes [][3]simChange
+	for i, m := range s.sweep.Sims {
+		changes = append(changes, m.simChanges(s.sweepPrev(i)))
+	}
+	s.drawChangeLegend(screen, changes...)
 	for _, c := range balSweepCols {
 		drawTextAligned(screen, c.label, face, c.x, balSweepHeadY, balColorSub, text.AlignEnd, text.AlignStart)
 	}
