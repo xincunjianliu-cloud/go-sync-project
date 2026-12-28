@@ -81,11 +81,16 @@ func TestEnemySkillHP(t *testing.T) {
 	if s.enemies[1].HP != 0 {
 		t.Error("倒れた敵が回復した")
 	}
-	// 吸い取りは与えたダメージの半分で、100まで。ドレインアックスは1/3で上限なし。
+	// 吸い取りは、命運収奪が与えたダメージの半分、ドレインアックスが1/3。上限を
+	// 書いた技は、そこまで。
+	capped := enemySkillTable["命運収奪"]
+	capped.DrainMax = 100
+	enemySkillTable["上限つき"] = capped
+	defer delete(enemySkillTable, "上限つき")
 	for _, c := range []struct {
 		name     string
 		div, cap int
-	}{{"命運収奪", 2, 100}, {"ドレインアックス=Ω", 3, 1 << 30}} {
+	}{{"命運収奪", 2, 1 << 30}, {"上限つき", 2, 100}, {"ドレインアックス=Ω", 3, 1 << 30}} {
 		for _, atk := range []int{5, 200} {
 			s = useEnemySkill(t, c.name, func(s *BattleScene) {
 				s.enemies[0].PhysAtk, s.enemies[0].MagicAtk = atk, atk

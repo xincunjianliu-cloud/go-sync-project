@@ -129,7 +129,7 @@ func (k tableKind) units() (num, sec string) {
 	return num, sec
 }
 
-// tableCell は表の1組の効果。all は全員に使ったときの数。exact は HP吸収 の
+// tableCell は表の1組の効果。all は全員に使ったときの数。exact は 与えたダメージでHP回復 の
 // 小数のままの%(numは切り上げ)。flat は、either の数がHPの量のとき。
 type tableCell struct {
 	tableKind
@@ -142,14 +142,14 @@ type tableCell struct {
 var (
 	enemyTableKinds = []tableKind{
 		{kind: allStatsDown, num: needed, sec: needed}, {kind: "HP回復", num: needed}, {kind: "自分のHPを減らす", num: needed, either: true},
-		{kind: "HP吸収", num: needed}, {kind: "HP吸収の上限", num: needed, amount: "HP"},
+		{kind: "与えたダメージでHP回復", num: needed}, {kind: "与えたダメージでHP回復の上限", num: needed, amount: "HP"},
 		{kind: "HPを1にする"}, {kind: "最大HPダウン", num: needed}, {kind: "味方のゲージを0にする"},
 		{kind: "たたかうしか使えない", sec: needed}, {kind: "無敵", sec: needed},
 		{kind: "自分の物防・魔防を1にする", sec: needed}, {kind: "自分が受けるダメージ", num: needed, sec: needed},
 	}
 	partyTableKinds = []tableKind{
 		{kind: "かばう", sec: needed, times: true}, {kind: "カウンター", num: optional, sec: needed},
-		{kind: "このHPで復活", num: needed}, {kind: "MP吸収", num: needed}, {kind: "MP吸収の上限", num: needed, amount: "MP"},
+		{kind: "このHPで復活", num: needed}, {kind: "与えたダメージでMP回復", num: needed}, {kind: "与えたダメージでMP回復の上限", num: needed, amount: "MP"},
 		{kind: "HPがこれ以下になる攻撃を無効", num: needed, sec: needed, times: true},
 		{kind: "HPと弱点を調べる"}, {kind: "敵のHPを必ず1残す"}, {kind: "物防ダウン中の敵にクリティカル"}, {kind: "ゲージLvごとにノック+", num: needed, amount: noUnit},
 	}
@@ -161,6 +161,8 @@ var oldKinds = map[string]string{
 	"自分のHP減": "自分のHPを減らす", "ゲージを0にする": "味方のゲージを0にする",
 	"自分の防御を1にする": "自分の物防・魔防を1にする", "受けるダメージ": "自分が受けるダメージ",
 	"復活HP": "このHPで復活", "HPを1残す": "敵のHPを必ず1残す",
+	"HP吸収": "与えたダメージでHP回復", "HP吸収の上限": "与えたダメージでHP回復の上限",
+	"MP吸収": "与えたダメージでMP回復", "MP吸収の上限": "与えたダメージでMP回復の上限",
 }
 
 func findKind(kinds []tableKind, name string) (tableKind, bool) {
@@ -280,7 +282,7 @@ func (p *parser) tableCells(s *sheet, r row, label string, find func(string) (ta
 		}
 		c := tableCell{tableKind: kind, slot: slot, flat: kind.either && numUnit == "HP",
 			all: p.tableInt(s, r, allKey, label, cell(allKey, numUnit)), sec: p.tableInt(s, r, secKey, label, cell(secKey, secUnit))}
-		if kind.kind == "HP吸収" {
+		if kind.kind == "与えたダメージでHP回復" {
 			c.exact = p.tablePercent(s, r, numKey, label, cell(numKey, numUnit))
 			c.num = int(math.Ceil(c.exact))
 		} else {
@@ -428,12 +430,12 @@ func (p *parser) enemySkillTable(s *sheet, r row, name string) EnemySkill {
 			} else {
 				sk.SelfLossPercent = c.num
 			}
-		case "HP吸収":
+		case "与えたダメージでHP回復":
 			if sk.Power == 0 {
-				bad("HP吸収 は、倍率のある技で使います")
+				bad("与えたダメージでHP回復 は、倍率のある技で使います")
 			}
 			sk.DrainNum, sk.DrainDen = percentFraction(c.exact)
-		case "HP吸収の上限":
+		case "与えたダメージでHP回復の上限":
 			sk.DrainMax = c.num
 		case "HPを1にする":
 			sk.HPToOne = true
@@ -462,7 +464,7 @@ func (p *parser) enemySkillTable(s *sheet, r row, name string) EnemySkill {
 		}
 	}
 	if sk.DrainMax > 0 && sk.DrainNum == 0 {
-		bad("HP吸収の上限 は、HP吸収 と一緒に使います")
+		bad("与えたダメージでHP回復の上限 は、与えたダメージでHP回復 と一緒に使います")
 	}
 	return sk
 }
@@ -533,9 +535,9 @@ func (p *parser) partySkillTable(s *sheet, r row, label string, l *PartySkillLev
 			l.CounterBonus, l.CounterSeconds = c.num, c.sec
 		case "このHPで復活":
 			l.ReviveHPPercent = c.num
-		case "MP吸収":
+		case "与えたダメージでMP回復":
 			l.DrainPercent = c.num
-		case "MP吸収の上限":
+		case "与えたダメージでMP回復の上限":
 			l.DrainMax = c.num
 		case "HPがこれ以下になる攻撃を無効":
 			l.GuardHPPercent, l.GuardCount = c.num, c.sec
@@ -565,7 +567,7 @@ func (p *parser) partySkillTable(s *sheet, r row, label string, l *PartySkillLev
 		}
 	}
 	if (l.DrainPercent > 0) != (l.DrainMax > 0) {
-		bad("MP吸収 と MP吸収の上限 は、両方書いてください")
+		bad("与えたダメージでMP回復 と 与えたダメージでMP回復の上限 は、両方書いてください")
 	}
 	l.Description = p.describe(s, r, label, *l, cells)
 }

@@ -66,12 +66,12 @@ func TestLoadEnemySkillTable(t *testing.T) {
 		{"対象=自分 効果1=自分のHPを減らす どれだけ1=10%", EnemySkill{SelfLossPercent: 10}},
 		{"対象=自分 効果1=自分のHPを減らす どれだけ1=９９９HP", EnemySkill{SelfLoss: 999}},
 		{"対象=自分 効果1=自分のHPを減らす どれだけ1=999HP%", EnemySkill{SelfLoss: 999}},
-		{"対象=味方1人 物魔=魔 倍率=150 効果1=HP吸収 どれだけ1=50% 効果2=HP吸収の上限 どれだけ2=100HP",
+		{"対象=味方1人 物魔=魔 倍率=150 効果1=与えたダメージでHP回復 どれだけ1=50% 効果2=与えたダメージでHP回復の上限 どれだけ2=100HP",
 			EnemySkill{Power: 150, Magic: true, DrainNum: 1, DrainDen: 2, DrainMax: 100}},
-		{"対象=味方1人 物魔=物 倍率=150 効果1=HP吸収 どれだけ1=50% 効果2=HP吸収の上限 どれだけ2=80HP%",
+		{"対象=味方1人 物魔=物 倍率=150 効果1=与えたダメージでHP回復 どれだけ1=50% 効果2=与えたダメージでHP回復の上限 どれだけ2=80HP%",
 			EnemySkill{Power: 150, DrainNum: 1, DrainDen: 2, DrainMax: 80}},
-		{"対象=味方1人 物魔=物 倍率=150 効果1=HP吸収 どれだけ1=33.3%", EnemySkill{Power: 150, DrainNum: 1, DrainDen: 3}},
-		{"対象=味方1人 物魔=物 倍率=150 効果1=HP吸収 どれだけ1=12.5", EnemySkill{Power: 150, DrainNum: 1, DrainDen: 8}},
+		{"対象=味方1人 物魔=物 倍率=150 効果1=与えたダメージでHP回復 どれだけ1=33.3%", EnemySkill{Power: 150, DrainNum: 1, DrainDen: 3}},
+		{"対象=味方1人 物魔=物 倍率=150 効果1=与えたダメージでHP回復 どれだけ1=12.5", EnemySkill{Power: 150, DrainNum: 1, DrainDen: 8}},
 		{"対象=味方全員 効果1=最大HPダウン どれだけ1=25% 出し方=噛みつきの次", EnemySkill{All: true, MaxHPPercent: 75, After: "噛みつき"}},
 		{"対象=味方1人 効果1=たたかうしか使えない いつまで1=60", EnemySkill{SealSeconds: 60}},
 		{"対象=自分 効果1=無敵 いつまで1=20", EnemySkill{InvincibleSeconds: 20}},
@@ -109,12 +109,12 @@ func TestLoadEnemySkillTableProblems(t *testing.T) {
 		{"対象=味方1人 効果1=物攻アップ どれだけ1=10 いつまで1=10", "「自分の物攻アップ」と書いてください"},
 		{"対象=味方1人 効果1=HP回復 どれだけ1=10", "「自分のHP回復」と書いてください"},
 		{"対象=敵全員 効果1=HPを1にする", "「HPを1にする」は、対象が敵全員だと使えません"},
-		{"対象=味方1人 効果1=HP吸収 どれだけ1=50", "倍率のある技で"},
+		{"対象=味方1人 効果1=与えたダメージでHP回復 どれだけ1=50", "倍率のある技で"},
 		// 単位が、その効果のものとちがう。
 		{"対象=自分 効果1=自分のHPを減らす どれだけ1=999", "「自分のHPを減らす」の どれだけ1 は「999%」か「999HP」のように、単位も"},
 		{"対象=自分 効果1=自分のHPを減らす どれだけ1=5MP", "「自分のHPを減らす」の どれだけ1 は「5MP」ではなく「5%」のように"},
 		{"対象=自分 効果1=自分のHPを減らす", "「自分のHPを減らす」の どれだけ1 を1以上に"},
-		{"対象=味方1人 物魔=物 倍率=150 効果1=HP吸収 どれだけ1=50% 効果2=HP吸収の上限 どれだけ2=10%", "「HP吸収の上限」の どれだけ2 は「10%」ではなく「10HP」のように"},
+		{"対象=味方1人 物魔=物 倍率=150 効果1=与えたダメージでHP回復 どれだけ1=50% 効果2=与えたダメージでHP回復の上限 どれだけ2=10%", "「与えたダメージでHP回復の上限」の どれだけ2 は「10%」ではなく「10HP」のように"},
 		{"対象=自分 効果1=無敵 いつまで1=2回", "「無敵」の いつまで1 は「2回」ではなく「2秒」のように"},
 		{"対象=自分 効果1=カウンター:無い技 いつまで1=10", "「無い技」という技はありません"},
 		{"対象=味方1人 出し方=無い技の次", "「無い技」という技はありません"},
@@ -178,7 +178,7 @@ func TestLoadPartySkillTableEffects(t *testing.T) {
 		{"対象=自分 効果1=カウンター どれだけ1=25% いつまで1=20 効果2=かばう いつまで2=3回", PartySkillLevel{Target: TargetSelf, CounterSeconds: 20, CounterBonus: 25, CoverCount: 3}},
 		{"対象=味方1人 効果1=このHPで復活 どれだけ1=25% 効果2=物攻アップ どれだけ2=30 いつまで2=10", PartySkillLevel{Target: TargetSingle, Ally: true, ReviveHPPercent: 25,
 			Effects: []StatEffect{{Stat: "物攻", Up: true, Percent: 30, Seconds: 10}}}},
-		{"対象=敵1人 物魔=物 1人の倍率=200 効果1=MP吸収 どれだけ1=5% 効果2=MP吸収の上限 どれだけ2=10MP", PartySkillLevel{Target: TargetSingle, PowerSingle: 200, DrainPercent: 5, DrainMax: 10}},
+		{"対象=敵1人 物魔=物 1人の倍率=200 効果1=与えたダメージでMP回復 どれだけ1=5% 効果2=与えたダメージでMP回復の上限 どれだけ2=10MP", PartySkillLevel{Target: TargetSingle, PowerSingle: 200, DrainPercent: 5, DrainMax: 10}},
 		{"対象=自分 効果1=HPがこれ以下になる攻撃を無効 どれだけ1=10% いつまで1=1回", PartySkillLevel{Target: TargetSelf, GuardHPPercent: 10, GuardCount: 1}},
 		{"対象=敵全員 物魔=魔 全員の倍率=200 効果1=ゲージLv5以上で倍率 全員にはどれだけ1=300% 効果2=敵のHPを必ず1残す", PartySkillLevel{Target: TargetAll, Magic: true, PowerAll: 200,
 			TGPowerLevel: 5, TGPowerAll: 300, NonLethal: true}},
@@ -241,7 +241,7 @@ func TestLoadPartySkillTableProblems(t *testing.T) {
 		{lv1 + " 習得=51", lv2, lv3, "習得は1〜50に"},
 		{lv1, lv2, "対象=敵1人 効果1=物防ダウン どれだけ1=10", "効果の物防の いつまで に秒数を"},
 		{lv1, lv2, "対象=敵1人 効果1=物防・魔防ダウン どれだけ1=10", "効果の物防・魔防の いつまで に秒数を"},
-		{lv1, lv2, "対象=敵1人 効果1=MP吸収 どれだけ1=5", "MP吸収の上限 は、両方書いて"},
+		{lv1, lv2, "対象=敵1人 効果1=与えたダメージでMP回復 どれだけ1=5", "与えたダメージでMP回復の上限 は、両方書いて"},
 		{lv1, lv2, "対象=敵1人 効果1=ゲージLvごとにノック+ どれだけ1=2%", "「ゲージLvごとにノック+」の どれだけ1 は「2%」ではなく「2」のように"},
 		{lv1, lv2, "対象=自分 効果1=かばう いつまで1=3秒", "「かばう」の いつまで1 は「3秒」ではなく「3回」のように"},
 		{lv1, lv2, "対象=味方1人 効果1=物防アップ どれだけ1=10 いつまで1=かばい終わるまで", "効果の物防の いつまで に秒数を"},
@@ -356,6 +356,22 @@ func TestLoadSkillTableOldNames(t *testing.T) {
 	sameEnemy("対象=自分 効果1=自分のHPを減らす どれだけ1=10% 効果2=味方のゲージを0にする", "対象=自分 効果1=自分のHP減 どれだけ1=10% 効果2=ゲージを0にする")
 	sameEnemy("対象=自分 効果1=自分の物防・魔防を1にする いつまで1=20 効果2=自分が受けるダメージ どれだけ2=1000% いつまで2=20",
 		"対象=自分 効果1=自分の防御を1にする いつまで1=20 効果2=受けるダメージ どれだけ2=1000% いつまで2=20")
+	sameEnemy("対象=味方1人 物魔=魔 倍率=150 効果1=与えたダメージでHP回復 どれだけ1=33.3% 効果2=与えたダメージでHP回復の上限 どれだけ2=80HP",
+		"対象=味方1人 物魔=魔 倍率=150 効果1=HP吸収 どれだけ1=33.3% 効果2=HP吸収の上限 どれだけ2=80HP")
+	drain := "対象=敵1人 物魔=物 1人の倍率=120 効果1=与えたダメージでMP回復 どれだけ1=5% 効果2=与えたダメージでMP回復の上限 どれだけ2=10MP"
+	var levels [2][]PartySkill
+	for i, row := range []string{drain, strings.ReplaceAll(drain, "与えたダメージでMP回復", "MP吸収")} {
+		f := sheets()
+		f["s"] = partyTable(row, row, row)
+		d, err := load(f)
+		if err != nil || len(d.Unsupported) > 0 {
+			t.Fatal(err, d.Unsupported)
+		}
+		levels[i] = d.PartySkills[0]
+	}
+	if !reflect.DeepEqual(levels[0], levels[1]) || levels[0][0].Levels[0].DrainMax != 10 {
+		t.Errorf("前の名前のMP回復: %+v\nwant %+v", levels[1][0], levels[0][0])
+	}
 
 	files := sheets()
 	files["k"] = tableCSV(enemyTableColumns, "技名=体当たり 対象=味方1人 CT=95 効果1=物攻ダウン どれだけ1=30% いつまで1=15秒", "技名=噛みつき 対象=味方1人 CT=0")
