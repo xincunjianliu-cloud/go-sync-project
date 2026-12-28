@@ -15,8 +15,7 @@ var balanceSimCounts = []int{100, 300, 1000}
 // balanceSimMaxSteps は1回の戦闘を打ち切るフレーム数(戦闘の中の20分)。
 const balanceSimMaxSteps = 20 * 60 * 60
 
-// balanceSim は自動のくり返し。1回分は、連戦なら最後まで勝つか、途中で
-// 負けるまで。
+// balanceSim は自動のくり返し。
 type balanceSim struct {
 	setup balanceSetup
 
@@ -28,24 +27,17 @@ type balanceSim struct {
 	hpSq       float64            // その2乗の合計
 	charHP     [partySize]float64 // それぞれの残りHPの割合の合計
 	charDown   [partySize]int     // 倒れて終わった回数
-	roundWins  [balanceMaxRounds]int
-	roundHP    [balanceMaxRounds]float64 // その戦闘に勝ったときの残りHPの割合の合計
 
 	tally battleTally
 	seen  map[tallyKey]int // その行動が1回でも出た回数
 	faced map[string]int   // その敵と戦った回数
 
-	battle   *BattleScene
-	steps    int
-	round    int
-	runTally battleTally // 今の1回分(連戦の合計)
-	runFaced map[string]bool
-	runSec   float64
+	battle *BattleScene
+	steps  int
 }
 
 func newBalanceSim(setup balanceSetup) *balanceSim {
-	setup.Enemies = slices.Clone(setup.Enemies)
-	return &balanceSim{setup: setup, tally: battleTally{}, seen: map[tallyKey]int{}, faced: map[string]int{}}
+	return &balanceSim{setup: setup.snapshot(), tally: battleTally{}, seen: map[tallyKey]int{}, faced: map[string]int{}}
 }
 
 func (m *balanceSim) finished() bool { return m.done >= m.setup.SimCount }
@@ -54,7 +46,7 @@ func (m *balanceSim) finished() bool { return m.done >= m.setup.SimCount }
 func (m *balanceSim) advance(deadline time.Time) bool {
 	for !m.finished() {
 		if m.battle == nil {
-			m.startRun()
+			m.startBattle()
 		}
 		// 時刻を見るのは少し重いので、何フレームかまとめて進める。
 		for range 200 {
@@ -72,64 +64,40 @@ func (m *balanceSim) advance(deadline time.Time) bool {
 	return m.finished()
 }
 
-func (m *balanceSim) startRun() {
-	m.round, m.runSec = 1, 0
-	m.runTally, m.runFaced = battleTally{}, map[string]bool{}
-	m.startBattle(nil)
-}
-
-func (m *balanceSim) startBattle(prev *balanceResult) {
+func (m *balanceSim) startBattle() {
 	g := &Game{}
 	g.applyBalanceParty(m.setup)
-	if prev != nil {
-		g.carryOver(prev)
-	}
 	m.battle = newBalanceBattle(g, m.setup)
 	m.battle.introActive = false
-	m.battle.balance = &balanceRun{setup: m.setup, round: m.round}
+	m.battle.balance = &balanceRun{setup: m.setup}
 	m.steps = 0
-	for _, e := range m.battle.enemies {
-		m.runFaced[e.Name] = true
-	}
 }
 
-// endBattle は終わった戦闘を集計し、連戦の続きがあれば次を始める。
+// endBattle は終わった戦闘を集計する。
 func (m *balanceSim) endBattle() {
 	run := m.battle.balance
-	for k, e := range run.tally {
-		m.runTally.add(k, e)
+	var names []string
+	for _, e := range m.battle.enemies {
+		names = append(names, e.Name)
 	}
-	m.runSec += run.seconds
-	res := run.result
-	won := res != nil && res.Outcome == balanceWon
-	if won {
-		m.roundWins[m.round-1]++
-		m.roundHP[m.round-1] += res.PartyHPRatio
-		if m.round < m.setup.Rounds {
-			m.round++
-			m.startBattle(res)
-			return
-		}
+	for _, name := range uniqueNames(names) {
+		m.faced[name]++
 	}
 	m.battle = nil
 	m.done++
-	if res == nil {
-		m.timeouts++
-	}
-	if won {
-		m.wins++
-	}
-	m.seconds += m.runSec
-	m.secSq += m.runSec * m.runSec
-	for k, e := range m.runTally {
+	m.seconds += run.seconds
+	m.secSq += run.seconds * run.seconds
+	for k, e := range run.tally {
 		m.tally.add(k, e)
 		m.seen[k]++
 	}
-	for name := range m.runFaced {
-		m.faced[name]++
-	}
+	res := run.result
 	if res == nil {
+		m.timeouts++
 		return
+	}
+	if res.Outcome == balanceWon {
+		m.wins++
 	}
 	m.hpSum += res.PartyHPRatio
 	m.hpSq += res.PartyHPRatio * res.PartyHPRatio

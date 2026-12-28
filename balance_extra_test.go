@@ -72,7 +72,7 @@ func TestBalanceHistory(t *testing.T) {
 	s.sweep = newBalanceSweep(setup)
 	for !s.sweep.Sims.advance(time.Now().Add(time.Second)) {
 	}
-	run := &balanceRun{setup: setup, round: 1}
+	run := &balanceRun{setup: setup}
 	battle, _ := newBalanceTestBattle(setup)
 	run.use(tallyParty, "史郎", "技|記号")
 	run.damage(tallyParty, "史郎", "技|記号", 5)
@@ -147,7 +147,7 @@ func TestSweepLevels(t *testing.T) {
 		"味方の動き": func() { now.SimSkills = true },
 		"技のレベル": func() { now.SkillLv = 2 },
 		"ゲージ":   func() { now.Gauge = true },
-		"仮の数値":  func() { now.EnemyHP = 150 },
+		"仮の数値":  func() { now.Tweaks = map[string]enemyTweak{now.Enemies[0]: {HP: 150}} },
 	} {
 		*now = same
 		if change(); s.sweepCells(0)[2] != "" {

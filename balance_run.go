@@ -51,7 +51,6 @@ func (t battleTally) add(k tallyKey, e tallyEntry) {
 type balanceRun struct {
 	scene   *BalanceScene // 自動でくり返す戦闘ではnil
 	setup   balanceSetup
-	round   int // 連戦の何戦目か(1から)
 	seconds float64
 	tally   battleTally
 	result  *balanceResult
@@ -116,10 +115,8 @@ type balanceResult struct {
 	Outcome      int
 	Seconds      float64 // 戦闘が始まってから決着まで(コマンドを選ぶ時間も含む)
 	Setup        balanceSetup
-	Round        int
 	HP, MaxHP    [partySize]int
 	MP, MaxMP    [partySize]int
-	Inventory    []InventorySlot
 	EnemyNames   []string
 	EnemyHP      []int
 	EnemyMaxHP   []int
@@ -138,9 +135,9 @@ func (r *balanceRun) finish(s *BattleScene, outcome int) {
 	}
 	g := s.game
 	res := &balanceResult{
-		Outcome: outcome, Seconds: r.seconds, Setup: r.setup, Round: max(r.round, 1),
+		Outcome: outcome, Seconds: r.seconds, Setup: r.setup,
 		HP: g.PlayerHP, MaxHP: g.PlayerMaxHP, MP: g.PlayerMP, MaxMP: g.PlayerMaxMP,
-		Inventory: slices.Clone(g.Inventory), Tally: r.tally,
+		Tally: r.tally,
 	}
 	hp, maxHP := 0, 0
 	for i := range partySize {
@@ -162,16 +159,6 @@ func (r *balanceRun) finish(s *BattleScene, outcome int) {
 func (r *balanceRun) exit() Scene {
 	r.scene.showResult(r.result)
 	return r.scene
-}
-
-// carryOver は、連戦の次の戦闘に、前の戦闘の残りHP・MPと持ち物を引き継ぐ。
-// 倒れた味方は、本編で戦闘が終わったときと同じくHP1になる。
-func (g *Game) carryOver(prev *balanceResult) {
-	for i := range partySize {
-		g.PlayerHP[i] = max(min(prev.HP[i], g.PlayerMaxHP[i]), 1)
-		g.PlayerMP[i] = min(prev.MP[i], g.PlayerMaxMP[i])
-	}
-	g.Inventory = slices.Clone(prev.Inventory)
 }
 
 // balanceSpeeds は早送りのボタンで切り替わる速さ。

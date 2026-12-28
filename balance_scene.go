@@ -21,7 +21,7 @@ type balView int
 const (
 	balViewSetup   balView = iota // 条件を選ぶ
 	balViewResult                 // 戦闘の結果
-	balViewTweak                  // 細かい条件(仮の数値と連戦)
+	balViewTweak                  // 細かい条件(仮の数値)
 	balViewSkills                 // 敵の技
 	balViewSim                    // 自動でくり返す
 	balViewDetail                 // 技ごとの内訳
@@ -44,6 +44,8 @@ type BalanceScene struct {
 	zones    []balanceZone
 	zoneMaps int // zonesを作ったときに読み込みの済んでいたマップの数
 	zonePage int
+
+	tweakEnemy string // 「細かい条件」で選んだ敵
 
 	skillEnemy string // 「敵の技」で見ている敵
 	skillPage  int
@@ -145,6 +147,7 @@ func (s *BalanceScene) finishReload(l balanceLoad) {
 	}
 	s.loadedAt = time.Now()
 	s.setup.normalize()
+	s.setup.dropSameTweaks()
 	clock := s.loadedAt.Format("15:04")
 	s.status = clock + "に読んだシートの数値です"
 	switch {
@@ -170,11 +173,8 @@ func (s *BalanceScene) finishReload(l balanceLoad) {
 // cannotFight は、戦闘を始められないか。
 func (s *BalanceScene) cannotFight() bool { return s.loading || len(s.setup.Enemies) == 0 }
 
-// fight は1戦目から戦う。
-func (s *BalanceScene) fight() { s.startFight(nil) }
-
-// startFight は戦闘を始める。prevがあれば、その続きの連戦。
-func (s *BalanceScene) startFight(prev *balanceResult) {
+// fight は戦闘を始める。
+func (s *BalanceScene) fight() {
 	if s.cannotFight() {
 		return
 	}
@@ -184,9 +184,7 @@ func (s *BalanceScene) startFight(prev *balanceResult) {
 	}
 	s.notice = ""
 	s.setup.save()
-	setup := s.setup
-	setup.Enemies = slices.Clone(setup.Enemies)
-	s.game.startBalanceBattle(s, setup, prev)
+	s.game.startBalanceBattle(s, s.setup.snapshot())
 }
 
 // showResult は終わった戦闘の結果を出す。
@@ -371,13 +369,8 @@ func (s *BalanceScene) buttons() []balanceButton {
 }
 
 func (s *BalanceScene) resultButtons() []balanceButton {
-	again := balanceButton{rect: bottomRect(0, 3), label: "もう一度", strong: true, disabled: s.cannotFight(), action: s.fight}
-	if r := s.result; r.Outcome == balanceWon && r.Round < r.Setup.Rounds {
-		again.label = fmt.Sprintf("次の戦い %d/%d", r.Round+1, r.Setup.Rounds)
-		again.action = func() { s.startFight(r) }
-	}
 	return []balanceButton{
-		again,
+		{rect: bottomRect(0, 3), label: "もう一度", strong: true, disabled: s.cannotFight(), action: s.fight},
 		{rect: bottomRect(1, 3), label: "技ごとの内訳", action: s.openDetail},
 		{rect: bottomRect(2, 3), label: "条件を変える", action: s.open(balViewSetup)},
 	}
@@ -429,7 +422,7 @@ func (s *BalanceScene) setupButtons() []balanceButton {
 		{label: "戦う", strong: true, disabled: s.cannotFight(), action: s.fight},
 		{label: "自動で戦う", action: s.open(balViewSim)},
 		{label: "技の強さ", selected: s.setup.FirstSkill != "", action: s.openSkills},
-		{label: "細かい条件", selected: s.setup.tweaked() || s.setup.Rounds > 1, action: s.open(balViewTweak)},
+		{label: "細かい条件", selected: s.setup.tweaked(), action: s.open(balViewTweak)},
 	} {
 		b.rect = tapRect{balLeftX + float64(i)*(menuW+balGridGap), balFightY, menuW, balFightH}
 		add(b)
@@ -725,11 +718,7 @@ func (s *BalanceScene) drawResult(screen *ebiten.Image) {
 	drawText(screen, outcomeLabel(r.Outcome), g.FontFace(balFontBig*4/3), balLeftX, 72, clr)
 
 	face := g.FontFace(balFont)
-	timeLine := "時間 " + minSec(r.Seconds)
-	if r.Setup.Rounds > 1 {
-		timeLine += fmt.Sprintf("  連戦 %d/%d", r.Round, r.Setup.Rounds)
-	}
-	drawText(screen, timeLine, face, 184, 70, uiColorText)
+	drawText(screen, "時間 "+minSec(r.Seconds), face, 184, 70, uiColorText)
 	drawText(screen, fmt.Sprintf("味方全体の残りHP %d％", percent(r.PartyHPRatio)), face, 184, 98, uiColorText)
 	drawText(screen, fmt.Sprintf("レベル %d  技のレベル %d", r.Setup.Level, r.Setup.SkillLv), face, 500, 70, balColorSub)
 	drawText(screen, fmt.Sprintf("ゲージ %s  アイテム %s", ariNashi(r.Setup.Gauge), ariNashi(r.Setup.Items)), face, 500, 98, balColorSub)
@@ -757,7 +746,7 @@ func (s *BalanceScene) drawResult(screen *ebiten.Image) {
 		y += balResultRowH
 	}
 	if extra := r.Setup.tweakLabel(); extra != "" {
-		drawText(screen, extra, face, balLeftX, 428, balColorSub)
+		drawText(screen, fitText(extra, face, gameWidth-balLeftX*2), face, balLeftX, 428, balColorSub)
 	}
 	if prev != nil {
 		line := fmt.Sprintf("前回 %s %s 残りHP %d％  %s", outcomeLabel(prev.Outcome), minSec(prev.Seconds), percent(prev.PartyHPRatio), prev.Setup.summary())

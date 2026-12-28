@@ -24,7 +24,7 @@ import (
 // 遊ぶ人の数値には影響しない。フィールドやメニューには行かないので、
 // セーブデータにも触らない。
 //
-// 画面は balance_scene.go と balance_views.go、戦闘の記録は balance_run.go、
+// 画面は balance_scene.go・balance_views.go・balance_tweak.go、戦闘の記録は balance_run.go、
 // 自動でくり返す戦闘は balance_sim.go・balance_sweep.go、味方の技の一覧は
 // balance_party_skills.go、変わった数値は balance_changes.go、結果の保存は
 // balance_history.go。
@@ -348,27 +348,17 @@ type balanceSetup struct {
 	Enemies []string `json:"enemies"`  // 敵の名前。ボス戦は"boss_N"が1つだけ
 	// Zone はマップの「敵が出る場所」。選んでいれば、戦うたびにここから敵を
 	// 選び直し、Enemiesは出る敵の種類になる。nilなら、Enemiesの全員と戦う。
-	Zone   *balanceZone `json:"zone,omitempty"`
-	Rounds int          `json:"rounds"` // 全回復なしで続けて戦う回数
+	Zone *balanceZone `json:"zone,omitempty"`
 
-	// 仮の数値。シートの数値の何%にするか。
-	EnemyHP  int `json:"enemy_hp"`
-	EnemyAtk int `json:"enemy_atk"` // 物攻と魔攻
-	EnemyDef int `json:"enemy_def"` // 物防と魔防
+	// Tweaks は「細かい条件」で変えた、敵ごとの仮の数字。
+	Tweaks map[string]enemyTweak `json:"tweaks,omitempty"`
 
-	StartHP    int    `json:"start_hp"`    // 敵の最初のHP(最大HPの何%か)
 	FirstSkill string `json:"first_skill"` // 敵が最初の番に使う技。空ならふだん通り
 
 	SimCount  int  `json:"sim_count"`  // 自動でくり返す回数
 	SimSkills bool `json:"sim_skills"` // 自動で戦うとき、技も使うか
 	SweepStep int  `json:"sweep_step"` // 「レベルごと」で調べるレベルの間隔
 }
-
-const (
-	balanceMaxRounds  = 5
-	balanceMinPercent = 10
-	balanceMaxPercent = 500
-)
 
 // balanceItemCount は「アイテム あり」のとき、全種類を何個ずつ持つか。
 const balanceItemCount = 5
@@ -415,16 +405,10 @@ func (b *balanceSetup) normalize() {
 	if len(b.Enemies) == 0 {
 		b.Zone = nil
 	}
-	b.Rounds = max(1, min(b.Rounds, balanceMaxRounds))
-	for _, v := range []*int{&b.EnemyHP, &b.EnemyAtk, &b.EnemyDef} {
-		if *v == 0 {
-			*v = 100
-		}
-		*v = max(balanceMinPercent, min(*v, balanceMaxPercent))
-	}
-	if b.StartHP <= 0 || b.StartHP > 100 {
-		b.StartHP = 100
-	}
+	maps.DeleteFunc(b.Tweaks, func(key string, _ enemyTweak) bool {
+		_, ok := balanceEnemyStats(key)
+		return !ok
+	})
 	if !slices.Contains(balanceSimCounts, b.SimCount) {
 		b.SimCount = balanceSimCounts[0]
 	}
@@ -456,33 +440,6 @@ func (e EnemyStats) hasSkill(name string) bool {
 	return slices.ContainsFunc(e.Skills, func(u EnemySkillUse) bool { return u.Name == name })
 }
 
-// tweaked は、敵の数値を仮のものに変えているか。
-func (b *balanceSetup) tweaked() bool {
-	for _, v := range []int{b.EnemyHP, b.EnemyAtk, b.EnemyDef, b.StartHP} {
-		if v != 0 && v != 100 {
-			return true
-		}
-	}
-	return false
-}
-
-// enemyStats は、敵の数値に仮の倍率をかけたもの(戦闘で使う値)。
-func (b *balanceSetup) enemyStats(name string) (EnemyStats, bool) {
-	e, ok := balanceEnemyStats(name)
-	scale := func(v *int, percent int) {
-		if percent != 0 {
-			*v = (*v*percent + 50) / 100
-		}
-	}
-	scale(&e.HP, b.EnemyHP)
-	scale(&e.PhysAtk, b.EnemyAtk)
-	scale(&e.MagicAtk, b.EnemyAtk)
-	scale(&e.PhysDef, b.EnemyDef)
-	scale(&e.MagicDef, b.EnemyDef)
-	e.HP = max(e.HP, 1)
-	return e, ok
-}
-
 // balanceEnemyByName は、戦闘での敵の名前(ボスは「花子さん」など)から数値を引く。
 func balanceEnemyByName(name string) (EnemyStats, bool) {
 	for i, boss := range BossNames {
@@ -506,13 +463,19 @@ func (b *balanceSetup) removeEnemy(i int) {
 // tweakLabel は、ふだんと違う細かい条件を並べたもの。無ければ空。
 func (b *balanceSetup) tweakLabel() string {
 	var parts []string
-	for _, p := range []struct {
-		name  string
-		value int
-	}{{"敵のHP", b.EnemyHP}, {"敵の攻撃", b.EnemyAtk}, {"敵の防御", b.EnemyDef}, {"敵の最初のHP", b.StartHP}} {
-		if p.value != 0 && p.value != 100 {
-			parts = append(parts, fmt.Sprintf("%s%d％", p.name, p.value))
+	keys := uniqueNames(b.Enemies)
+	for _, key := range keys {
+		var changed []string
+		for _, r := range b.tweakRows(key) {
+			if r.changed() {
+				changed = append(changed, fmt.Sprintf("%s%d", r.label, r.value))
+			}
 		}
+		if len(keys) > 1 && len(changed) > 0 { // どの敵の数字か分かるように
+			e, _ := balanceEnemyStats(key)
+			parts = append(parts, e.Name+"の")
+		}
+		parts = append(parts, changed...)
 	}
 	if b.FirstSkill != "" {
 		parts = append(parts, "最初に"+b.FirstSkill)
@@ -551,9 +514,6 @@ func (b *balanceSetup) summaryNoLevel() string {
 			}
 			parts = append(parts, label)
 		}
-	}
-	if b.Rounds > 1 {
-		parts = append(parts, fmt.Sprintf("%d連戦", b.Rounds))
 	}
 	if t := b.tweakLabel(); t != "" {
 		parts = append(parts, t)
@@ -642,8 +602,7 @@ func (b *balanceSetup) partyStats(charIdx int) PlayerStats {
 }
 
 // startBalanceBattle はsetupの条件で戦闘を始める。終わるとsceneへ戻る。
-// prevがあれば連戦の続きで、その残りHP・MPと持ち物から始める。
-func (g *Game) startBalanceBattle(scene *BalanceScene, setup balanceSetup, prev *balanceResult) {
+func (g *Game) startBalanceBattle(scene *BalanceScene, setup balanceSetup) {
 	// 初めての戦闘では画像がまだ届いていないことがあるので、Loadingを出して待つ。
 	prep := scenePrep{tier: assetTierBattle, loadPoint: !g.assetTierReady(assetTierBattle)}
 	if idx, ok := bossIndexFromEnemyType(setup.Enemies[0]); ok {
@@ -651,18 +610,13 @@ func (g *Game) startBalanceBattle(scene *BalanceScene, setup balanceSetup, prev 
 	}
 	g.ChangeScenePrepared(prep, func() Scene {
 		g.applyBalanceParty(setup)
-		round := 1
-		if prev != nil {
-			g.carryOver(prev)
-			round = prev.Round + 1
-		}
 		battle := newBalanceBattle(g, setup)
-		battle.balance = &balanceRun{scene: scene, setup: setup, round: round}
+		battle.balance = &balanceRun{scene: scene, setup: setup}
 		return battle
 	}, fadeTimeBattleOut)
 }
 
-// newBalanceBattle は、setupの相手・仮の数値・最初の技で戦闘を作る。
+// newBalanceBattle は、setupの相手・仮の数字・最初の技で戦闘を作る。
 func newBalanceBattle(g *Game, setup balanceSetup) *BattleScene {
 	evType, names := "enemy", setup.Enemies
 	if setup.Zone != nil {
@@ -681,12 +635,11 @@ func newBalanceBattle(g *Game, setup balanceSetup) *BattleScene {
 		if !ok {
 			continue
 		}
-		e.HP, e.MaxHP, e.PhysAtk, e.MagicAtk, e.Def, e.MagicDef = st.HP, st.HP, st.PhysAtk, st.MagicAtk, st.PhysDef, st.MagicDef
-		if setup.StartHP > 0 {
-			e.HP = max(e.MaxHP*setup.StartHP/100, 1)
-		}
+		e.HP, e.MaxHP, e.PhysAtk, e.MagicAtk, e.Def, e.MagicDef = setup.startHP(name), st.HP, st.PhysAtk, st.MagicAtk, st.PhysDef, st.MagicDef
+		e.Speed = float64(st.Spd)
 		e.FirstSkill = 1 + slices.IndexFunc(e.Skills, func(sk EnemySkill) bool { return sk.Name == setup.FirstSkill })
 	}
+	s.initTimelinePositions() // 最初の並びは速さで決まる
 	return s
 }
 

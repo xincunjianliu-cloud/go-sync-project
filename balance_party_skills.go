@@ -35,7 +35,7 @@ type partySkillRow struct {
 // の行。allなら、1人か全員かを選べる技を全員に使う。
 func (b *balanceSetup) partySkillRows(enemy string, who int, all bool) []partySkillRow {
 	one := *b
-	one.Zone, one.Enemies, one.FirstSkill, one.StartHP = nil, []string{enemy}, "", 100
+	one.Zone, one.Enemies, one.FirstSkill = nil, []string{enemy}, ""
 	g := &Game{}
 	g.applyBalanceParty(one)
 	s := newBalanceBattle(g, one)
@@ -131,15 +131,16 @@ const (
 
 // partyRowsKey は、「味方の技」の計算に使うもの。変わったら計算し直す。
 type partyRowsKey struct {
-	enemy                             string
-	who, level, skillLv, enemyHP, def int
-	all                               bool
-	loadedAt                          time.Time
+	enemy               string
+	who, level, skillLv int
+	tweak               enemyTweak
+	all                 bool
+	loadedAt            time.Time
 }
 
 func (s *BalanceScene) partyRows() []partySkillRow {
 	b := &s.setup
-	key := partyRowsKey{s.skillEnemy, s.partyWho, b.Level, b.SkillLv, b.EnemyHP, b.EnemyDef, s.partyAll, s.loadedAt}
+	key := partyRowsKey{s.skillEnemy, s.partyWho, b.Level, b.SkillLv, b.Tweaks[s.skillEnemy], s.partyAll, s.loadedAt}
 	if s.partyCache == nil || s.partyCacheKey != key {
 		s.partyCacheKey, s.partyCache = key, b.partySkillRows(s.skillEnemy, s.partyWho, s.partyAll)
 	}

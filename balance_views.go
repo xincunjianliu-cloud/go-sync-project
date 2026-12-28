@@ -10,8 +10,8 @@ import (
 	"github.com/hajimehoshi/ebiten/v2/text/v2"
 )
 
-// お試しモードの、条件と結果のほかの画面: 細かい条件・敵の技・自動でくり返す・
-// 技ごとの内訳・変わった数値。
+// お試しモードの、条件と結果のほかの画面: 敵の技・自動でくり返す・技ごとの
+// 内訳・変わった数値。
 
 const (
 	balTableHeadY = 116.0
@@ -22,9 +22,6 @@ const (
 
 	balDetailRows = 11
 	balDetailRowH = 29.0
-
-	balTweakRowH  = 50.0
-	balTweakTextY = 330.0
 
 	balSimTextY = 172.0
 	balSimRowH  = 26.0
@@ -42,104 +39,6 @@ func (s *BalanceScene) backButtons() []balanceButton {
 		{rect: bottomRect(2, 3), label: "条件の画面へ", action: s.open(balViewSetup)},
 	}
 }
-
-// ---- 細かい条件 ----
-
-type balTweak struct {
-	label    string
-	value    *int
-	unit     string
-	steps    []int
-	min, max int
-}
-
-func (s *BalanceScene) tweaks() []balTweak {
-	b := &s.setup
-	percent := []int{-50, -10, 10, 50}
-	return []balTweak{
-		{"敵の最大HP", &b.EnemyHP, "％", percent, balanceMinPercent, balanceMaxPercent},
-		{"敵の攻撃と魔法", &b.EnemyAtk, "％", percent, balanceMinPercent, balanceMaxPercent},
-		{"敵の防御と魔防", &b.EnemyDef, "％", percent, balanceMinPercent, balanceMaxPercent},
-		{"敵の最初のHP", &b.StartHP, "％", percent, balanceMinPercent, 100},
-		{"続けて戦う数", &b.Rounds, "戦", []int{-1, 1}, 1, balanceMaxRounds},
-	}
-}
-
-func tweakRowY(i int) float64 { return balRow1Y + float64(i)*balTweakRowH }
-
-const (
-	balTweakX     = balLeftX + 150
-	balTweakStepW = 72.0
-	balTweakNoteX = balTweakX + balTweakStepW*5 + 12
-)
-
-func (s *BalanceScene) tweakButtons() []balanceButton {
-	out := s.backButtons()
-	for i, t := range s.tweaks() {
-		for j, step := range t.steps {
-			// 真ん中に今の値を出すので、足すほうは1つ右へずらす。
-			col := 2 + j - len(t.steps)/2
-			if step > 0 {
-				col++
-			}
-			next := max(t.min, min(*t.value+step, t.max))
-			out = append(out, balanceButton{
-				rect:  tapRect{balTweakX + float64(col)*balTweakStepW, tweakRowY(i), balTweakStepW - balGridGap, balRowH},
-				label: fmt.Sprintf("%+d", step), disabled: next == *t.value,
-				action: func() { *t.value = next },
-			})
-		}
-	}
-	return append(out, balanceButton{
-		rect: tapRect{gameWidth - balLeftX - 164, tweakRowY(0), 164, balRowH}, label: "全部もとに戻す",
-		disabled: !s.setup.tweaked() && s.setup.Rounds == 1,
-		action: func() {
-			b := &s.setup
-			b.EnemyHP, b.EnemyAtk, b.EnemyDef, b.StartHP, b.Rounds = 100, 100, 100, 100, 1
-		},
-	})
-}
-
-func (s *BalanceScene) drawTweak(screen *ebiten.Image) {
-	face := s.game.FontFace(balFont)
-	const rowTextY = (balRowH - balFont) / 2
-	for i, t := range s.tweaks() {
-		y := tweakRowY(i)
-		drawText(screen, t.label, face, balLeftX, y+rowTextY, uiColorText)
-		clr := color.Color(uiColorText)
-		if *t.value != 100 && t.unit == "％" || *t.value > 1 && t.unit == "戦" {
-			clr = uiColorSelect
-		}
-		drawTextAligned(screen, fmt.Sprint(*t.value)+t.unit, face, balTweakX+balTweakStepW*2.5-balGridGap/2, y+balRowH/2, clr, text.AlignCenter, text.AlignCenter)
-	}
-	drawText(screen, "HP・MP・持ち物は回復しないで続けます", face, balTweakNoteX, tweakRowY(4)+rowTextY, balColorSub)
-
-	if len(s.setup.Enemies) == 0 {
-		return
-	}
-	drawText(screen, "変えた後の数値(シートには自分で書き写します)", face, balLeftX, balTweakTextY-2, balColorSub)
-	labels := []string{"HP", "攻撃", "魔法", "防御", "魔防"}
-	for i, l := range labels {
-		drawTextAligned(screen, l, face, tweakColX(i), balTweakTextY-2, balColorSub, text.AlignEnd, text.AlignStart)
-	}
-	for row, name := range uniqueNames(s.setup.Enemies) {
-		y := balTweakTextY + float64(row+1)*balLineH
-		before, _ := balanceEnemyStats(name)
-		after, _ := s.setup.enemyStats(name)
-		drawText(screen, after.Name, face, balLeftX, y, uiColorText)
-		for i, v := range [][2]int{{before.HP, after.HP}, {before.PhysAtk, after.PhysAtk}, {before.MagicAtk, after.MagicAtk},
-			{before.PhysDef, after.PhysDef}, {before.MagicDef, after.MagicDef}} {
-			label, clr := fmt.Sprint(v[1]), color.Color(uiColorText)
-			if v[0] != v[1] {
-				label, clr = fmt.Sprintf("%d→%d", v[0], v[1]), uiColorSelect
-			}
-			drawTextAligned(screen, label, face, tweakColX(i), y, clr, text.AlignEnd, text.AlignStart)
-		}
-	}
-}
-
-// tweakColX は「変えた後の数値」の列iの右端。
-func tweakColX(i int) float64 { return gameWidth - balLeftX - float64(4-i)*110 }
 
 func uniqueNames(names []string) []string {
 	var out []string
@@ -426,21 +325,6 @@ func (s *BalanceScene) drawSim(screen *ebiten.Image) {
 		drawText(screen, PlayerNames[i], face, colX, y, uiColorText)
 		right(fmt.Sprintf("%d％", percent(m.charHP[i]/n)), col1, y, uiColorText)
 		right(fmt.Sprintf("%d％", percent(float64(m.charDown[i])/n)), col2, y, uiColorText)
-	}
-	if m.setup.Rounds <= 1 {
-		return
-	}
-	y += balSimRowH + 8
-	drawText(screen, "連戦", face, colX, y, balColorSub)
-	right("勝って残ったHP", col1, y, balColorSub)
-	right("ここまで勝つ", col2, y, balColorSub)
-	for i := range m.setup.Rounds {
-		y += balSimRowH
-		drawText(screen, fmt.Sprintf("%d戦目", i+1), face, colX, y, uiColorText)
-		if m.roundWins[i] > 0 {
-			right(fmt.Sprintf("%d％", percent(m.roundHP[i]/float64(m.roundWins[i]))), col1, y, uiColorText)
-		}
-		right(fmt.Sprintf("%d％", percent(float64(m.roundWins[i])/float64(m.done))), col2, y, uiColorText)
 	}
 }
 

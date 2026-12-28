@@ -12,9 +12,9 @@ import (
 
 const balanceHistoryPath = "balance_test_results.json"
 
-// balanceSimVersion は、自動の味方の動き方の版。動き方を変えたら増やす。前の版の
+// balanceSimVersion は、自動の味方の動き方と、保存する条件の版。変えたら増やす。前の版の
 // 結果は、今の結果と比べられないので捨てる。
-const balanceSimVersion = 2
+const balanceSimVersion = 3
 
 // balanceHistory は保存する結果。どれも、まだ無ければnil。
 type balanceHistory struct {
@@ -104,8 +104,6 @@ type savedSim struct {
 	HPSum, HPSq          float64
 	CharHP               [partySize]float64
 	CharDown             [partySize]int
-	RoundWins            [balanceMaxRounds]int
-	RoundHP              [balanceMaxRounds]float64
 	Tally                battleTally      `json:",omitempty"`
 	Seen                 map[tallyKey]int `json:",omitempty"`
 	Faced                map[string]int   `json:",omitempty"`
@@ -114,7 +112,7 @@ type savedSim struct {
 func (m *balanceSim) MarshalJSON() ([]byte, error) {
 	return json.Marshal(savedSim{
 		m.setup, m.done, m.wins, m.timeouts, m.seconds, m.secSq, m.hpSum, m.hpSq,
-		m.charHP, m.charDown, m.roundWins, m.roundHP, m.tally, m.seen, m.faced,
+		m.charHP, m.charDown, m.tally, m.seen, m.faced,
 	})
 }
 
@@ -127,7 +125,7 @@ func (m *balanceSim) UnmarshalJSON(b []byte) error {
 	*m = balanceSim{
 		setup: v.Setup, done: v.Done, wins: v.Wins, timeouts: v.Timeouts, seconds: v.Seconds, secSq: v.SecSq,
 		hpSum: v.HPSum, hpSq: v.HPSq, charHP: v.CharHP, charDown: v.CharDown,
-		roundWins: v.RoundWins, roundHP: v.RoundHP, tally: v.Tally, seen: v.Seen, faced: v.Faced,
+		tally: v.Tally, seen: v.Seen, faced: v.Faced,
 	}
 	return nil
 }

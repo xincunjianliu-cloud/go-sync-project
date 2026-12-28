@@ -45,7 +45,7 @@ func TestBalanceSim(t *testing.T) {
 	}
 
 	hard := testSetup(1, 1, "boss_4")
-	hard.EnemyHP, hard.EnemyAtk = balanceMaxPercent, balanceMaxPercent // 元の数値だと、まれに勝つ
+	hard.Tweaks = map[string]enemyTweak{"boss_4": {HP: 3000, PhysAtk: 200, MagicAtk: 200}} // 元の数値だと、まれに勝つ
 	if m := runSim(t, hard); m.wins != 0 || m.done != 100 || m.charDown != [partySize]int{100, 100, 100, 100} {
 		t.Errorf("強すぎる敵: %d回中%d勝 倒れた回数%v", m.done, m.wins, m.charDown)
 	}
@@ -120,7 +120,7 @@ func TestBalanceTallyMatchesHP(t *testing.T) {
 	setup := testSetup(20, 1, EnemyDatabase[0].Name, EnemyDatabase[1].Name)
 	for range 20 {
 		m := newBalanceSim(setup)
-		m.startRun()
+		m.startBattle()
 		s := m.battle
 		start := 0
 		for _, hp := range s.game.PlayerHP {
@@ -159,14 +159,21 @@ func TestBalanceTweaksReachBattle(t *testing.T) {
 	setup := testSetup(5, 1, "boss_2")
 	base, _ := balanceEnemyStats("boss_2")
 	skill := base.Skills[len(base.Skills)-1].Name
-	setup.EnemyHP, setup.EnemyAtk, setup.EnemyDef, setup.StartHP, setup.FirstSkill = 200, 150, 50, 30, skill
+	setup.Tweaks = map[string]enemyTweak{"boss_2": {HP: 900, PhysAtk: 41, MagicAtk: 42, PhysDef: 43, MagicDef: 44, Spd: 999, StartHP: 123}}
+	setup.FirstSkill = skill
 	g := &Game{}
 	g.applyBalanceParty(setup)
-	e := &newBalanceBattle(g, setup).enemies[0]
-	half := func(n int) int { return (n*50 + 50) / 100 }
-	if e.MaxHP != base.HP*2 || e.HP != base.HP*2*30/100 || e.PhysAtk != (base.PhysAtk*150+50)/100 ||
-		e.Def != half(base.PhysDef) || e.MagicDef != half(base.MagicDef) {
+	battle := newBalanceBattle(g, setup)
+	e := &battle.enemies[0]
+	if e.MaxHP != 900 || e.HP != 123 || e.PhysAtk != 41 || e.MagicAtk != 42 || e.Def != 43 || e.MagicDef != 44 || e.Speed != 999 {
 		t.Errorf("敵の数値 = %+v (元 %+v)", e, base)
+	}
+	// 速さは、最初の並びにも効く。
+	enemyPos := battle.atbGauge[battle.enemyActorIndex(0)]
+	for i := range partySize {
+		if battle.atbGauge[i] >= enemyPos {
+			t.Errorf("速さ999の敵(%.0f)より、%s(%.0f)が前にいる", enemyPos, PlayerNames[i], battle.atbGauge[i])
+		}
 	}
 	if n := pickEnemySkill(e, func(int) int { return 99 }); n == 0 || e.Skills[n-1].Name != skill {
 		t.Errorf("最初の技 = %d, want 「%s」", n, skill)
@@ -186,39 +193,6 @@ func TestBalanceTweaksReachBattle(t *testing.T) {
 	e = &newBalanceBattle(g, plain).enemies[0]
 	if e.HP != base.HP || e.PhysAtk != base.PhysAtk || e.MagicDef != base.MagicDef || e.FirstSkill != 0 {
 		t.Errorf("何も変えていないのに数値が違う: %+v", e)
-	}
-}
-
-// 連戦は、残りHP・MPと持ち物を次へ引き継ぐ。倒れた人はHP1になる。
-func TestBalanceRounds(t *testing.T) {
-	g := &Game{}
-	setup := testSetup(10, 1, EnemyDatabase[0].Name)
-	setup.Items = true
-	g.applyBalanceParty(setup)
-	g.carryOver(&balanceResult{HP: [partySize]int{0, 5, 9999, 7}, MP: [partySize]int{3, 0, 1, 2}, Inventory: []InventorySlot{{}}})
-	if g.PlayerHP != [partySize]int{1, 5, g.PlayerMaxHP[2], 7} || g.PlayerMP != [partySize]int{3, 0, 1, 2} || len(g.Inventory) != 1 {
-		t.Errorf("引き継いだ後 HP%v MP%v 持ち物%v", g.PlayerHP, g.PlayerMP, g.Inventory)
-	}
-
-	setup.Rounds = 3
-	m := runSim(t, setup)
-	if m.wins != 100 || m.roundWins != [balanceMaxRounds]int{100, 100, 100} {
-		t.Errorf("3連戦 = %d勝, 戦目ごと%v", m.wins, m.roundWins)
-	}
-	if m.roundHP[2] > m.roundHP[0] {
-		t.Errorf("3戦目のほうが残りHPが多い: %v", m.roundHP)
-	}
-
-	// 手で戦うとき、勝てば次の戦いに進むボタンになり、最後まで勝つか負けたら1戦目から。
-	s := &BalanceScene{game: gameWithFont(t), setup: setup, view: balViewResult}
-	for _, c := range []struct {
-		outcome, round int
-		want           string
-	}{{balanceWon, 1, "次の戦い 2/3"}, {balanceWon, 3, "もう一度"}, {balanceLost, 1, "もう一度"}, {balanceFled, 2, "もう一度"}} {
-		s.result = &balanceResult{Outcome: c.outcome, Round: c.round, Setup: setup}
-		if got := s.resultButtons()[0].label; got != c.want {
-			t.Errorf("結果%d %d戦目の後のボタン = %q, want %q", c.outcome, c.round, got, c.want)
-		}
 	}
 }
 
@@ -358,9 +332,8 @@ func TestBalanceViewsFit(t *testing.T) {
 	g := gameWithFont(t)
 	face := g.FontFace(balFont)
 	s := &BalanceScene{game: g, setup: testSetup(maxPlayerLevel, maxSkillLevel, "boss_4")}
-	s.setup.Rounds = balanceMaxRounds
 	s.setup.SimSkills = true
-	s.result = &balanceResult{Round: 1, Setup: s.setup, EnemyNames: []string{BossNames[3]}, Tally: battleTally{}}
+	s.result = &balanceResult{Setup: s.setup, EnemyNames: []string{BossNames[3]}, Tally: battleTally{}}
 	s.sim = newBalanceSim(s.setup)
 	s.sim.setup.SimCount = 2
 	s.sim.advance(time.Now().Add(time.Minute))

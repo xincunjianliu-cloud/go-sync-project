@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"math/rand"
 	"reflect"
 	"testing"
@@ -160,7 +161,7 @@ func TestSimNotesFit(t *testing.T) {
 func TestBalanceHistoryDropsOldSims(t *testing.T) {
 	setup := testSetup(10, 1, EnemyDatabase[0].Name)
 	battle, _ := newBalanceTestBattle(setup)
-	run := &balanceRun{setup: setup, round: 1}
+	run := &balanceRun{setup: setup}
 	run.finish(battle, balanceWon)
 	s := &BalanceScene{setup: setup, result: run.result, sim: runSim(t, setup)}
 	s.saveHistory()
@@ -168,7 +169,7 @@ func TestBalanceHistoryDropsOldSims(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	old := []byte(`{` + string(data[len(`{"sim_version":2,`):]))
+	old := []byte(`{` + string(data[len(fmt.Sprintf(`{"sim_version":%d,`, balanceSimVersion)):]))
 	if err := writeRuntimeFile(balanceHistoryPath, old); err != nil {
 		t.Fatal(err)
 	}
