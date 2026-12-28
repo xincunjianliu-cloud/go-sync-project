@@ -25,7 +25,7 @@ var FieldLabels = map[string]string{
 	"Target": "対象", "Power": "倍率", "MPCost": "MP", "ReturnPosition": "CT", "Effects": "効果",
 	"Knockback": "ノック", "Repeat": "2回", "SealSeconds": "金縛りの秒", "HPToOne": "HPを1に", "MaxHPPercent": "最大HPを下げる％",
 	"DrainMax": "吸収の上限", "SelfHealPercent": "自分の回復％", "SelfLoss": "自分のHPを減らす", "SelfLossPercent": "自分のHPを減らす％",
-	"SelfEffects": "自分への効果", "TeamHealPercent": "敵全体の回復％", "TeamEffects": "敵全体への効果",
+	"SelfEffects": "自分への効果", "TeamHealPercent": "敵全体の回復％", "TeamEffects": "敵全体への効果", "PartyEffects": "味方全員への効果",
 	"CounterSeconds": "カウンターの秒", "CounterBonus": "カウンターの威力＋", "CounterSkill": "カウンターの技",
 	"InvincibleSeconds": "無敵の秒", "MinHP": "HP以上", "BelowHP": "HP未満", "OnceBelow": "1回だけのHP未満", "After": "この技の次",
 
@@ -37,7 +37,7 @@ var FieldLabels = map[string]string{
 	"Physical": "物理", "Ally": "味方に使う", "Scan": "みやぶる", "NonLethal": "倒せない", "CritVsDefDown": "防御ダウン中は会心",
 	"KnockbackPerTG": "ゲージLvごとのノック", "TGPowerLevel": "威力が上がるゲージLv", "TGPowerSingle": "ゲージで上がった1人の倍率",
 	"TGPowerAll": "ゲージで上がった全員の倍率", "TGMPHealLevel": "MPも回復するゲージLv", "MPHealSingle": "1人のMP回復", "MPHealAll": "全員のMP回復",
-	"DrainNum": "吸収の分子", "DrainDen": "吸収の分母", "WeakSeconds": "弱る秒", "DefToOne": "防御を1に", "DamagePercent": "受けるダメージ％",
+	"DrainNum": "吸収の分子", "DrainDen": "吸収の分母",
 	"GaugeToZero": "ゲージを0に",
 
 	"Revive": "復活", "CureDebuff": "能力ダウンを治す", "DoubleEXP": "経験値2倍", "GuaranteedEscape": "必ず逃げる",

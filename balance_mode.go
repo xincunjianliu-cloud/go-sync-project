@@ -247,6 +247,12 @@ var sheetTargets = map[string]SkillTarget{
 	statsheet.TargetSelf:   TargetSelf,
 }
 
+var sheetEffectTargets = map[string]EffectTarget{
+	statsheet.EffectSelf:    EffectToSelf,
+	statsheet.EffectAllies:  EffectToAllies,
+	statsheet.EffectEnemies: EffectToEnemies,
+}
+
 // sheetPartySkills は味方の技のシートの1キャラ分を、取り込み
 // (tools/genstats)と同じ形の技にする。
 func sheetPartySkills(rows []statsheet.PartySkill) []SkillDef {
@@ -297,7 +303,7 @@ func sheetStatEffects(list []statsheet.StatEffect) []SkillEffect {
 		if e.Up {
 			t = sheetBuffs[e.Stat]
 		}
-		out = append(out, SkillEffect{Type: t, Percent: e.Percent, PercentAll: e.PercentAll, Seconds: float64(e.Seconds)})
+		out = append(out, SkillEffect{Type: t, To: sheetEffectTargets[e.To], Percent: e.Percent, PercentAll: e.PercentAll, Seconds: float64(e.Seconds)})
 	}
 	return out
 }
@@ -314,11 +320,11 @@ func sheetEnemySkill(sk statsheet.EnemySkill) EnemySkill {
 		SelfHealPercent: sk.SelfHealPercent,
 		SelfLoss:        sk.SelfLoss, SelfLossPercent: sk.SelfLossPercent, SelfEffects: sheetStatEffects(sk.Self),
 		TeamHealPercent: sk.TeamHealPercent, TeamEffects: sheetStatEffects(sk.Team),
+		PartyEffects:   sheetStatEffects(sk.Party),
 		CounterSeconds: float64(sk.CounterSeconds), CounterBonus: sk.CounterBonus, CounterSkill: sk.CounterSkill,
 		InvincibleSeconds: float64(sk.InvincibleSeconds),
-		WeakSeconds:       float64(sk.WeakSeconds), DefToOne: sk.DefToOne, DamagePercent: sk.DamagePercent,
-		GaugeToZero: sk.GaugeToZero,
-		MinHP:       sk.MinHP, BelowHP: sk.BelowHP, OnceBelow: sk.OnceBelow, After: sk.After,
+		GaugeToZero:       sk.GaugeToZero,
+		MinHP:             sk.MinHP, BelowHP: sk.BelowHP, OnceBelow: sk.OnceBelow, After: sk.After,
 	}
 	if sk.All {
 		out.Target = TargetAll

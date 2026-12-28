@@ -119,6 +119,9 @@ func supportText(d SkillLevelData) string {
 		if up {
 			sign = "+"
 		}
+		if to := effectTargetTexts[d.Effects[0].To]; to != "" {
+			name = to + "の" + name
+		}
 		return fmt.Sprintf("%s%s%d％", name, sign, d.Effects[0].Percent)
 	case d.Scan:
 		return "調べる"

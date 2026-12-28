@@ -38,6 +38,8 @@ type EnemySkill struct {
 
 	Self []StatEffect // 使った敵の能力の上げ下げ
 	Team []StatEffect // 敵全体の能力の上げ下げ
+	// Party は、技の対象ではなく、味方全員の能力を下げる効果(効果の対象が味方全員)。
+	Party []StatEffect
 
 	// CounterSeconds の間、使った敵は味方の攻撃に CounterSkill で反撃する
 	// (空なら通常攻撃)。CounterBonus はその威力を上げる%。
@@ -46,12 +48,6 @@ type EnemySkill struct {
 	CounterSkill   string
 
 	InvincibleSeconds int // 使った敵に攻撃が何も効かなくなる秒数
-
-	// WeakSeconds の間、使った敵の物防・魔防が1になり(DefToOne)、受ける
-	// ダメージがいつもの DamagePercent%になる(1000なら10倍)。
-	WeakSeconds   int
-	DefToOne      bool
-	DamagePercent int
 
 	GaugeToZero bool // 味方のTPゲージを0にする
 
@@ -136,11 +132,22 @@ type PartySkillLevel struct {
 // StatEffect は能力を上げる・下げる効果。Up なら BuffStats、そうでなければ
 // DebuffStats のどれか。PercentAll は全員に使ったときの%(0なら Percent)。
 // Seconds が0なのは、かばうと一緒に使う(かばい終わるまで続く)ときだけ。
+// To は味方の技だけで、技の対象とちがう相手にかけるときの相手(EffectSelf など)。
 type StatEffect struct {
 	Stat                         string
 	Up                           bool
+	To                           string
 	Percent, PercentAll, Seconds int
 }
+
+// StatEffect.To。空なら技の対象と同じ。
+const (
+	EffectSelf    = "self"
+	EffectAllies  = "allies"  // 味方全員
+	EffectEnemies = "enemies" // 敵全員
+)
+
+var effectTos = map[string]string{"自分": EffectSelf, "味方全員": EffectAllies, "敵全員": EffectEnemies}
 
 // enemySkills は敵の技のシートを読む。
 func (p *parser) enemySkills(s *sheet) []EnemySkill {
@@ -330,6 +337,9 @@ func (p *parser) waitAttack(s *sheet, r row) *PartySkillLevel {
 	rest.HealSingle, rest.HealAll, rest.MP, rest.CT, rest.TP, rest.SP, rest.StatBonus, rest.Description = 0, 0, 0, 0, 0, 0, Player{}, ""
 	rest.Knockback, rest.KnockbackPerTG, rest.TGPowerLevel, rest.TGPowerSingle, rest.TGPowerAll = 0, 0, 0, 0, 0
 	rest.Effects = nil
+	if slices.ContainsFunc(l.Effects, func(e StatEffect) bool { return e.To != "" }) {
+		bad("%sの効果は、技の対象にだけかかります(効果の対象は空にしてください)", WaitName)
+	}
 	if !reflect.DeepEqual(rest, PartySkillLevel{}) || slices.ContainsFunc(l.Effects, func(e StatEffect) bool { return e.Up }) {
 		bad("%sで使える効果は、〇〇ダウン・ゲージLvごとにノック+・ゲージLv5以上で倍率 だけです", WaitName)
 	}
@@ -357,6 +367,12 @@ func (p *parser) partySkillLevel(s *sheet, r row, label string) PartySkillLevel 
 	} else if l.SP < 1 {
 		p.add("%s %d行目(%s): SPを1以上にしてください", s.name, r.line, label)
 	}
+	for _, e := range l.Effects {
+		atEnemy := e.To == EffectEnemies || e.To == "" && !l.Ally && l.Target != TargetSelf && l.Target != ""
+		if e.Up && atEnemy {
+			p.add("%s %d行目(%s): 「%sアップ」は、敵には使えません(効果の対象を 自分 か 味方全員 にしてください)", s.name, r.line, label, StatLabel(e.Stat))
+		}
+	}
 	return l
 }
 
@@ -378,7 +394,7 @@ func (p *parser) partySkillRow(s *sheet, r row, label string) PartySkillLevel {
 	}
 	p.checkCT(s, r, label, l.CT)
 	for _, e := range l.Effects {
-		if e.Seconds == 0 && l.CoverCount == 0 {
+		if e.Seconds == 0 && (l.CoverCount == 0 || e.To != "") {
 			p.add("%s %d行目(%s): 効果の%sの いつまで に秒数を書いてください", s.name, r.line, label, cmp.Or(statPairs[e.Stat], e.Stat))
 		}
 	}

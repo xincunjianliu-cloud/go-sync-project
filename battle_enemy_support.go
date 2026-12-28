@@ -1,5 +1,7 @@
 package main
 
+import "slices"
+
 // 敵の技のうち、使った敵や敵全体に効く部分と、敵のカウンター状態。
 
 // applyEnemySkillToEnemies は、slotの敵が使ったskillの、敵の側に起きることを
@@ -39,15 +41,38 @@ func (s *BattleScene) applyEnemySkillToEnemies(skill EnemySkill, slot, dealt int
 	if skill.InvincibleSeconds > 0 {
 		e.InvincibleTimer = skill.InvincibleSeconds
 	}
-	if skill.WeakSeconds > 0 {
-		e.WeakTimer, e.WeakDefToOne, e.WeakDamagePercent = skill.WeakSeconds, skill.DefToOne, skill.DamagePercent
-	}
 	if skill.GaugeToZero {
 		s.consumeAllGaugePoints()
 	}
 	s.enemyLoseHP(slot, skill.SelfLoss+e.MaxHP*skill.SelfLossPercent/100)
 	if healed && s.game.Audio != nil {
 		s.game.Audio.PlaySEByKey("skill_heal")
+	}
+}
+
+// applyEnemyPartyEffects は、出している敵の技の、技の対象とは別に味方全員に
+// かかる効果(PartyEffects)を付ける。よけたかどうかは、技に狙われた味方なら
+// その結果のまま、ほかの味方はここで決める。
+func (s *BattleScene) applyEnemyPartyEffects(sounds *enemyHitSounds) {
+	effects := s.pendingEnemySkill.PartyEffects
+	if len(effects) == 0 {
+		return
+	}
+	for _, i := range s.alivePartyMembers() {
+		evaded := false
+		if n := slices.IndexFunc(s.pendingEnemyHits, func(h pendingEnemyHit) bool { return h.target == i }); n >= 0 {
+			evaded = s.pendingEnemyHits[n].evaded
+		} else if evaded = s.rollIsEvade(s.game.PlayerLuck[i]); evaded {
+			sounds.evade = true
+			s.evadeOffsetX[i] = evadeDodgeShiftX
+			x, y := s.partyPopPosition(i)
+			s.spawnDamagePop(DamagePop{X: x, Y: y, Vy: -180.0, IsMiss: true})
+		}
+		if !evaded {
+			s.applySkillEffects(effects, false, i, false)
+			s.rewindSnapshot.valid = true
+			sounds.debuff = true
+		}
 	}
 }
 
@@ -75,13 +100,8 @@ func (s *BattleScene) enemyInvincible(slot int) bool {
 
 // enemyDamageTaken は、slotの敵が味方の攻撃dmgで実際に受けるダメージ。無敵なら0。
 func (s *BattleScene) enemyDamageTaken(slot, dmg int) int {
-	if slot < 0 || slot >= len(s.enemies) {
-		return dmg
-	}
-	if e := &s.enemies[slot]; e.InvincibleTimer > 0 {
+	if s.enemyInvincible(slot) {
 		return 0
-	} else if e.WeakTimer > 0 && e.WeakDamagePercent > 0 && dmg > 0 {
-		return max(dmg*e.WeakDamagePercent/100, 1)
 	}
 	return dmg
 }

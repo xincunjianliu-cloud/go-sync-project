@@ -46,6 +46,9 @@ var (
 		statsheet.TargetSingle: "TargetSingle", statsheet.TargetAll: "TargetAll",
 		statsheet.TargetBoth: "TargetBoth", statsheet.TargetSelf: "TargetSelf",
 	}
+	effectToConsts = map[string]string{
+		statsheet.EffectSelf: "EffectToSelf", statsheet.EffectAllies: "EffectToAllies", statsheet.EffectEnemies: "EffectToEnemies",
+	}
 	buffConsts = map[string]string{
 		"物攻": "EffectBuffPhysAtkUp", "魔攻": "EffectBuffMagicAtkUp", "攻撃": "EffectBuffAtkUp",
 		"物防": "EffectBuffPhysDefUp", "魔防": "EffectBuffMagicDefUp", "防御": "EffectBuffDefBothUp",
@@ -139,7 +142,11 @@ func partyLevelFields(l statsheet.PartySkillLevel) ([]string, error) {
 			if !ok {
 				return nil, fmt.Errorf("no EffectType for %q (up=%v)", e.Stat, e.Up)
 			}
-			s := fmt.Sprintf("{Type: %s, Percent: %d", c, e.Percent)
+			s := "{Type: " + c
+			if e.To != "" {
+				s += ", To: " + effectToConsts[e.To]
+			}
+			s += fmt.Sprintf(", Percent: %d", e.Percent)
 			if e.PercentAll != 0 {
 				s += fmt.Sprintf(", PercentAll: %d", e.PercentAll)
 			}

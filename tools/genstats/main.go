@@ -299,6 +299,9 @@ func writeEnemySkillExtras(b *strings.Builder, sk statsheet.EnemySkill) error {
 		b.WriteString("}")
 		return nil
 	}
+	if err := stats("PartyEffects", sk.Party); err != nil {
+		return err
+	}
 	num("SealSeconds", sk.SealSeconds)
 	if sk.HPToOne {
 		b.WriteString(", HPToOne: true")
@@ -323,11 +326,6 @@ func writeEnemySkillExtras(b *strings.Builder, sk statsheet.EnemySkill) error {
 		fmt.Fprintf(b, ", CounterSkill: %q", sk.CounterSkill)
 	}
 	num("InvincibleSeconds", sk.InvincibleSeconds)
-	num("WeakSeconds", sk.WeakSeconds)
-	if sk.DefToOne {
-		b.WriteString(", DefToOne: true")
-	}
-	num("DamagePercent", sk.DamagePercent)
 	if sk.GaugeToZero {
 		b.WriteString(", GaugeToZero: true")
 	}

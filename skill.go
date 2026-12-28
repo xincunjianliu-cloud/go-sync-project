@@ -44,10 +44,24 @@ const (
 	EffectBuffMagicDefUp
 )
 
+// EffectTarget is who a party skill's effect lands on.
+type EffectTarget int
+
+const (
+	// EffectToTarget: whoever the skill itself is aimed at.
+	EffectToTarget EffectTarget = iota
+	// The others ignore the skill's own target.
+	EffectToSelf
+	EffectToAllies
+	EffectToEnemies
+)
+
 // SkillEffect is a buff/debuff applied by a skill. It lasts Seconds of
-// running battle time.
+// running battle time. To is only used by party skills; EnemySkill keeps a
+// list of effects per target instead.
 type SkillEffect struct {
 	Type       EffectType
+	To         EffectTarget
 	Percent    int
 	PercentAll int
 	Seconds    float64

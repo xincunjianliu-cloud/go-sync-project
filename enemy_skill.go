@@ -12,6 +12,8 @@ type EnemySkill struct {
 	// Effects are applied to the party members hit. Only debuffs make sense
 	// here: buff effects would land on the player.
 	Effects []SkillEffect
+	// PartyEffects land on the whole party, whoever the skill is aimed at.
+	PartyEffects []SkillEffect
 	// Knockback pushes each party member hit back on the timeline (0-100).
 	Knockback float64
 	// Repeat makes the enemy use the skill once more right after it.
@@ -48,11 +50,6 @@ type EnemySkill struct {
 
 	// InvincibleSeconds > 0 makes every party attack do nothing to the user.
 	InvincibleSeconds float64
-	// For WeakSeconds the user's defenses are 1 (DefToOne) and the damage it
-	// takes is DamagePercent% of the usual (1000 = ten times).
-	WeakSeconds   float64
-	DefToOne      bool
-	DamagePercent int
 
 	// GaugeToZero empties the party's synergy gauge (TP).
 	GaugeToZero bool
@@ -76,7 +73,8 @@ type EnemySkill struct {
 }
 
 // touchesParty reports whether the skill does anything to the party, i.e.
-// whether it has to be aimed and can be evaded.
+// whether it has to be aimed and can be evaded. PartyEffects are not aimed
+// (applyEnemyPartyEffects).
 func (sk EnemySkill) touchesParty() bool {
 	return sk.Power > 0 || sk.HPToOne || sk.MaxHPPercent > 0 || len(sk.Effects) > 0 || sk.Knockback > 0 || sk.SealSeconds > 0
 }
@@ -112,7 +110,7 @@ func (sk EnemySkill) usableAt(hp, maxHP int) bool {
 
 // onlyHealsTeam reports whether healing the living enemies is all the skill does.
 func (sk EnemySkill) onlyHealsTeam() bool {
-	return sk.TeamHealPercent > 0 && !sk.touchesParty() && len(sk.TeamEffects) == 0 && len(sk.SelfEffects) == 0
+	return sk.TeamHealPercent > 0 && !sk.touchesParty() && len(sk.PartyEffects) == 0 && len(sk.TeamEffects) == 0 && len(sk.SelfEffects) == 0
 }
 
 // random reports whether the skill is picked by its Chance, as opposed to

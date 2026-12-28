@@ -22,6 +22,7 @@ var valueLabels = func() map[string]string {
 		"true": "あり", "false": "なし",
 		"TargetSingle": "1人", "TargetAll": "全員", "TargetBoth": "1人か全員", "TargetSelf": "自分", "TargetOther": "なし",
 		"ElemPhysicalNone": "物", "ElemMagicNone": "魔", "ElemFire": "火", "ElemLightning": "雷", "ElemIce": "氷", "ElemWind": "風",
+		"EffectToSelf": "自分に", "EffectToAllies": "味方全員に", "EffectToEnemies": "敵全員に",
 	}
 	for stat, c := range debuffConsts {
 		m[c] = stat + "ダウン"

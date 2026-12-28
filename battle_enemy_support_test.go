@@ -161,14 +161,14 @@ func TestEnemyInvincible(t *testing.T) {
 	}
 }
 
-// 柔らかくなると、防御が1になって受けるダメージが10倍。
-func TestEnemyWeak(t *testing.T) {
+// 柔らかくなると、防御が0になる(ダメージの計算では1とみなす)。
+func TestEnemyLosesDefense(t *testing.T) {
 	s := useEnemySkill(t, "柔らかくなる", func(s *BattleScene) { s.enemies[0].Def, s.enemies[0].MagicDef = 100, 100 })
-	if s.effectiveEnemyDef(0, false) != 1 || s.effectiveEnemyDef(0, true) != 1 || s.enemyDamageTaken(0, 7) != 70 {
-		t.Errorf("防御 %d / %d, 7のダメージが %d", s.effectiveEnemyDef(0, false), s.effectiveEnemyDef(0, true), s.enemyDamageTaken(0, 7))
+	if s.effectiveEnemyDef(0, false) != 0 || s.effectiveEnemyDef(0, true) != 0 {
+		t.Errorf("防御 %d / %d", s.effectiveEnemyDef(0, false), s.effectiveEnemyDef(0, true))
 	}
 	s.tickTimedStatus(20.1)
-	if s.effectiveEnemyDef(0, false) != 100 || s.enemyDamageTaken(0, 7) != 7 {
+	if s.effectiveEnemyDef(0, false) != 100 || s.effectiveEnemyDef(0, true) != 100 {
 		t.Error("20秒たっても戻らない")
 	}
 }
@@ -402,6 +402,52 @@ func TestEveryEnemySkillRunsThroughBattle(t *testing.T) {
 		}
 		if s.enemyIsActing || (s.enemies[0].HP <= 0) != (sk.SelfLoss > 0 || sk.SelfLossPercent >= 100) {
 			t.Errorf("技「%s」の後に番が終わらない", name)
+		}
+	}
+}
+
+// 1人を攻撃する技でも、効果の対象が味方全員なら全員にかかる。よけた味方には
+// かからず、巻き戻しで元に戻る。
+func TestEnemySkillPartyEffects(t *testing.T) {
+	enemySkillTable["試し"] = EnemySkill{Name: "試し", Target: TargetSingle, Power: 100,
+		PartyEffects: []SkillEffect{{Type: EffectDebuffDefBoth, Percent: 30, Seconds: 10}}}
+	enemySkillTable["試し2"] = EnemySkill{Name: "試し2", Target: TargetSingle, TeamHealPercent: 10,
+		PartyEffects: []SkillEffect{{Type: EffectDebuffDefBoth, Percent: 30, Seconds: 10}}}
+	defer func() { delete(enemySkillTable, "試し"); delete(enemySkillTable, "試し2") }()
+	if enemySkillTable["試し2"].onlyHealsTeam() {
+		t.Error("弱体もかける技が、回復だけの技になっている")
+	}
+	for _, name := range []string{"試し", "試し2"} {
+		lowered, evaded := 0, 0
+		for range 100 {
+			s := useEnemySkill(t, name, func(s *BattleScene) { s.game.PlayerHP[3] = 0 })
+			hit := 0
+			for i := range partySize {
+				if s.game.PlayerHP[i] > 0 && s.game.PlayerHP[i] < s.game.PlayerMaxHP[i] {
+					hit++
+				}
+				switch down := DebuffPercent(s.PlayerDebuffs[i], StatMdf); {
+				case i == 3 && down != 0:
+					t.Fatalf("%s: 倒れた味方にかかった", name)
+				case i < 3 && down == 30:
+					lowered++
+				case i < 3:
+					evaded++
+				}
+			}
+			if want := map[string]int{"試し": 1, "試し2": 0}[name]; hit != want {
+				t.Fatalf("%s: ダメージを受けた味方が%d人", name, hit)
+			}
+			if lowered > 0 {
+				s.waitingActor = 0
+				s.executeRewind()
+				if len(s.PlayerDebuffs[0])+len(s.PlayerDebuffs[1])+len(s.PlayerDebuffs[2]) > 0 {
+					t.Fatalf("%s: 巻き戻しても弱体が残る", name)
+				}
+			}
+		}
+		if lowered <= evaded {
+			t.Errorf("%s: かかった %d, よけた %d", name, lowered, evaded)
 		}
 	}
 }

@@ -7,18 +7,12 @@ import (
 	"my-rpg/internal/statsheet"
 )
 
-// 敵のアイコンは上げ下げの差で出し、防御が1になっている間は必ず下向きにする。
-func TestEnemyStatNet(t *testing.T) {
-	e := EnemyUnit{
-		Buffs:   []Buff{{Type: StatAtk, Percent: 30, Seconds: 5}, {Type: StatDef, Percent: 20, Seconds: 5}},
-		Debuffs: []Debuff{{Type: StatDef, Percent: 20, Seconds: 5}, {Type: StatMat, Percent: 10, Seconds: 5}},
-	}
-	if got, want := e.statNet(), [statKindCount]int{30, -10, 0, 0}; got != want {
+// アイコンは上げ下げの差で出す。
+func TestStatNet(t *testing.T) {
+	buffs := []Buff{{Type: StatAtk, Percent: 30, Seconds: 5}, {Type: StatDef, Percent: 20, Seconds: 5}}
+	debuffs := []Debuff{{Type: StatDef, Percent: 20, Seconds: 5}, {Type: StatMat, Percent: 10, Seconds: 5}}
+	if got, want := statNet(buffs, debuffs), [statKindCount]int{30, -10, 0, 0}; got != want {
 		t.Errorf("上げ下げの差 = %v, want %v", got, want)
-	}
-	e.WeakTimer, e.WeakDefToOne = 5, true
-	if got := e.statNet(); got[StatDef] >= 0 || got[StatMdf] >= 0 {
-		t.Errorf("防御が1の間のアイコン = %v", got)
 	}
 }
 

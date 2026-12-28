@@ -67,7 +67,7 @@ func TestGenerateSkillsRoundTrip(t *testing.T) {
 		`TeamHealPercent: 30},`,
 		`TeamEffects: []SkillEffect{{Type: EffectBuffAtkUp, Percent: 60, Seconds: 15}}},`,
 		`CounterSeconds: 20, CounterBonus: 25, CounterSkill: "スマッシュ=Ω", MinHP: 40, BelowHP: 60},`,
-		`WeakSeconds: 20, DefToOne: true, DamagePercent: 1000},`,
+		`SelfEffects: []SkillEffect{{Type: EffectDebuffDefBoth, Percent: 100, Seconds: 20}}},`,
 		`InvincibleSeconds: 20},`,
 		`MaxHPPercent: 75, After: "運命の宣告"},`,
 		`SelfEffects: []SkillEffect{{Type: EffectBuffDefBothUp, Percent: 30, Seconds: 180}}, GaugeToZero: true, OnceBelow: 20},`,

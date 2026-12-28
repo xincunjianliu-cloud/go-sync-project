@@ -63,7 +63,7 @@ var enemySkillTable = map[string]EnemySkill{
 	"修復":           {Name: "修復", Target: TargetSingle, Element: ElemPhysicalNone, Power: 0, ReturnPosition: 0, SelfHealPercent: 7, BelowHP: 50},
 	"スナイパー":        {Name: "スナイパー", Target: TargetAll, Element: ElemMagicNone, Power: 250, ReturnPosition: 0},
 	"押し潰す":         {Name: "押し潰す", Target: TargetAll, Element: ElemPhysicalNone, Power: 250, ReturnPosition: 0},
-	"柔らかくなる":       {Name: "柔らかくなる", Target: TargetSingle, Element: ElemPhysicalNone, Power: 0, ReturnPosition: 0, WeakSeconds: 20, DefToOne: true, DamagePercent: 1000},
+	"柔らかくなる":       {Name: "柔らかくなる", Target: TargetSingle, Element: ElemPhysicalNone, Power: 0, ReturnPosition: 0, SelfEffects: []SkillEffect{{Type: EffectDebuffDefBoth, Percent: 100, Seconds: 20}}},
 	"大爆発":          {Name: "大爆発", Target: TargetAll, Element: ElemPhysicalNone, Power: 300, ReturnPosition: 0},
 	"心を失った悪魔":      {Name: "心を失った悪魔", Target: TargetAll, Element: ElemPhysicalNone, Power: 0, ReturnPosition: 0, HPToOne: true},
 	"呪い殺す":         {Name: "呪い殺す", Target: TargetAll, Element: ElemMagicNone, Power: 300, ReturnPosition: 0},

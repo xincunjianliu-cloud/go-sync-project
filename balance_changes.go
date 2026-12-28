@@ -80,8 +80,10 @@ func addStructFields(add func(owner, name, value string), owner string, row any)
 }
 
 var (
-	targetTexts  = map[SkillTarget]string{TargetSingle: "1人", TargetAll: "全員", TargetBoth: "1人か全員", TargetSelf: "自分", TargetOther: "なし"}
-	elementTexts = map[Element]string{ElemPhysicalNone: "物", ElemMagicNone: "魔", ElemFire: "火", ElemLightning: "雷", ElemIce: "氷", ElemWind: "風"}
+	targetTexts = map[SkillTarget]string{TargetSingle: "1人", TargetAll: "全員", TargetBoth: "1人か全員", TargetSelf: "自分", TargetOther: "なし"}
+	// effectTargetTexts は、技の対象とちがう相手にかかる効果の相手。
+	effectTargetTexts = map[EffectTarget]string{EffectToSelf: "自分", EffectToAllies: "味方全員", EffectToEnemies: "敵全員"}
+	elementTexts      = map[Element]string{ElemPhysicalNone: "物", ElemMagicNone: "魔", ElemFire: "火", ElemLightning: "雷", ElemIce: "氷", ElemWind: "風"}
 )
 
 // fieldText は1マスの中身。0やなしなら空。
@@ -140,6 +142,9 @@ func effectStatName(t EffectType) (name string, up bool) {
 
 func effectText(e SkillEffect) string {
 	name, up := effectStatName(e.Type)
+	if to := effectTargetTexts[e.To]; to != "" {
+		name = to + "の" + name
+	}
 	if up {
 		name += "アップ"
 	} else {

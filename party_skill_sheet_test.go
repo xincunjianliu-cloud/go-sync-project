@@ -27,7 +27,7 @@ func partySkillSheetCSV() []byte {
 		effectNames[v] = pair.Replace(k) + "アップ"
 	}
 	header := []string{"キャラ", "技名", "Lv", "習得", "対象", "物魔", "属性", "1人の倍率", "全員の倍率", "MP", "CT", "ゲージ", "SP", "ノック",
-		"効果1", "どれだけ1", "全員にはどれだけ1", "いつまで1", "効果2", "どれだけ2", "全員にはどれだけ2", "いつまで2", "効果3", "どれだけ3", "全員にはどれだけ3", "いつまで3",
+		"効果1", "効果1の対象", "どれだけ1", "全員にはどれだけ1", "いつまで1", "効果2", "効果2の対象", "どれだけ2", "全員にはどれだけ2", "いつまで2", "効果3", "効果3の対象", "どれだけ3", "全員にはどれだけ3", "いつまで3",
 		"HP+", "MP+", "物攻+", "魔攻+", "物防+", "魔防+", "素早さ+", "運+", "説明"}
 	var buf bytes.Buffer
 	w := csv.NewWriter(&buf)
@@ -71,6 +71,7 @@ func partySkillSheetCSV() []byte {
 		}
 		for _, e := range d.Effects {
 			effect(effectNames[e.Type], e.Percent, e.PercentAll, e.Seconds)
+			cells["効果"+strconv.Itoa(slot)+"の対象"] = effectTargetTexts[e.To]
 		}
 		for _, e := range []struct {
 			on     bool
@@ -82,11 +83,10 @@ func partySkillSheetCSV() []byte {
 			{d.TGPowerLevel > 0, fmt.Sprintf("ゲージLv%d以上で倍率", d.TGPowerLevel), d.TGPowerSingle, d.TGPowerAll, 0},
 			{d.TGMPHealLevel > 0, fmt.Sprintf("ゲージLv%d以上でMP回復", d.TGMPHealLevel), d.MPHealSingle, d.MPHealAll, 0},
 			{d.Scan, "HPと弱点を調べる", 0, 0, 0},
-			{d.NonLethal, "敵のHPを必ず1残す", 0, 0, 0},
+			{d.NonLethal, "HPを必ず1残す", 0, 0, 0},
 			{d.ReviveHPPercent > 0, "このHPで復活", d.ReviveHPPercent, 0, 0},
-			{d.DrainPercent > 0, "与えたダメージでMP回復", d.DrainPercent, 0, 0},
-			{d.DrainPercent > 0, "与えたダメージでMP回復の上限", d.DrainMax, 0, 0},
-			{d.CritVsDefDown, "物防ダウン中の敵にクリティカル", 0, 0, 0},
+			{d.DrainPercent > 0, "与えたダメージでMP回復", d.DrainPercent, 0, float64(d.DrainMax)},
+			{d.CritVsDefDown, "物防ダウン中ならクリティカル", 0, 0, 0},
 			{d.CoverCount > 0, "かばう", 0, 0, float64(d.CoverCount)},
 			{d.CounterSeconds > 0, "カウンター", d.CounterBonus, 0, d.CounterSeconds},
 			{d.GuardHPPercent > 0, "HPがこれ以下になる攻撃を無効", d.GuardHPPercent, 0, float64(d.GuardCount)},

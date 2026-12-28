@@ -17,24 +17,14 @@ var statIconOrder = [statKindCount]StatKind{StatAtk, StatMat, StatDef, StatMdf}
 
 // drawPartyStatIcons draws party member i's icons to the right of their name.
 func (s *BattleScene) drawPartyStatIcons(screen *ebiten.Image, i int, x, y, alpha float64) {
-	s.drawStatIcons(screen, partyStatNet(s.PlayerBuffs[i], s.PlayerDebuffs[i]), x, y+statIconOffsetY, alpha)
+	s.drawStatIcons(screen, statNet(s.PlayerBuffs[i], s.PlayerDebuffs[i]), x, y+statIconOffsetY, alpha)
 }
 
-// partyStatNet is how much each stat is raised (+) or lowered (-) in percent.
+// statNet is how much each stat is raised (+) or lowered (-) in percent.
 // A stat with both a buff and a debuff counts the difference.
-func partyStatNet(buffs []Buff, debuffs []Debuff) (net [statKindCount]int) {
+func statNet(buffs []Buff, debuffs []Debuff) (net [statKindCount]int) {
 	for st := range statKindCount {
 		net[st] = BuffPercent(buffs, st) - DebuffPercent(debuffs, st)
-	}
-	return net
-}
-
-// statNet is partyStatNet for an enemy. While a skill holds its defenses at 1
-// (柔らかくなる), both count as lowered whatever the buffs say.
-func (e *EnemyUnit) statNet() [statKindCount]int {
-	net := partyStatNet(e.Buffs, e.Debuffs)
-	if e.WeakTimer > 0 && e.WeakDefToOne {
-		net[StatDef], net[StatMdf] = -100, -100
 	}
 	return net
 }
@@ -84,7 +74,7 @@ func (s *BattleScene) enemyStatIconPos(slot, count int) (x, y float64) {
 // drawEnemyStatIcons は、敵にかかっている能力の上げ下げを、味方と同じ
 // アイコンで敵の横に出す。
 func (s *BattleScene) drawEnemyStatIcons(screen *ebiten.Image, slot int) {
-	net := s.enemies[slot].statNet()
+	net := statNet(s.enemies[slot].Buffs, s.enemies[slot].Debuffs)
 	count := 0
 	for _, v := range net {
 		if v != 0 {

@@ -80,9 +80,9 @@ func builtinSheet() *statsheet.Data {
 			SealSeconds: int(sk.SealSeconds), HPToOne: sk.HPToOne, MaxHPPercent: sk.MaxHPPercent,
 			DrainNum: sk.DrainNum, DrainDen: sk.DrainDen, DrainMax: sk.DrainMax,
 			SelfHealPercent: sk.SelfHealPercent, SelfLoss: sk.SelfLoss, SelfLossPercent: sk.SelfLossPercent,
-			TeamHealPercent: sk.TeamHealPercent, Self: statEffects(sk.SelfEffects), Team: statEffects(sk.TeamEffects),
+			TeamHealPercent: sk.TeamHealPercent, Self: statEffects(sk.SelfEffects), Team: statEffects(sk.TeamEffects), Party: statEffects(sk.PartyEffects),
 			CounterSeconds: int(sk.CounterSeconds), CounterBonus: sk.CounterBonus, CounterSkill: sk.CounterSkill,
-			InvincibleSeconds: int(sk.InvincibleSeconds), WeakSeconds: int(sk.WeakSeconds), DefToOne: sk.DefToOne, DamagePercent: sk.DamagePercent,
+			InvincibleSeconds: int(sk.InvincibleSeconds),
 			GaugeToZero: sk.GaugeToZero, MinHP: sk.MinHP, BelowHP: sk.BelowHP, OnceBelow: sk.OnceBelow, After: sk.After,
 		}
 		for _, e := range sk.Effects {

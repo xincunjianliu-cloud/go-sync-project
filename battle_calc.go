@@ -314,9 +314,6 @@ func (s *BattleScene) effectiveEnemyDef(slot int, magic bool) int {
 		return 0
 	}
 	e := &s.enemies[slot]
-	if e.WeakTimer > 0 && e.WeakDefToOne {
-		return 1
-	}
 	var base int
 	var t StatKind
 	if magic {
@@ -358,10 +355,12 @@ func (s *BattleScene) effectivePlayerDef(target int, magic bool) int {
 	return s.applyPlayerStatMods(target, StatDef, s.game.PlayerDef[target])
 }
 
+// applySkillEffects applies the effects that follow the skill's own target to
+// that target. applyExtraEffects does the rest.
 func (s *BattleScene) applySkillEffects(effects []SkillEffect, targetIsEnemy bool, targetIdx int, isAll bool) {
 	for _, e := range effects {
 		stats, isBuff, ok := effectStats(e.Type)
-		if !ok {
+		if !ok || e.To != EffectToTarget {
 			continue
 		}
 		percent := e.Percent
@@ -393,6 +392,31 @@ func (s *BattleScene) applySkillEffects(effects []SkillEffect, targetIsEnemy boo
 	}
 }
 
+// applyExtraEffects applies the effects of party member user's skill that have
+// a target of their own (SkillEffect.To). Once per use, however many targets
+// the skill hits. Invincible enemies are left alone, as with any attack.
+func (s *BattleScene) applyExtraEffects(effects []SkillEffect, user int) {
+	for _, e := range effects {
+		to := e.To
+		e.To = EffectToTarget
+		one := []SkillEffect{e}
+		switch to {
+		case EffectToSelf:
+			s.applySkillEffects(one, false, user, false)
+		case EffectToAllies:
+			for _, i := range s.alivePartyMembers() {
+				s.applySkillEffects(one, false, i, false)
+			}
+		case EffectToEnemies:
+			for _, slot := range s.aliveEnemyIndices() {
+				if !s.enemyInvincible(slot) {
+					s.applySkillEffects(one, true, slot, false)
+				}
+			}
+		}
+	}
+}
+
 // tickTimedStatus counts down everything that lasts a number of seconds
 // (timed buffs/debuffs, counter stance). It runs only while the ATB
 // timeline itself is moving.
@@ -411,7 +435,6 @@ func (s *BattleScene) tickTimedStatus(dt float64) {
 		e.Debuffs = TickDebuffSeconds(e.Debuffs, dt)
 		e.CounterTimer = max(e.CounterTimer-dt, 0)
 		e.InvincibleTimer = max(e.InvincibleTimer-dt, 0)
-		e.WeakTimer = max(e.WeakTimer-dt, 0)
 	}
 }
 

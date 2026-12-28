@@ -430,6 +430,7 @@ func (s *BattleScene) applyEnemyPendingHits() {
 		}
 	}
 	s.balance.damage(tallyEnemy, enemyName, action, dealt)
+	s.applyEnemyPartyEffects(&sounds)
 	s.applyEnemySkillToEnemies(s.pendingEnemySkill, s.actingEnemySlot, dealt)
 	s.pendingEnemySkill = EnemySkill{}
 	// かばう's buffs stay through the last covered hit, then go.
@@ -777,6 +778,7 @@ func (s *BattleScene) executeAttackSkill(p int) {
 			s.reduceAtb(true, slot, knockback)
 		}
 	}
+	s.applyExtraEffects(data.Effects, p)
 	s.pendingDrainPercent = data.DrainPercent
 	s.pendingDrainMax = data.DrainMax
 	s.pendingDrainActor = p
@@ -977,6 +979,7 @@ func (s *BattleScene) executeAllySkill(p int, data SkillLevelData) bool {
 			s.startRecv(target, recvRow)
 		}
 	}
+	s.applyExtraEffects(data.Effects, p)
 	s.battleLog = skills[skillIdx].Name
 	if isAll {
 		s.battleLog += "（全体）"
@@ -1007,7 +1010,7 @@ func (s *BattleScene) executeSelfSkill() {
 		s.PlayerBuffs[p] = withoutCoverBuffs(s.PlayerBuffs[p])
 		for _, e := range data.Effects {
 			stats, isBuff, ok := effectStats(e.Type)
-			if !ok || !isBuff {
+			if !ok || !isBuff || e.To != EffectToTarget {
 				continue
 			}
 			for _, st := range stats {
@@ -1017,6 +1020,7 @@ func (s *BattleScene) executeSelfSkill() {
 	} else {
 		s.applySkillEffects(data.Effects, false, p, false)
 	}
+	s.applyExtraEffects(data.Effects, p)
 	if data.CounterSeconds > 0 {
 		s.counterTimer[p] = data.CounterSeconds
 		s.counterBonus[p] = data.CounterBonus
