@@ -89,7 +89,7 @@ var enemySkillTable = map[string]EnemySkill{
 	"クラッシュサークル=Ω":  {Name: "クラッシュサークル=Ω", Target: TargetAll, Element: ElemPhysicalNone, Power: 100, ReturnPosition: 20, MinHP: 80},
 	"フレイム=Ω":       {Name: "フレイム=Ω", Target: TargetSingle, Element: ElemMagicNone, Power: 230, ReturnPosition: 20, MinHP: 80},
 	"ヒャッコルマジック=Ω":  {Name: "ヒャッコルマジック=Ω", Target: TargetSingle, Element: ElemMagicNone, Power: 180, ReturnPosition: 20, MinHP: 60, BelowHP: 80},
-	"フィナーレソング=Ω":   {Name: "フィナーレソング=Ω", Target: TargetAll, Element: ElemPhysicalNone, Power: 0, ReturnPosition: 20, Effects: []SkillEffect{{Type: EffectDebuffAtk, Percent: 30, Seconds: 20}, {Type: EffectDebuffDefBoth, Percent: 30, Seconds: 20}}, MinHP: 60, BelowHP: 80},
+	"フィナーレソング=Ω":   {Name: "フィナーレソング=Ω", Target: TargetAll, Element: ElemPhysicalNone, Power: 0, ReturnPosition: 20, Effects: []SkillEffect{{Type: EffectDebuffDefBoth, Percent: 30, Seconds: 20}}, MinHP: 60, BelowHP: 80},
 	"聖攻魔攻=Ω":       {Name: "聖攻魔攻=Ω", Target: TargetSingle, Element: ElemMagicNone, Power: 150, ReturnPosition: 20, MinHP: 60, BelowHP: 80},
 	"エレクトロパンチ=Ω":   {Name: "エレクトロパンチ=Ω", Target: TargetSingle, Element: ElemPhysicalNone, Power: 180, ReturnPosition: 20, MinHP: 40, BelowHP: 60},
 	"カウンター=Ω":      {Name: "カウンター=Ω", Target: TargetSingle, Element: ElemPhysicalNone, Power: 0, ReturnPosition: 20, CounterSeconds: 20, CounterBonus: 25, CounterSkill: "スマッシュ=Ω", MinHP: 40, BelowHP: 60},
