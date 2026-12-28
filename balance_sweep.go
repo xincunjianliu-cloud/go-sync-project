@@ -114,11 +114,11 @@ type balCol struct {
 }
 
 var balSweepCols = [...]balCol{
-	{"レベル", 84}, {"勝った割合", 198}, {"前回", 268}, {"平均の時間", 384}, {"前回", 484}, {"残りHPの平均", 622}, {"前回", 692}, {"いちばん少ない", 846}, {"回数", 934},
+	{"レベル", 84}, {"勝った割合", 220}, {"前回", 300}, {"平均の時間", 440}, {"前回", 550}, {"残りHPの平均", 710}, {"前回", 790}, {"回数", 934},
 }
 
 // running は、自動の戦闘を進めている途中か。
-func (s *BalanceScene) running() bool { return s.simRunning || s.sweepRunning || s.rosterRunning }
+func (s *BalanceScene) running() bool { return s.simRunning || s.sweepRunning }
 
 func (s *BalanceScene) startSweep() {
 	if s.cannotFight() {
@@ -135,7 +135,7 @@ func (s *BalanceScene) startSweep() {
 // stopRunning は自動の戦闘を途中で止める。そこまでの結果は残る。
 func (s *BalanceScene) stopRunning() {
 	if s.running() {
-		s.simRunning, s.sweepRunning, s.rosterRunning = false, false, false
+		s.simRunning, s.sweepRunning = false, false
 		s.saveHistory()
 	}
 }
@@ -145,7 +145,7 @@ func (s *BalanceScene) sweepButtons() []balanceButton {
 	if s.sweepRunning {
 		start.label, start.disabled, start.action = "止める", false, s.stopRunning
 	}
-	out := append(s.simOptionButtons(balanceSimCounts, &s.setup.SimCount), start,
+	out := append(s.simOptionButtons(), start,
 		balanceButton{rect: bottomRect(1, 3), label: "1つのレベルで戦う", disabled: s.sweepRunning, action: s.open(balViewSim)},
 		balanceButton{rect: bottomRect(2, 3), label: "条件を変える", action: func() {
 			s.stopRunning()
@@ -188,7 +188,7 @@ func (s *BalanceScene) sweepCells(i int) [len(balSweepCols)]string {
 		out[2], out[4], out[6] = cells[0], cells[1], cells[2]
 	}
 	if cells := m.simCells(); cells != nil {
-		out[1], out[3], out[5], out[7], out[8] = cells[0], cells[1], cells[2], cells[3], fmt.Sprint(m.done)
+		out[1], out[3], out[5], out[7] = cells[0], cells[1], cells[2], fmt.Sprint(m.done)
 	}
 	return out
 }

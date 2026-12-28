@@ -35,8 +35,8 @@ func TestBalanceSim(t *testing.T) {
 	if m.done != 100 || m.wins != 100 || m.timeouts != 0 || m.seconds <= 0 {
 		t.Errorf("弱い敵: %d回中%d勝 時間切れ%d %.0f秒", m.done, m.wins, m.timeouts, m.seconds)
 	}
-	if avg := m.hpSum / 100; m.hpMin > avg || m.hpMax < avg || avg <= 0 {
-		t.Errorf("残りHP 平均%v 最小%v 最大%v", avg, m.hpMin, m.hpMax)
+	if avg := m.hpSum / 100; avg <= 0 || avg > 1 {
+		t.Errorf("残りHPの平均 %v", avg)
 	}
 	for _, r := range m.rows(tallyParty) {
 		if r.action != tallyNormalAttack {
@@ -222,7 +222,7 @@ func TestBalanceRounds(t *testing.T) {
 	}
 }
 
-// 画面の「1回のダメージ」は、戦闘で出るダメージ(±10%)の真ん中。
+// 「敵の技」の割合の元になるダメージは、戦闘で出るダメージ(±10%)の真ん中。
 func TestEnemySkillRowsMatchBattle(t *testing.T) {
 	setup := testSetup(10, 1, "boss_3")
 	g := &Game{}
@@ -407,14 +407,11 @@ func TestBalanceViewsFit(t *testing.T) {
 			checkBalanceButtons(t, key+"の技", s)
 		}
 		for _, r := range rows {
-			if end := balSkillNameX + text.Advance(r.Name, face); end > balSkillWhenX-6 {
+			if end := balSkillNameX + text.Advance(r.Name, face); end > balSkillTargetX-6 {
 				t.Errorf("敵の技: 「%s」が次の列にかかる", r.Name)
 			}
-			if end := balSkillWhenX + text.Advance(r.When, face); end > balSkillTargetX-6 {
-				t.Errorf("敵の技: 「%s」の「%s」が次の列にかかる(%.0f)", r.Name, r.When, end)
-			}
 			for i := range partySize {
-				label := fmt.Sprintf("%d (%d％)", r.Damage[i], r.percentOfMax(i, s.setup.partyStats(i)))
+				label := fmt.Sprintf("%d％", r.percentOfMax(i, s.setup.partyStats(i)))
 				left := skillTableColX(i) - text.Advance(label, face)
 				edge := balSkillTargetX + text.Advance("全員", face)
 				if i > 0 {

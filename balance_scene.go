@@ -28,7 +28,6 @@ const (
 	balViewParty                  // 味方の技
 	balViewSweep                  // レベルごとに自動でくり返す
 	balViewChanges                // 読み直して変わった数値
-	balViewRoster                 // 全部の敵と自動でくり返す
 )
 
 // BalanceScene はお試しモード(balance_mode.go)の画面。このファイルは条件を選ぶ
@@ -59,10 +58,6 @@ type BalanceScene struct {
 
 	sweep, prevSweep *balanceSweep
 	sweepRunning     bool
-
-	roster, prevRoster simList // 全部の敵の表
-	rosterRunning      bool
-	rosterPage         int // 表で開いているページ(0=ボス、その後ザコ)
 
 	// changes は最後にシートを読んだとき変わった数値。olderFields は、その
 	// ひとつ前に変わる前の数値(古い表が届いて元に戻ったのに気づくため)。
@@ -208,8 +203,7 @@ func (s *BalanceScene) Update(dt float64) Scene {
 	default:
 	}
 	deadline := time.Now().Add(balSimBudget)
-	if s.simRunning && s.sim.advance(deadline) || s.sweepRunning && s.sweep.Sims.advance(deadline) ||
-		s.rosterRunning && s.roster.advance(deadline) {
+	if s.simRunning && s.sim.advance(deadline) || s.sweepRunning && s.sweep.Sims.advance(deadline) {
 		s.stopRunning()
 	}
 
@@ -367,8 +361,6 @@ func (s *BalanceScene) buttons() []balanceButton {
 		out = s.sweepButtons()
 	case balViewChanges:
 		out = s.changesButtons()
-	case balViewRoster:
-		out = s.rosterButtons()
 	default:
 		out = s.setupButtons()
 	}
@@ -468,7 +460,7 @@ func (s *BalanceScene) setupButtons() []balanceButton {
 				balRightX + float64(i%balGridCols)*(cellW+balGridGap),
 				balRow2Y + float64(i/balGridCols)*(cellH+balGridGap), cellW, cellH,
 			},
-			label: e.Name, sub: fmt.Sprintf("Lv%d HP%d", e.Lv, e.HP),
+			label: e.Name, sub: fmt.Sprintf("HP%d", e.HP),
 			selected: s.setup.Zone == nil && slices.Contains(s.setup.Enemies, name),
 			action: func() {
 				s.notice = ""
@@ -603,8 +595,6 @@ func (s *BalanceScene) Draw(screen *ebiten.Image) {
 		s.drawSweep(screen)
 	case s.view == balViewChanges:
 		s.drawChanges(screen)
-	case s.view == balViewRoster:
-		s.drawRoster(screen)
 	default:
 		s.drawSetup(screen)
 	}

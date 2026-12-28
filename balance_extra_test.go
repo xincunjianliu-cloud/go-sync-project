@@ -73,10 +73,6 @@ func TestBalanceHistory(t *testing.T) {
 	for !s.sweep.Sims.advance(time.Now().Add(time.Second)) {
 	}
 	run := &balanceRun{setup: setup, round: 1}
-	s.setup.RosterCount = 20
-	s.roster = newBalanceRoster(s.setup, []string{"boss_1", EnemyDatabase[0].Name})
-	for !s.roster.advance(time.Now().Add(time.Second)) {
-	}
 	battle, _ := newBalanceTestBattle(setup)
 	run.use(tallyParty, "史郎", "技|記号")
 	run.damage(tallyParty, "史郎", "技|記号", 5)
@@ -107,18 +103,13 @@ func TestBalanceHistory(t *testing.T) {
 			t.Error("保存すると、同じ条件と見なされなくなる")
 		}
 	}
-	for _, key := range []string{"boss_1", EnemyDatabase[0].Name} {
-		if c := got.rosterCells(key); c[2] == "" || c != s.rosterCells(key) {
-			t.Errorf("全部の敵 = %q, want %q", c, s.rosterCells(key))
-		}
-	}
 
-	for _, bad := range []string{"{", `{"result":{"Outcome":9}}`, `{"sim":{}}`, `{"sweep":{"Levels":[1],"Sims":[null]}}`, `{"roster":[null]}`, `{"roster":[{"Done":1}]}`} {
+	for _, bad := range []string{"{", `{"result":{"Outcome":9}}`, `{"sim":{}}`, `{"sweep":{"Levels":[1],"Sims":[null]}}`} {
 		if err := writeRuntimeFile(balanceHistoryPath, []byte(bad)); err != nil {
 			t.Fatal(err)
 		}
 		var broken BalanceScene
-		if broken.loadHistory(); broken.result != nil || broken.sim != nil || broken.sweep != nil || broken.roster != nil {
+		if broken.loadHistory(); broken.result != nil || broken.sim != nil || broken.sweep != nil {
 			t.Errorf("壊れたデータ %q が残った", bad)
 		}
 	}
@@ -162,55 +153,6 @@ func TestSweepLevels(t *testing.T) {
 		if change(); s.sweepCells(0)[2] != "" {
 			t.Errorf("%sが違うのに前回が並ぶ", name)
 		}
-	}
-}
-
-// 全部の敵の表は、敵と同じレベルの味方で1体ずつ戦い、いつも同じ条件になる。
-func TestBalanceRoster(t *testing.T) {
-	last := EnemyDatabase[len(EnemyDatabase)-1]
-	s := &BalanceScene{setup: testSetup(3, 2, EnemyDatabase[0].Name, EnemyDatabase[0].Name)}
-	s.setup.EnemyHP, s.setup.Rounds, s.setup.FirstSkill = 300, 3, "なにか"
-	s.startRoster()
-	keys := s.allEnemyKeys()
-	if len(s.roster) != len(keys) || len(keys) != len(EnemyDatabase)+len(BossDatabase) || !s.running() {
-		t.Fatalf("%d体の表、敵は%d体", len(s.roster), len(keys))
-	}
-	for i, m := range s.roster {
-		e, _ := balanceEnemyStats(keys[i])
-		b := m.setup
-		if !slices.Equal(b.Enemies, []string{keys[i]}) || b.Level != min(max(e.Lv, 1), maxPlayerLevel) || b.SkillLv != 2 {
-			t.Errorf("%s: %+v", e.Name, b)
-		}
-		if b.tweaked() || b.Rounds != 1 || b.FirstSkill != "" || b.SimCount != balanceRosterCount {
-			t.Errorf("%s: 細かい条件が残っている %+v", e.Name, b)
-		}
-		if gauge := keys[i] != "boss_1" && e.Lv > BossDatabase["boss_1"].Lv; b.Gauge != gauge {
-			t.Errorf("%s: ゲージ %v", e.Name, b.Gauge)
-		}
-	}
-	for !s.roster.advance(time.Now().Add(time.Second)) {
-	}
-	s.stopRunning()
-	if s.running() || s.roster.done() != balanceRosterCount*len(keys) {
-		t.Errorf("%d回で終わった", s.roster.done())
-	}
-	first := s.rosterCells(keys[0])
-
-	// 2回目は、終わる前から前回の数字が並ぶ。
-	s.startRoster()
-	if c := s.rosterCells(keys[0]); c[2] != "" || c[3] != first[2] || c[5] != first[4] || c[7] != first[6] {
-		t.Errorf("前回 = %q, want %q", c, first)
-	}
-	s.stopRunning()
-	s.setup.SimSkills = true
-	s.roster = newBalanceRoster(s.setup, keys)
-	if c := s.rosterCells(keys[0]); c[3] != "" {
-		t.Errorf("味方の動きが違うのに前回 %q が並ぶ", c[3])
-	}
-
-	s.pickRosterEnemy(last.Name)
-	if !slices.Equal(s.setup.Enemies, []string{last.Name}) || s.setup.Level != min(last.Lv, maxPlayerLevel) || s.setup.EnemyHP != 300 {
-		t.Errorf("行を押した後の条件 = %+v", s.setup)
 	}
 }
 
@@ -318,35 +260,13 @@ func TestBalanceExtraViewsFit(t *testing.T) {
 	s.sweep = newBalanceSweep(s.setup)
 	s.prevSweep = s.sweep
 	for _, m := range s.sweep.Sims {
-		m.done, m.wins, m.hpSum, m.hpMin, m.seconds = 1000, 1000, 1000, 1, 1000*1200
+		m.done, m.wins, m.hpSum, m.seconds = 1000, 1000, 1000, 1000*1200
 	}
 	checkBalanceButtons(t, "レベルごと", s)
 	for c, col := range balSweepCols {
 		left := col.x - max(width(col.label), width(s.sweepCells(9)[c]))
 		if edge := balLeftX; c == 0 && left < edge || c > 0 && left < balSweepCols[c-1].x+6 {
 			t.Errorf("レベルごと: 「%s」が左の列にかかる", col.label)
-		}
-	}
-
-	s.view = balViewRoster
-	checkBalanceButtons(t, "全部の敵(まだ)", s)
-	s.roster = newBalanceRoster(s.setup, s.allEnemyKeys())
-	s.prevRoster = s.roster
-	for _, m := range s.roster {
-		m.done, m.wins, m.hpSum, m.seconds = 100, 100, 100, 100*1200
-	}
-	for page, keys := range s.pages() {
-		s.rosterPage = page
-		checkBalanceButtons(t, "全部の敵", s)
-		for _, key := range keys {
-			cells := s.rosterCells(key)
-			end := balSkillNameX + width(cells[0])
-			for c := 1; c < len(cells); c++ {
-				if left := balRosterCols[c].x - max(width(balRosterCols[c].label), width(cells[c])); left < end+6 {
-					t.Errorf("全部の敵 %s: 「%s」が左の列にかかる", cells[0], balRosterCols[c].label)
-				}
-				end = balRosterCols[c].x
-			}
 		}
 	}
 
@@ -373,27 +293,13 @@ func TestBalanceExtraViewsFit(t *testing.T) {
 						}
 						for _, c := range r.Levels {
 							top, bottom := c.lines()
-							if width(top) > partySubX[2]-8 {
-								t.Errorf("%s %s: 「%s」が長すぎる", key, r.Name, top)
-							}
-							for k := 1; k < len(bottom); k++ {
-								if bottom[k] != "" && partySubX[k]-width(bottom[k]) < partySubX[k-1]+4 {
-									t.Errorf("%s %s: 「%s」が左の数にかかる", key, r.Name, bottom[k])
-								}
+							if max(width(top), width(bottom)) > balPartyColW-16 {
+								t.Errorf("%s %s: 「%s」「%s」が長すぎる", key, r.Name, top, bottom)
 							}
 						}
 					}
 				}
 			}
-		}
-	}
-	for k := range partySubLabels {
-		left := 12 + width("Lv1")
-		if k > 0 {
-			left = partySubX[k-1]
-		}
-		if partySubX[k]-width(partySubLabels[k]) < left+4 {
-			t.Errorf("見出し「%s」が左にかかる", partySubLabels[k])
 		}
 	}
 }

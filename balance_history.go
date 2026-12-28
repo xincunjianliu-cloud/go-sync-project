@@ -25,12 +25,10 @@ type balanceHistory struct {
 	PrevSim    *balanceSim    `json:"prev_sim,omitempty"`
 	Sweep      *balanceSweep  `json:"sweep,omitempty"`
 	PrevSweep  *balanceSweep  `json:"prev_sweep,omitempty"`
-	Roster     simList        `json:"roster,omitempty"`
-	PrevRoster simList        `json:"prev_roster,omitempty"`
 }
 
 func (s *BalanceScene) saveHistory() {
-	h := balanceHistory{balanceSimVersion, s.result, s.prevResult, s.sim, s.prevSim, s.sweep, s.prevSweep, s.roster, s.prevRoster}
+	h := balanceHistory{balanceSimVersion, s.result, s.prevResult, s.sim, s.prevSim, s.sweep, s.prevSweep}
 	if data, err := json.Marshal(h); err == nil {
 		_ = writeRuntimeFile(balanceHistoryPath, data)
 	}
@@ -52,7 +50,7 @@ func (s *BalanceScene) loadHistory() {
 		}
 	}
 	if h.SimVersion != balanceSimVersion {
-		h.Sim, h.PrevSim, h.Sweep, h.PrevSweep, h.Roster, h.PrevRoster = nil, nil, nil, nil, nil, nil
+		h.Sim, h.PrevSim, h.Sweep, h.PrevSweep = nil, nil, nil, nil
 	}
 	for _, m := range []**balanceSim{&h.Sim, &h.PrevSim} {
 		if *m != nil && (*m).done <= 0 {
@@ -64,13 +62,7 @@ func (s *BalanceScene) loadHistory() {
 			*w = nil
 		}
 	}
-	for _, l := range []*simList{&h.Roster, &h.PrevRoster} {
-		if !validRoster(*l) {
-			*l = nil
-		}
-	}
 	s.result, s.prevResult, s.sim, s.prevSim, s.sweep, s.prevSweep = h.Result, h.PrevResult, h.Sim, h.PrevSim, h.Sweep, h.PrevSweep
-	s.roster, s.prevRoster = h.Roster, h.PrevRoster
 }
 
 func (r *balanceResult) valid() bool {
@@ -110,7 +102,6 @@ type savedSim struct {
 	Done, Wins, Timeouts int
 	Seconds, SecSq       float64
 	HPSum, HPSq          float64
-	HPMin, HPMax         float64
 	CharHP               [partySize]float64
 	CharDown             [partySize]int
 	RoundWins            [balanceMaxRounds]int
@@ -122,7 +113,7 @@ type savedSim struct {
 
 func (m *balanceSim) MarshalJSON() ([]byte, error) {
 	return json.Marshal(savedSim{
-		m.setup, m.done, m.wins, m.timeouts, m.seconds, m.secSq, m.hpSum, m.hpSq, m.hpMin, m.hpMax,
+		m.setup, m.done, m.wins, m.timeouts, m.seconds, m.secSq, m.hpSum, m.hpSq,
 		m.charHP, m.charDown, m.roundWins, m.roundHP, m.tally, m.seen, m.faced,
 	})
 }
@@ -135,7 +126,7 @@ func (m *balanceSim) UnmarshalJSON(b []byte) error {
 	v.Setup.normalize()
 	*m = balanceSim{
 		setup: v.Setup, done: v.Done, wins: v.Wins, timeouts: v.Timeouts, seconds: v.Seconds, secSq: v.SecSq,
-		hpSum: v.HPSum, hpSq: v.HPSq, hpMin: v.HPMin, hpMax: v.HPMax, charHP: v.CharHP, charDown: v.CharDown,
+		hpSum: v.HPSum, hpSq: v.HPSq, charHP: v.CharHP, charDown: v.CharDown,
 		roundWins: v.RoundWins, roundHP: v.RoundHP, tally: v.Tally, seen: v.Seen, faced: v.Faced,
 	}
 	return nil

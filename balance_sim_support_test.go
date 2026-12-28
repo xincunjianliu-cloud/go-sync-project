@@ -142,7 +142,7 @@ func TestSimNotesFit(t *testing.T) {
 	face := gameWithFont(t).FontFace(balFont)
 	s := &BalanceScene{game: gameWithFont(t), setup: testSetup(1, 1, "boss_1")}
 	right := 0.0
-	for _, b := range s.simOptionButtons(balanceSimCounts, &s.setup.SimCount) {
+	for _, b := range s.simOptionButtons() {
 		right = max(right, b.rect.x+b.rect.w)
 	}
 	for _, l := range []string{balLegendUp, balLegendDown} {

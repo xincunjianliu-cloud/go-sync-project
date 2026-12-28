@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"fmt"
 	"slices"
-	"strings"
 )
 
 // お試しモードの「敵の技」: 敵の技が1回当たると味方のHPをどれだけ減らすかを、
@@ -13,16 +12,16 @@ import (
 // enemySkillRow は、敵の技1つの行。1行目はいつも通常攻撃。
 type enemySkillRow struct {
 	Name   string
-	When   string // いつ使うか
-	All    bool   // 味方全員に当たる
+	All    bool // 味方全員に当たる
 	Damage [partySize]int
 	// ToOne はHPを1にする技、Harmless はダメージの無い技。
 	ToOne, Harmless bool
 }
 
-// percentOfMax は、味方iの最大HPに対するダメージの割合(%)。
+// percentOfMax は、味方iの最大HPに対するダメージの割合(%)。当たれば必ず減るので、
+// 1%より小さくても1にする。
 func (r enemySkillRow) percentOfMax(i int, st PlayerStats) int {
-	return r.Damage[i] * 100 / max(st.HP, 1)
+	return max(r.Damage[i]*100/max(st.HP, 1), 1)
 }
 
 // enemySkillRows は、eの通常攻撃と技を、今の条件の味方に当てたときの行。
@@ -46,47 +45,13 @@ func (b *balanceSetup) enemySkillRows(e EnemyStats) []enemySkillRow {
 		return r
 	}
 
-	normal := row(tallyEnemyNormal, 100, ElemPhysicalNone)
-	skills := enemySkillList(e.Skills)
-	rest := 100
-	for _, sk := range skills {
-		if sk.random() && sk.usableAt(1, 1) {
-			rest -= sk.Chance
-		}
-	}
-	normal.When = fmt.Sprintf("%d％", max(rest, 0))
-	rows := []enemySkillRow{normal}
-	for _, sk := range skills {
+	rows := []enemySkillRow{row(tallyEnemyNormal, 100, ElemPhysicalNone)}
+	for _, sk := range enemySkillList(e.Skills) {
 		r := row(sk.Name, sk.Power, sk.Element)
-		r.When, r.All, r.ToOne = skillWhen(sk), sk.Target == TargetAll, sk.HPToOne
+		r.All, r.ToOne = sk.Target == TargetAll, sk.HPToOne
 		rows = append(rows, r)
 	}
 	return rows
-}
-
-// skillWhen は、その技をいつ使うか。
-func skillWhen(sk EnemySkill) string {
-	var parts []string
-	switch {
-	case sk.OnceBelow > 0:
-		return fmt.Sprintf("HP%d％未満で1回", sk.OnceBelow)
-	case sk.After != "":
-		parts = append(parts, "前の技の次")
-	default:
-		parts = append(parts, fmt.Sprintf("%d％", sk.Chance))
-	}
-	switch {
-	case sk.MinHP > 0 && sk.BelowHP > 0:
-		parts = append(parts, fmt.Sprintf("HP%d〜%d％", sk.MinHP, sk.BelowHP))
-	case sk.BelowHP > 0:
-		parts = append(parts, fmt.Sprintf("HP%d％未満", sk.BelowHP))
-	case sk.MinHP > 0:
-		parts = append(parts, fmt.Sprintf("HP%d％以上", sk.MinHP))
-	}
-	if sk.Repeat {
-		parts = append(parts, "2回")
-	}
-	return strings.Join(parts, " ")
 }
 
 // spNeeded は、覚えている技を全部SkillLvまで上げるのにいるSP(いちばん多い人の分)。

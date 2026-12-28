@@ -23,11 +23,9 @@ type balanceSim struct {
 	done, wins int
 	timeouts   int // 20分たっても決着がつかなかった回数
 	seconds    float64
-	secSq      float64 // かかった秒数の2乗の合計(ばらつきを出すのに使う)
-	hpSum      float64 // 終わったときの、味方全体の残りHPの割合の合計
-	hpSq       float64 // その2乗の合計
-	hpMin      float64
-	hpMax      float64
+	secSq      float64            // かかった秒数の2乗の合計(ばらつきを出すのに使う)
+	hpSum      float64            // 終わったときの、味方全体の残りHPの割合の合計
+	hpSq       float64            // その2乗の合計
 	charHP     [partySize]float64 // それぞれの残りHPの割合の合計
 	charDown   [partySize]int     // 倒れて終わった回数
 	roundWins  [balanceMaxRounds]int
@@ -47,7 +45,7 @@ type balanceSim struct {
 
 func newBalanceSim(setup balanceSetup) *balanceSim {
 	setup.Enemies = slices.Clone(setup.Enemies)
-	return &balanceSim{setup: setup, hpMin: 1, tally: battleTally{}, seen: map[tallyKey]int{}, faced: map[string]int{}}
+	return &balanceSim{setup: setup, tally: battleTally{}, seen: map[tallyKey]int{}, faced: map[string]int{}}
 }
 
 func (m *balanceSim) finished() bool { return m.done >= m.setup.SimCount }
@@ -135,7 +133,6 @@ func (m *balanceSim) endBattle() {
 	}
 	m.hpSum += res.PartyHPRatio
 	m.hpSq += res.PartyHPRatio * res.PartyHPRatio
-	m.hpMin, m.hpMax = min(m.hpMin, res.PartyHPRatio), max(m.hpMax, res.PartyHPRatio)
 	for i := range partySize {
 		m.charHP[i] += float64(max(res.HP[i], 0)) / float64(max(res.MaxHP[i], 1))
 		if res.HP[i] <= 0 {
@@ -180,6 +177,12 @@ const (
 	// simActionSeconds は、1回の行動の演出などで、行動順のほかにかかるおよその秒数。
 	simActionSeconds = 1.5
 )
+
+// perSecond は、使った後の復帰位置がreturnPosの行動の、時間あたりの量。
+func (s *BattleScene) perSecond(p int, amount, returnPos float64) float64 {
+	wait := max(atbMax-returnPos-s.actorReturnBonus(p), 0) / atbBaseSpeed
+	return amount / (wait + simActionSeconds)
+}
 
 // simUseSkill は、番が来た味方に技を使わせる。倒れた味方の復活、HPが減った味方の
 // 回復、「たたかう」より得な攻撃か補助の順に考える(simAct)。たいき・アイテム・

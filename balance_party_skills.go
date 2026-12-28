@@ -9,18 +9,17 @@ import (
 	"github.com/hajimehoshi/ebiten/v2/text/v2"
 )
 
-// お試しモードの「味方の技」: 味方の技を選んだ敵に1回使ったときのダメージと、
-// MP・時間あたりの強さを、技のレベルごとに並べる。計算は戦闘と同じ処理で、
-// ゲージ・強化・弱体・会心・ばらつき(±10%)は入れない。
+// お試しモードの「味方の技」: 味方の技を選んだ敵に1回使ったときのダメージと
+// 使うMPを、技のレベルごとに並べる。計算は戦闘と同じ処理で、ゲージ・強化・
+// 弱体・会心・ばらつき(±10%)は入れない。
 
 // partySkillCell は、技の1つのレベルの強さ。
 type partySkillCell struct {
-	Amount  int     // ダメージか、回復する量
-	Percent int     // ダメージが敵の最大HPの何%か
-	Heal    bool    // Amountは回復
-	Text    string  // ダメージも回復も無い技の、主な効果
-	MP      int     // 使うMP
-	PerSec  float64 // 1秒あたり(次の番までの時間で割る)
+	Amount  int    // ダメージか、回復する量
+	Percent int    // ダメージが敵の最大HPの何%か
+	Heal    bool   // Amountは回復
+	Text    string // ダメージも回復も無い技の、主な効果
+	MP      int    // 使うMP
 }
 
 // partySkillRow は技1つ。1行目はいつも「たたかう」で、Levelsは1つだけ。
@@ -32,12 +31,6 @@ type partySkillRow struct {
 	Levels []partySkillCell
 }
 
-// perSecond は、使った後の復帰位置がreturnPosの行動の、時間あたりの量。
-func (s *BattleScene) perSecond(p int, amount, returnPos float64) float64 {
-	wait := max(atbMax-returnPos-s.actorReturnBonus(p), 0) / atbBaseSpeed
-	return amount / (wait + simActionSeconds)
-}
-
 // partySkillRows は、味方whoの「たたかう」と技を、今の条件で敵enemyに使ったとき
 // の行。allなら、1人か全員かを選べる技を全員に使う。
 func (b *balanceSetup) partySkillRows(enemy string, who int, all bool) []partySkillRow {
@@ -47,13 +40,12 @@ func (b *balanceSetup) partySkillRows(enemy string, who int, all bool) []partySk
 	g.applyBalanceParty(one)
 	s := newBalanceBattle(g, one)
 
-	damage := func(c *partySkillCell, atk, power, def, mult, returnPos float64) {
+	damage := func(c *partySkillCell, atk, power, def, mult float64) {
 		c.Amount = int(baseDamage(atk, power, def, mult) + 0.5)
 		c.Percent = c.Amount * 100 / max(s.enemies[0].MaxHP, 1)
-		c.PerSec = s.perSecond(who, float64(c.Amount), returnPos)
 	}
 	var normal partySkillCell
-	damage(&normal, float64(s.effectiveAtk(who)), 100, float64(s.effectiveEnemyDef(0, false)), 1, normalAttackReturnPosition)
+	damage(&normal, float64(s.effectiveAtk(who)), 100, float64(s.effectiveEnemyDef(0, false)), 1)
 	rows := []partySkillRow{{Name: tallyNormalAttack, Target: "敵1人", Levels: []partySkillCell{normal}}}
 
 	for i, sk := range g.CharacterSkills(who) {
@@ -72,9 +64,8 @@ func (b *balanceSetup) partySkillRows(enemy string, who int, all bool) []partySk
 			switch atk, power, def, mult := s.skillDamageInputs(who, data, isAll, 0); {
 			case heal > 0:
 				c.Heal, c.Amount = true, int(float64(s.effectiveMagicAtk(who))*heal)
-				c.PerSec = s.perSecond(who, float64(c.Amount), data.ReturnPosition)
 			case power > 0 && !data.targetsAlly():
-				damage(&c, atk, power, def, mult, data.ReturnPosition)
+				damage(&c, atk, power, def, mult)
 			default:
 				c.Text = supportText(data)
 			}
@@ -191,8 +182,8 @@ func partyNote(r partySkillRow) string {
 	return r.Target
 }
 
-// lines は1マスの上の行と、下の行の MP・1MPあたり・1秒あたり。
-func (c partySkillCell) lines() (top string, bottom [3]string) {
+// lines は1マスの上の行(強さ)と、下の行(使うMP)。
+func (c partySkillCell) lines() (top, bottom string) {
 	switch {
 	case c.Text != "":
 		top = c.Text
@@ -202,28 +193,13 @@ func (c partySkillCell) lines() (top string, bottom [3]string) {
 		top = fmt.Sprintf("%d (%d％)", c.Amount, c.Percent)
 	}
 	if c.MP > 0 {
-		bottom[0] = fmt.Sprint(c.MP)
-	}
-	if c.Text == "" {
-		if c.MP > 0 {
-			bottom[1] = shortNumber(float64(c.Amount) / float64(c.MP))
-		}
-		bottom[2] = shortNumber(c.PerSec)
+		bottom = fmt.Sprintf("MP%d", c.MP)
 	}
 	return top, bottom
 }
 
-func shortNumber(v float64) string {
-	if v < 100 {
-		return fmt.Sprintf("%.1f", v)
-	}
-	return fmt.Sprintf("%.0f", v)
-}
-
-// partySubX は、レベルの列の中の MP・1MPで・1秒で の右端(列の左端から)。
-var partySubX = [3]float64{84, 160, balPartyColW - 8}
-
-var partySubLabels = [3]string{"MP", "1MPで", "1秒で"}
+// partyColX は、技のレベルlv(0から)の列の右端。
+func partyColX(lv int) float64 { return balPartyFirstX + float64(lv+1)*balPartyColW - 8 }
 
 func (s *BalanceScene) drawPartyRow(screen *ebiten.Image, i int, r partySkillRow) {
 	face := s.game.FontFace(balFont)
@@ -236,16 +212,13 @@ func (s *BalanceScene) drawPartyRow(screen *ebiten.Image, i int, r partySkillRow
 	drawText(screen, r.Name, face, balSkillNameX, y1, clr)
 	drawText(screen, partyNote(r), face, balSkillNameX, y2, sub)
 	for lv, c := range r.Levels {
-		x := balPartyFirstX + float64(lv)*balPartyColW
 		top, bottom := c.lines()
 		topClr := clr
 		if c.Percent >= 100 && r.Unlock == 0 {
 			topClr = uiColorSelect
 		}
-		drawTextAligned(screen, top, face, x+partySubX[2], y1, topClr, text.AlignEnd, text.AlignStart)
-		for k, v := range bottom {
-			drawTextAligned(screen, v, face, x+partySubX[k], y2, sub, text.AlignEnd, text.AlignStart)
-		}
+		drawTextAligned(screen, top, face, partyColX(lv), y1, topClr, text.AlignEnd, text.AlignStart)
+		drawTextAligned(screen, bottom, face, partyColX(lv), y2, sub, text.AlignEnd, text.AlignStart)
 	}
 }
 
@@ -254,15 +227,11 @@ func (s *BalanceScene) drawPartySkills(screen *ebiten.Image) {
 	s.drawEnemyPick(screen)
 	drawText(screen, fmt.Sprintf("味方 Lv%d 技%d", s.setup.Level, s.setup.SkillLv), face, balSkillNameX, balTableHeadY, balColorSub)
 	for lv := range maxSkillLevel {
-		x := balPartyFirstX + float64(lv)*balPartyColW
 		clr := color.Color(balColorSub)
 		if s.setup.SkillLv == lv+1 {
 			clr = uiColorSelect
 		}
-		drawText(screen, fmt.Sprintf("Lv%d", lv+1), face, x+12, balTableHeadY, clr)
-		for k, l := range partySubLabels {
-			drawTextAligned(screen, l, face, x+partySubX[k], balTableHeadY, balColorSub, text.AlignEnd, text.AlignStart)
-		}
+		drawTextAligned(screen, fmt.Sprintf("技Lv%d", lv+1), face, partyColX(lv), balTableHeadY, clr, text.AlignEnd, text.AlignStart)
 	}
 	for i, r := range s.partyRows() {
 		if !r.Both {
