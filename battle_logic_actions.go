@@ -294,6 +294,9 @@ func (s *BattleScene) chooseEnemyAction() {
 		return
 	}
 	e := &s.enemies[s.actingEnemySlot]
+	e.AllyHurt = slices.ContainsFunc(s.aliveEnemyIndices(), func(i int) bool {
+		return i != s.actingEnemySlot && s.enemies[i].HP < s.enemies[i].MaxHP
+	})
 	s.enemyChosenSkill = pickEnemySkill(e, rand.Intn)
 	e.LastSkill = s.enemyChosenSkill
 	if s.enemyChosenSkill > 0 && s.game.Audio != nil {

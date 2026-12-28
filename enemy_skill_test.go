@@ -88,6 +88,35 @@ func TestPickEnemySkill(t *testing.T) {
 	}
 }
 
+// 敵全員を回復するだけの技は、だれかのHPが減っているときだけ使う。全員満タンなら、
+// その分の確率は通常攻撃になる。倒れた敵は数えない。
+func TestTeamHealOnlyWhenHurt(t *testing.T) {
+	for _, name := range []string{"書き起こす", "読了", "生命記述"} {
+		heal := enemySkillTable[name]
+		heal.Chance = 100
+		for _, c := range []struct {
+			label        string
+			self, others int
+			want         int
+		}{
+			{"全員満タン", 100, 100, 0},
+			{"自分だけ減っている", 99, 100, 1},
+			{"仲間だけ減っている", 100, 99, 1},
+			{"仲間が倒れている", 100, 0, 0},
+		} {
+			s := &BattleScene{game: &Game{}, enemies: []EnemyUnit{
+				{HP: c.self, MaxHP: 100, Skills: []EnemySkill{heal}}, {HP: c.others, MaxHP: 100}}}
+			if s.chooseEnemyAction(); s.enemyChosenSkill != c.want {
+				t.Errorf("%s・%s: 技%d, want %d", name, c.label, s.enemyChosenSkill, c.want)
+			}
+		}
+	}
+	both := EnemySkill{Name: "a", Chance: 100, Power: 100, TeamHealPercent: 30}
+	if got := pickEnemySkill(&EnemyUnit{HP: 10, MaxHP: 10, Skills: []EnemySkill{both}}, fixedRoll(0)); got != 1 {
+		t.Errorf("攻撃もする技 = %d, want 1", got)
+	}
+}
+
 // ボスが前の番と同じ技を引いたら、ほかの技から確率の割合で選び直す。通常攻撃の
 // 分(100%に足りない分)は変わらない。
 func TestBossPicksAnotherSkill(t *testing.T) {

@@ -110,6 +110,11 @@ func (sk EnemySkill) usableAt(hp, maxHP int) bool {
 	return hp*100 >= sk.MinHP*maxHP && (sk.BelowHP == 0 || hp*100 < sk.BelowHP*maxHP)
 }
 
+// onlyHealsTeam reports whether healing the living enemies is all the skill does.
+func (sk EnemySkill) onlyHealsTeam() bool {
+	return sk.TeamHealPercent > 0 && !sk.touchesParty() && len(sk.TeamEffects) == 0 && len(sk.SelfEffects) == 0
+}
+
 // random reports whether the skill is picked by its Chance, as opposed to
 // following another skill or firing once at an HP threshold.
 func (sk EnemySkill) random() bool {
@@ -124,7 +129,8 @@ func (sk EnemySkill) random() bool {
 //     once uses only the lowest one; the others are skipped for good.
 //  2. the skill that follows (After) the one used last turn.
 //  3. one of the others usable at the current HP: each takes its Chance% of
-//     the range in order, and the rest of the range is a normal attack.
+//     the range in order, and the rest of the range is a normal attack. A
+//     skill that only heals the enemies is not usable while none is hurt.
 //
 // A boss (NoRepeatSkill) that gets the skill it used last turn picks again
 // among the others, in proportion to their Chance. It repeats the skill only
@@ -158,9 +164,13 @@ func pickEnemySkill(e *EnemyUnit, roll func(n int) int) int {
 
 	// pick returns the skill whose share of the range r falls in, skipping the
 	// one at index skip, and the size of all the shares together.
+	nobodyHurt := e.HP >= e.MaxHP && !e.AllyHurt
 	pick := func(r, skip int) (picked, total int) {
 		picked = -1
 		for i, sk := range e.Skills {
+			if nobodyHurt && sk.onlyHealsTeam() {
+				continue
+			}
 			if i == skip || !sk.random() || sk.Chance <= 0 || !sk.usableAt(e.HP, e.MaxHP) {
 				continue
 			}

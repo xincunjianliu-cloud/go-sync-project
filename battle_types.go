@@ -448,9 +448,12 @@ type EnemyUnit struct {
 	// index into Skills, 0 = normal attack).
 	NoRepeatSkill bool
 	LastSkill     int
-	Drops         []ItemDrop
-	Debuffs       []Debuff
-	Buffs         []Buff
+	// AllyHurt is whether another living enemy has lost HP; set right before
+	// pickEnemySkill.
+	AllyHurt bool
+	Drops    []ItemDrop
+	Debuffs  []Debuff
+	Buffs    []Buff
 	// CounterTimer is the remaining counter-stance time from the enemy's own
 	// skill; CounterSkill is what it answers with ("" = a normal attack).
 	CounterTimer float64
