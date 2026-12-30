@@ -15,6 +15,7 @@ import (
 // から再利用され、再ダウンロードされなくなる。
 // net/httpパッケージ経由だとcrypto/tls等の未使用コードまで含まれて
 // バイナリが太るため、syscall/jsで直接fetch()を呼ぶ。
+
 // assetManifest はデプロイ時にindex.htmlへ書き込まれる、素材の相対パス →
 // 中身のハッシュの一覧(tools/genswmanifest)。ローカルの確認用サーバーでは
 // 書き込まれておらず、オブジェクトにならない。
@@ -25,14 +26,17 @@ var assetManifest = js.Global().Get("assetManifest")
 // 一覧と同じときだけ保存済みのものを返すので、デプロイ直後に古いService
 // Workerが残っていても、古い中身の素材が新しいゲーム本体に渡ることはない。
 // ブラウザのHTTPキャッシュも、中身が変わったファイルだけ取り直すようになる。
-func assetURL(path string) string {
+// 一覧に無いファイル(まだ描いていない表情差分シートなど)はok=false。取りに行っても
+// 無いので、往復の時間を待たずに済ませる。
+func assetURL(path string) (url string, ok bool) {
 	if assetManifest.Type() != js.TypeObject {
-		return path
+		return path, true
 	}
-	if v := assetManifest.Get(path); v.Type() == js.TypeString {
-		return path + "?v=" + v.String()
+	v := assetManifest.Get(path)
+	if v.Type() != js.TypeString {
+		return "", false
 	}
-	return path
+	return path + "?v=" + v.String(), true
 }
 
 // assetRetryWait は、取得に失敗した素材をもう一度取りに行くまでの時間。
@@ -42,7 +46,10 @@ const assetRetryWait = time.Second
 // 終わるまで出なくなるのを防ぐため、失敗したら1回だけやり直す(ファイルが無いなど、
 // サーバーが断ったものはやり直さない)。
 func loadAssetBytes(path string) ([]byte, error) {
-	url := assetURL(path)
+	url, ok := assetURL(path)
+	if !ok {
+		return nil, fmt.Errorf("asset読み込み失敗 %s: 公開したファイルの一覧にありません", path)
+	}
 	data, err := fetchBytes(url, nil)
 	if status := httpStatusError(0); err != nil && !(errors.As(err, &status) && status < 500) {
 		time.Sleep(assetRetryWait)

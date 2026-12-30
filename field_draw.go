@@ -88,7 +88,7 @@ func (s *FieldScene) drawBackdrop(screen *ebiten.Image) {
 		s.drawWorld(screen)
 		return
 	}
-	if bg := s.game.GetBackgroundImage(s.msgBackground); bg != nil {
+	if bg, _ := gameImages.show(backgroundImagePath(s.msgBackground)); bg != nil {
 		drawPixelBackground(screen, bg)
 	} else {
 		screen.Fill(uiColorBlack)
@@ -216,7 +216,7 @@ func buildMapTiles(tmap TiledMap) ([]mapTile, error) {
 		if !ok || ts.imagePath == "" {
 			continue
 		}
-		sheet, err := loadTilesetImage(ts.imagePath)
+		sheet, err := gameImages.load(ts.imagePath)
 		if err != nil {
 			return nil, err
 		}
@@ -481,21 +481,18 @@ func (s *FieldScene) drawMapNameBanner(screen *ebiten.Image) {
 		return
 	}
 	fade := max((s.mapNameBannerElapsed-mapNameBannerShowDuration)/mapNameBannerFadeDuration, 0)
-	alpha := float32(1 - fade)
+	alpha := 1 - fade
 	banner := s.game.MapNameBannerImg
 
-	imgOp := &ebiten.DrawImageOptions{}
-	imgOp.GeoM.Translate(0, mapNameBannerMarginY)
-	imgOp.ColorScale.ScaleAlpha(alpha)
-	screen.DrawImage(banner, imgOp)
+	op := &ebiten.DrawImageOptions{}
+	op.GeoM.Translate(0, mapNameBannerMarginY)
+	op.ColorScale.ScaleAlpha(float32(alpha))
+	screen.DrawImage(banner, op)
 
 	face := s.game.FontFace(mapNameBannerFontSize)
 	_, textH := text.Measure(s.mapNameBannerText, face, 0)
-	op := &text.DrawOptions{}
-	op.GeoM.Translate(mapNameBannerPadX, mapNameBannerMarginY+(float64(banner.Bounds().Dy())-textH)/2)
-	op.ColorScale.ScaleWithColor(uiColorText)
-	op.ColorScale.ScaleAlpha(alpha)
-	text.Draw(screen, s.mapNameBannerText, face, op)
+	y := mapNameBannerMarginY + (float64(banner.Bounds().Dy())-textH)/2
+	drawTextFaded(screen, s.mapNameBannerText, face, mapNameBannerPadX, y, uiColorText, alpha, text.AlignStart, text.AlignStart)
 }
 
 // promptLabel は画面下に出す「調べる」などの文字。出さないときは空。

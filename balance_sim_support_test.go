@@ -78,11 +78,11 @@ func TestSimSupportChoices(t *testing.T) {
 				c.prepare(s)
 			}
 			s.waitingActor, s.battlePhase = p, phasePlayerMenu
-			buffs, debuffs, covers := s.PlayerBuffs, e.Debuffs, s.coverCount
+			party, enemy, covers := s.PlayerMods, e.Mods, s.coverCount
 			s.simForecast()
 			f := s.simForecast()
 			s.simSupport(p, simMove{target: s.simTargets(p, c.data)[0], data: c.data}, &f)
-			if !reflect.DeepEqual(buffs, s.PlayerBuffs) || !reflect.DeepEqual(debuffs, e.Debuffs) || covers != s.coverCount {
+			if !reflect.DeepEqual(party, s.PlayerMods) || !reflect.DeepEqual(enemy, e.Mods) || covers != s.coverCount {
 				t.Error("見こみを計算しただけで、能力が変わったままになる")
 			}
 			if got := s.simUseSkill(); got != c.want {

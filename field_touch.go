@@ -244,12 +244,16 @@ func drawRestingStickHint(screen *ebiten.Image) {
 
 func (s *FieldScene) drawActiveStick(screen *ebiten.Image) {
 	cx, cy := s.stickOrigin.x, s.stickOrigin.y
-	vector.FillCircle(screen, float32(cx), float32(cy), stickBaseR, uiColorVeil, true)
-	drawRingOutline(screen, cx, cy, stickBaseR, uiColorFaint)
-	for dir := range 4 {
-		dx, dy := dirVector(dir)
-		drawStickArrow(screen, cx, cy, dx, dy)
-	}
+	const half = stickBaseR + 2 // 輪の線の太さの分だけ広げる
+	area := tapRect{x: cx - half, y: cy - half, w: half * 2, h: half * 2}
+	drawCached(screen, drawSlot{name: "スティックの台"}, area, s.stickOrigin, func(dst *ebiten.Image) {
+		vector.FillCircle(dst, float32(cx), float32(cy), stickBaseR, uiColorVeil, true)
+		drawRingOutline(dst, cx, cy, stickBaseR, uiColorFaint)
+		for dir := range 4 {
+			dx, dy := dirVector(dir)
+			drawStickArrow(dst, cx, cy, dx, dy)
+		}
+	})
 
 	knobX, knobY := float32(cx+s.stickDX), float32(cy+s.stickDY)
 	knobColor := uiColorText

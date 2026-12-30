@@ -3,7 +3,6 @@ package main
 import (
 	"image/color"
 	"math"
-	"strings"
 
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/text/v2"
@@ -29,8 +28,8 @@ func (s *FieldScene) drawMapSpeechBubble(screen *ebiten.Image, cmd EventCommand)
 	var lineHeight float64
 	for fontSize := 28.0; fontSize >= 1; fontSize-- {
 		face = s.game.FontFace(fontSize)
-		lineHeight = face.Metrics().HAscent + face.Metrics().HDescent + 7
-		lines := wrapMapBubbleText(cmd.Text, face, mapBubbleMaxTextWidth)
+		lineHeight = textHeight(face) + 7
+		lines := wrapText(cmd.Text, face, mapBubbleMaxTextWidth)
 		if face.Metrics().HAscent+float64(len(lines))*lineHeight <= mapBubbleHeight-mapBubblePaddingY*2 {
 			break
 		}
@@ -54,14 +53,23 @@ func (s *FieldScene) drawMapSpeechBubble(screen *ebiten.Image, cmd EventCommand)
 	}
 	bubbleY = max(4, min(bubbleY, gameHeight-mapBubbleHeight-4))
 
-	bubble := mapSpeechBubblePath(bubbleX, bubbleY, charLeft+playerW/2, charTop+playerH*0.5, tailAtTop)
-	fillPath(screen, &bubble, color.White)
-	drawOpts := &vector.DrawPathOptions{AntiAlias: true}
-	drawOpts.ColorScale.ScaleWithColor(uiColorBlack)
-	vector.StrokePath(screen, &bubble, &vector.StrokeOptions{Width: 3, LineJoin: vector.LineJoinRound}, drawOpts)
+	tip := touchPoint{x: charLeft + playerW/2, y: charTop + playerH*0.5}
+	const reach = mapBubbleTailLength + 3 // しっぽと線の太さの分
+	area := tapRect{x: bubbleX - reach, y: bubbleY - reach, w: mapBubbleWidth + reach*2, h: mapBubbleHeight + reach*2}
+	type shape struct {
+		area tapRect
+		tip  touchPoint
+	}
+	drawCached(screen, drawSlot{name: "吹き出し"}, area, shape{area, tip}, func(dst *ebiten.Image) {
+		bubble := mapSpeechBubblePath(bubbleX, bubbleY, tip.x, tip.y, tailAtTop)
+		fillPath(dst, &bubble, color.White)
+		op := &vector.DrawPathOptions{AntiAlias: true}
+		op.ColorScale.ScaleWithColor(uiColorBlack)
+		vector.StrokePath(dst, &bubble, &vector.StrokeOptions{Width: 3, LineJoin: vector.LineJoinRound}, op)
+	})
 
 	textStartY := bubbleY + mapBubblePaddingY + face.Metrics().HAscent
-	for i, line := range wrapMapBubbleText(s.msg.visibleText(cmd), face, mapBubbleMaxTextWidth) {
+	for i, line := range wrapText(s.msg.visibleText(cmd), face, mapBubbleMaxTextWidth) {
 		drawText(screen, line, face, bubbleX+mapBubblePaddingX, textStartY+float64(i)*lineHeight, uiColorBlack)
 	}
 }
@@ -119,12 +127,4 @@ func appendBubbleArc(path *vector.Path, cx, cy, radius, start, end float64) {
 		angle := start + (end-start)*float64(i)/segments
 		path.LineTo(float32(cx+radius*math.Cos(angle)), float32(cy+radius*math.Sin(angle)))
 	}
-}
-
-func wrapMapBubbleText(value string, face text.Face, maxWidth float64) []string {
-	var lines []string
-	for paragraph := range strings.SplitSeq(value, "\n") {
-		lines = append(lines, wrapByWidth(paragraph, face, maxWidth)...)
-	}
-	return lines
 }

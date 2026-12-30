@@ -5,6 +5,7 @@ import (
 	"image"
 	"image/color"
 	"math"
+	"strings"
 
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/text/v2"
@@ -76,12 +77,68 @@ func drawText(dst *ebiten.Image, str string, face text.Face, x, y float64, clr c
 // drawTextAligned はdrawTextと同じだが、(x, y)に文字列のどこを合わせるかを
 // 横(primary)と縦(secondary)で指定する。
 func drawTextAligned(dst *ebiten.Image, str string, face text.Face, x, y float64, clr color.Color, primary, secondary text.Align) {
+	drawTextFaded(dst, str, face, x, y, clr, 1, primary, secondary)
+}
+
+// drawTextFaded はdrawTextAlignedと同じだが、alpha(0〜1)の濃さで描く。
+func drawTextFaded(dst *ebiten.Image, str string, face text.Face, x, y float64, clr color.Color, alpha float64, primary, secondary text.Align) {
 	op := &text.DrawOptions{}
 	op.GeoM.Translate(x, y)
 	op.ColorScale.ScaleWithColor(clr)
+	op.ColorScale.ScaleAlpha(float32(alpha))
 	op.PrimaryAlign = primary
 	op.SecondaryAlign = secondary
 	text.Draw(dst, str, face, op)
+}
+
+// textHeight は、1行の文字の高さ。
+func textHeight(face text.Face) float64 {
+	m := face.Metrics()
+	return m.HAscent + m.HDescent
+}
+
+// wrapText は、改行のある文章を、幅maxWに収まるように折り返す。
+func wrapText(s string, face text.Face, maxW float64) []string {
+	var lines []string
+	for paragraph := range strings.SplitSeq(s, "\n") {
+		lines = append(lines, wrapByWidth(paragraph, face, maxW)...)
+	}
+	return lines
+}
+
+type wrapKey struct {
+	s    string
+	face text.Face
+	maxW float64
+}
+
+// wrapCache はwrapByWidthの結果。同じ文章を毎フレーム描くので、覚えておく。
+var wrapCache = map[wrapKey][]string{}
+
+// wrapByWidth は改行の無い文を、幅maxWに収まるように折り返す。句読点と閉じかっこは
+// 行の頭に来ないよう、1文字だけなら幅をこえても前の行に残す。返した行は書き換えないこと。
+func wrapByWidth(s string, face text.Face, maxW float64) []string {
+	key := wrapKey{s, face, maxW}
+	if lines, ok := wrapCache[key]; ok {
+		return lines
+	}
+	var lines []string
+	line := ""
+	for _, r := range s {
+		next := line + string(r)
+		hang := strings.ContainsRune("、。」』", r) && text.Advance(line, face) <= maxW
+		if line != "" && !hang && text.Advance(next, face) > maxW {
+			lines = append(lines, line)
+			next = string(r)
+		}
+		line = next
+	}
+	lines = append(lines, line)
+	if len(wrapCache) >= 500 { // 1文字ずつ出す会話の途中の文も入るので、ため続けない
+		clear(wrapCache)
+	}
+	wrapCache[key] = lines
+	return lines
 }
 
 // drawGlyphs はtext.AppendGlyphsで並べた文字を(x, y)に描く。text.Drawで描くのと

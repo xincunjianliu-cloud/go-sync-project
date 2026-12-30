@@ -75,7 +75,7 @@ func TestWaitAttackFollowsSheet(t *testing.T) {
 		Effects: []SkillEffect{{Type: EffectDebuffDefBoth, Percent: 20, Seconds: 15}}}, maxEnemies)
 	for i := range s.enemies {
 		check("魔法全員", s, i, 40*(500+bonus)/100)
-		if DebuffPercent(s.enemies[i].Debuffs, StatDef) != 20 {
+		if statNet(s.enemies[i].Mods, 0)[StatDef] != -20 {
 			t.Errorf("敵%dの防御が下がらない", i)
 		}
 		if got, want := s.atbGauge[s.enemyActorIndex(i)], 40+30*float64(i); got != want {

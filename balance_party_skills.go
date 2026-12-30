@@ -100,13 +100,10 @@ func supportText(d SkillLevelData) string {
 	case d.CounterSeconds > 0:
 		return fmt.Sprintf("反撃+%d％", d.CounterBonus)
 	case len(d.Effects) > 0:
-		name, up := effectStatName(d.Effects[0].Type)
+		name, up := effectName(d.Effects[0])
 		sign := "-"
 		if up {
 			sign = "+"
-		}
-		if to := effectTargetTexts[d.Effects[0].To]; to != "" {
-			name = to + "の" + name
 		}
 		return fmt.Sprintf("%s%s%d％", name, sign, d.Effects[0].Percent)
 	case d.Scan:

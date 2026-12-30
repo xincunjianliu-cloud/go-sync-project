@@ -260,7 +260,7 @@ func TestWait(t *testing.T) {
 		t.Fatalf("got %q, want %q", got, want)
 	}
 
-	for _, bad := range []string{"0", "-1", "11", "すこし"} {
+	for _, bad := range []string{"0", "-1", "11", "すこし", "nan"} {
 		_, err := readStory([][]string{{"id", "text", "wait"}, {"a", "ok", ""}, {"a", "", bad}})
 		if err == nil || !strings.Contains(err.Error(), "3行目") {
 			t.Errorf("wait %q: want an error naming row 3, got %v", bad, err)

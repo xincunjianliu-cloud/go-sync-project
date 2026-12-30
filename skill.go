@@ -1,5 +1,7 @@
 package main
 
+import "slices"
+
 type SkillTarget int
 
 const (
@@ -402,7 +404,7 @@ func (g *Game) addPlayerStats(charIdx int, b PlayerStats) {
 	g.PlayerLuck[charIdx] += b.Luck
 }
 
-// StatKind identifies which stat a Buff or Debuff modifies. statIconOrder
+// StatKind identifies which stat a StatMod changes. statIconOrder
 // (battle_draw_status.go) draws the per-stat up/down icons in this same order.
 type StatKind int
 
@@ -414,125 +416,94 @@ const (
 	statKindCount
 )
 
-// Debuff lasts Seconds of running battle time.
-type Debuff struct {
-	Type    StatKind
-	Percent int
-	Seconds float64
-}
-
-// effectStats returns the stats a buff/debuff EffectType changes and
-// whether it raises them. ok is false for an unknown effect.
-func effectStats(t EffectType) (stats []StatKind, isBuff bool, ok bool) {
-	switch t {
-	case EffectDebuffPhysicalDef:
-		return []StatKind{StatDef}, false, true
-	case EffectDebuffMagicDef:
-		return []StatKind{StatMdf}, false, true
-	case EffectDebuffAtk:
-		return []StatKind{StatAtk, StatMat}, false, true
-	case EffectDebuffDefBoth:
-		return []StatKind{StatDef, StatMdf}, false, true
-	case EffectDebuffPhysAtk:
-		return []StatKind{StatAtk}, false, true
-	case EffectDebuffMagicAtk:
-		return []StatKind{StatMat}, false, true
-	case EffectBuffAtkUp:
-		return []StatKind{StatAtk, StatMat}, true, true
-	case EffectBuffPhysAtkUp:
-		return []StatKind{StatAtk}, true, true
-	case EffectBuffPhysDefUp:
-		return []StatKind{StatDef}, true, true
-	case EffectBuffMagicAtkUp:
-		return []StatKind{StatMat}, true, true
-	case EffectBuffMagicDefUp:
-		return []StatKind{StatMdf}, true, true
-	case EffectBuffDefBothUp:
-		return []StatKind{StatDef, StatMdf}, true, true
-	}
-	return nil, false, false
-}
-
-// Buffs and debuffs on the same stat do not add up: only the strongest one of
-// each counts, so using one again just makes it last longer. There is no cap on
-// either side; damage divides by defense, taken as at least 1, so lowering
-// defense by 100% makes hits enormous.
-
-// modifiedStat is base with up% and down% applied, never below 0.
-func modifiedStat(base, up, down int) int {
-	return max(base*(100+up-down)/100, 0)
-}
-
-// DebuffPercent is how much list lowers t: its strongest debuff.
-func DebuffPercent(list []Debuff, t StatKind) int {
-	strongest := 0
-	for _, d := range list {
-		if d.Type == t {
-			strongest = max(strongest, d.Percent)
-		}
-	}
-	return strongest
-}
-
-// TickDebuffSeconds counts down timed debuffs by dt seconds. It reuses list,
-// so the caller must replace its slice with the result.
-func TickDebuffSeconds(list []Debuff, dt float64) []Debuff {
-	alive := list[:0]
-	for _, d := range list {
-		if d.Seconds > 0 {
-			d.Seconds -= dt
-			if d.Seconds <= 0 {
-				continue
-			}
-		}
-		alive = append(alive, d)
-	}
-	return alive
-}
-
-// Buff lasts Seconds of running battle time, or - when Cover is set -
-// until that actor's cover (かばう) runs out.
-type Buff struct {
-	Type    StatKind
+// StatMod raises (Percent > 0) or lowers (Percent < 0) one stat. It lasts
+// Seconds of running battle time, or - when Cover is set - until that actor's
+// cover (かばう) runs out.
+type StatMod struct {
+	Stat    StatKind
 	Percent int
 	Seconds float64
 	Cover   bool
 }
 
-// BuffPercent is how much list raises t: its strongest buff.
-func BuffPercent(list []Buff, t StatKind) int {
-	strongest := 0
-	for _, b := range list {
-		if b.Type == t {
-			strongest = max(strongest, b.Percent)
-		}
-	}
-	return strongest
+// effectStats is which stats each effect changes, and whether it raises them.
+var effectStats = [...]struct {
+	raises bool
+	stats  []StatKind
+}{
+	EffectDebuffPhysicalDef: {false, []StatKind{StatDef}},
+	EffectDebuffMagicDef:    {false, []StatKind{StatMdf}},
+	EffectDebuffAtk:         {false, []StatKind{StatAtk, StatMat}},
+	EffectDebuffDefBoth:     {false, []StatKind{StatDef, StatMdf}},
+	EffectDebuffPhysAtk:     {false, []StatKind{StatAtk}},
+	EffectDebuffMagicAtk:    {false, []StatKind{StatMat}},
+	EffectBuffAtkUp:         {true, []StatKind{StatAtk, StatMat}},
+	EffectBuffPhysAtkUp:     {true, []StatKind{StatAtk}},
+	EffectBuffPhysDefUp:     {true, []StatKind{StatDef}},
+	EffectBuffMagicAtkUp:    {true, []StatKind{StatMat}},
+	EffectBuffMagicDefUp:    {true, []StatKind{StatMdf}},
+	EffectBuffDefBothUp:     {true, []StatKind{StatDef, StatMdf}},
 }
 
-// TickBuffSeconds counts down timed buffs by dt seconds. Cover buffs have
-// no Seconds and are left alone. Like TickDebuffSeconds, it reuses list.
-func TickBuffSeconds(list []Buff, dt float64) []Buff {
-	alive := list[:0]
-	for _, b := range list {
-		if b.Seconds > 0 {
-			b.Seconds -= dt
-			if b.Seconds <= 0 {
+// addTo puts the effect, at percent%, on the actor that has mods. With cover
+// it lasts until that actor's cover runs out instead of a number of seconds.
+func (e SkillEffect) addTo(mods *[]StatMod, percent int, cover bool) {
+	change := effectStats[e.Type]
+	if !change.raises {
+		percent = -percent
+	}
+	seconds := e.Seconds
+	if cover {
+		seconds = 0
+	}
+	for _, st := range change.stats {
+		*mods = append(*mods, StatMod{Stat: st, Percent: percent, Seconds: seconds, Cover: cover})
+	}
+}
+
+// statChange is how much mods raise (up) and lower (down) stat, in percent,
+// among what is still left after `after` more seconds. Raises do not add up,
+// nor do lowerings: only the strongest one of each counts, so using one again
+// just makes it last longer. There is no cap on either side; damage divides by
+// defense, taken as at least 1, so lowering defense by 100% makes hits enormous.
+func statChange(mods []StatMod, stat StatKind, after float64) (up, down int) {
+	for _, m := range mods {
+		if m.Stat == stat && (m.Seconds <= 0 || m.Seconds > after) {
+			up, down = max(up, m.Percent), max(down, -m.Percent)
+		}
+	}
+	return up, down
+}
+
+// modifiedStat is base after mods' changes to stat, never below 0.
+func modifiedStat(base int, mods []StatMod, stat StatKind) int {
+	up, down := statChange(mods, stat, 0)
+	return max(base*(100+up-down)/100, 0)
+}
+
+// tickStatMods counts down the timed changes by dt seconds. Cover ones have no
+// Seconds and are left alone. It reuses mods, so the caller must replace its
+// slice with the result.
+func tickStatMods(mods []StatMod, dt float64) []StatMod {
+	alive := mods[:0]
+	for _, m := range mods {
+		if m.Seconds > 0 {
+			m.Seconds -= dt
+			if m.Seconds <= 0 {
 				continue
 			}
 		}
-		alive = append(alive, b)
+		alive = append(alive, m)
 	}
 	return alive
 }
 
-// withoutCoverBuffs drops the buffs granted by かばう.
-func withoutCoverBuffs(list []Buff) []Buff {
-	var kept []Buff
-	for _, b := range list {
-		if !b.Cover {
-			kept = append(kept, b)
-		}
-	}
-	return kept
+// withoutCover drops the changes granted by かばう.
+func withoutCover(mods []StatMod) []StatMod {
+	return slices.DeleteFunc(mods, func(m StatMod) bool { return m.Cover })
+}
+
+// withoutLowered drops the lowerings (弱体を治すアイテム).
+func withoutLowered(mods []StatMod) []StatMod {
+	return slices.DeleteFunc(mods, func(m StatMod) bool { return m.Percent < 0 })
 }

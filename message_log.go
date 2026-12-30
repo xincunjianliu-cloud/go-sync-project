@@ -47,9 +47,9 @@ func selectedLogPulseColor(elapsed float64) color.NRGBA {
 // logEntryLines はログの箱に入るように折り返した文章。会話の改行を残すと
 // logMaxLines 行をこえるときは、改行をつめて折り返し直す。
 func logEntryLines(s string, face text.Face) []string {
-	lines := wrapMapBubbleText(s, face, logTextMaxWidth)
+	lines := wrapText(s, face, logTextMaxWidth)
 	if len(lines) > logMaxLines {
-		lines = wrapByWidth(strings.ReplaceAll(s, "\n", ""), face, logTextMaxWidth)
+		lines = wrapText(strings.ReplaceAll(s, "\n", ""), face, logTextMaxWidth)
 	}
 	if len(lines) > logMaxLines {
 		lines = lines[:logMaxLines]

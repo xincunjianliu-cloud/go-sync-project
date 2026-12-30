@@ -250,7 +250,7 @@ func (m *MessageSystem) DrawChara(screen *ebiten.Image, g *Game) {
 		if !s.spawned {
 			continue
 		}
-		img := g.GetCharaImage(s.speaker, s.expr)
+		img := GetCharaImage(s.speaker, s.expr)
 		if img == nil {
 			continue
 		}
@@ -288,8 +288,8 @@ func (m *MessageSystem) Draw(screen *ebiten.Image, cmd EventCommand, g *Game) {
 	drawTextAligned(screen, cmd.Speaker, g.FontFace(msgNameFontSize), msgNameCenterX, msgNameY, uiColorText, text.AlignCenter, text.AlignStart)
 
 	face := g.FontFace(msgFontSize)
-	lineSpacing := face.Metrics().HAscent + face.Metrics().HDescent + msgLineSpacingExtra
-	for i, line := range wrapMapBubbleText(m.visibleText(cmd), face, msgTextMaxWidth) {
+	lineSpacing := textHeight(face) + msgLineSpacingExtra
+	for i, line := range wrapText(m.visibleText(cmd), face, msgTextMaxWidth) {
 		if i < msgMaxLines {
 			drawText(screen, line, face, msgTextStartX, msgTextStartY+float64(i)*lineSpacing, uiColorText)
 		}

@@ -69,11 +69,14 @@ self.addEventListener("fetch", (event) => {
   if (url.origin !== self.location.origin) {
     return;
   }
+  const path = relPath(url);
   if (req.mode === "navigate") {
-    event.respondWith(networkFirstIndex(req));
+    // ページ本体だけ。画像などをじかに開いたときに、それをページとして保存しない。
+    if (path === "" || path === "index.html") {
+      event.respondWith(networkFirstIndex(req));
+    }
     return;
   }
-  const path = relPath(url);
   const hash = path !== null && Object.prototype.hasOwnProperty.call(ASSET_MANIFEST, path) ? ASSET_MANIFEST[path] : null;
   // 版の指定が無い・自分の一覧と違う版の要求は、保存せずそのまま取りに行く。
   if (hash === null || url.searchParams.get("v") !== hash) {

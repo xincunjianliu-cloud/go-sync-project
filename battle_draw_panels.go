@@ -135,13 +135,7 @@ func (s *BattleScene) drawResultPanel(screen *ebiten.Image) {
 
 	// drawFaded は文字をパネルと同じ濃さで描く。
 	drawFaded := func(str string, size, x, y float64, clr color.Color, primary, secondary text.Align) {
-		op := &text.DrawOptions{}
-		op.PrimaryAlign = primary
-		op.SecondaryAlign = secondary
-		op.GeoM.Translate(x, y)
-		op.ColorScale.ScaleWithColor(clr)
-		op.ColorScale.ScaleAlpha(float32(panelAlpha))
-		text.Draw(screen, str, s.game.FontFace(size), op)
+		drawTextFaded(screen, str, s.game.FontFace(size), x, y, clr, panelAlpha, primary, secondary)
 	}
 
 	drawFaded("Battle Results", resultTitleFontSize, resultTitleX, resultTitleY, uiColorText, text.AlignStart, text.AlignStart)

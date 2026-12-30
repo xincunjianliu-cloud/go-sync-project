@@ -259,29 +259,22 @@ func TestEnemySkillStatEffects(t *testing.T) {
 // 同じ能力への効果は足さず、いちばん強いものだけが効く。かけ直すと時間が
 // 延び、強いほうが先に切れたら残りの弱いほうになる。
 func TestStatEffectsDoNotStack(t *testing.T) {
-	debuffs := []Debuff{{Type: StatDef, Percent: 50, Seconds: 10}, {Type: StatDef, Percent: 30, Seconds: 30}, {Type: StatAtk, Percent: 20, Seconds: 30}}
-	if got := DebuffPercent(debuffs, StatDef); got != 50 {
-		t.Errorf("50%%と30%% = %d%%", got)
+	check := func(name string, mods []StatMod, wantUp, wantDown int) {
+		t.Helper()
+		if up, down := statChange(mods, StatDef, 0); up != wantUp || down != wantDown {
+			t.Errorf("%s: +%d%% -%d%%, want +%d%% -%d%%", name, up, down, wantUp, wantDown)
+		}
 	}
-	debuffs = TickDebuffSeconds(debuffs, 9)
-	debuffs = append(debuffs, Debuff{Type: StatDef, Percent: 50, Seconds: 10})
-	if debuffs = TickDebuffSeconds(debuffs, 9); DebuffPercent(debuffs, StatDef) != 50 {
-		t.Error("かけ直しても時間が延びない")
-	}
-	if debuffs = TickDebuffSeconds(debuffs, 2); DebuffPercent(debuffs, StatDef) != 30 {
-		t.Errorf("強いほうが切れた後 = %d%%", DebuffPercent(debuffs, StatDef))
-	}
+	mods := []StatMod{{Stat: StatDef, Percent: -50, Seconds: 10}, {Stat: StatDef, Percent: -30, Seconds: 30}, {Stat: StatAtk, Percent: -70, Seconds: 30}}
+	check("50%と30%のダウン", mods, 0, 50)
+	mods = append(tickStatMods(mods, 9), StatMod{Stat: StatDef, Percent: -50, Seconds: 10})
+	mods = tickStatMods(mods, 9)
+	check("かけ直して時間が延びた後", mods, 0, 50)
+	mods = tickStatMods(mods, 2)
+	check("強いほうが切れた後", mods, 0, 30)
 
-	buffs := []Buff{{Type: StatAtk, Percent: 50, Seconds: 10}, {Type: StatAtk, Percent: 35, Seconds: 10}}
-	if got := BuffPercent(buffs, StatAtk); got != 50 {
-		t.Errorf("50%%と35%% = %d%%", got)
-	}
-	if got := BuffPercent([]Buff{{Type: StatAtk, Percent: 150}}, StatAtk); got != 150 {
-		t.Errorf("150%%アップ = %d%%", got)
-	}
-	if got := DebuffPercent([]Debuff{{Type: StatDef, Percent: 100}}, StatDef); got != 100 {
-		t.Errorf("100%%ダウン = %d%%", got)
-	}
+	check("50%と35%のアップ", []StatMod{{Stat: StatDef, Percent: 50, Seconds: 10}, {Stat: StatDef, Percent: 35, Seconds: 10}}, 50, 0)
+	check("上限は無い", []StatMod{{Stat: StatDef, Percent: 150}, {Stat: StatDef, Percent: -100}}, 150, 100)
 }
 
 // 金縛りの間は「たたかう」だけ選べて、60秒か弱体を治すアイテムで解ける。
@@ -427,7 +420,7 @@ func TestEnemySkillPartyEffects(t *testing.T) {
 				if s.game.PlayerHP[i] > 0 && s.game.PlayerHP[i] < s.game.PlayerMaxHP[i] {
 					hit++
 				}
-				switch down := DebuffPercent(s.PlayerDebuffs[i], StatMdf); {
+				switch _, down := statChange(s.PlayerMods[i], StatMdf, 0); {
 				case i == 3 && down != 0:
 					t.Fatalf("%s: 倒れた味方にかかった", name)
 				case i < 3 && down == 30:
@@ -442,7 +435,7 @@ func TestEnemySkillPartyEffects(t *testing.T) {
 			if lowered > 0 {
 				s.waitingActor = 0
 				s.executeRewind()
-				if len(s.PlayerDebuffs[0])+len(s.PlayerDebuffs[1])+len(s.PlayerDebuffs[2]) > 0 {
+				if len(s.PlayerMods[0])+len(s.PlayerMods[1])+len(s.PlayerMods[2]) > 0 {
 					t.Fatalf("%s: 巻き戻しても弱体が残る", name)
 				}
 			}

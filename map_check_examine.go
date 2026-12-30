@@ -32,9 +32,8 @@ func checkExamineOverlap(c *mapChecker) {
 		c.add(fieldPlayerConfigPath, "読めません: %v", err)
 		return
 	}
-	mapPaths, maps := loadMapsForCheck(c)
-	for _, mapPath := range mapPaths {
-		for _, o := range examineOverlaps(mapPath, maps[mapPath], cfg) {
+	for _, mapPath := range c.paths {
+		for _, o := range examineOverlaps(mapPath, c.maps[mapPath], cfg) {
 			c.add(mapPath, "「%s」(id%d)と「%s」(id%d)を調べられる場所が重なっています(マス x%d y%d あたりで両方が反応します)。どちらが反応するか決まらないので、離して置いてください(宝箱は隣の8マス、レバーは下と斜め下の3マスから調べられる。宝箱どうし・レバーどうしは間を2マス空ける)",
 				o.a.obj.Class, o.a.obj.ID, o.b.obj.Class, o.b.obj.ID, o.tileX, o.tileY)
 		}

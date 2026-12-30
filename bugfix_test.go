@@ -96,9 +96,10 @@ func TestPartyItemSkipsDefeatedMembers(t *testing.T) {
 	if s.applyItemToTargetInBattle(def, 1) || s.game.PlayerHP[1] != 0 || len(s.damagePops) != 0 {
 		t.Errorf("倒れた味方に効いた(HP=%d, 数字=%d個)", s.game.PlayerHP[1], len(s.damagePops))
 	}
-	s.PlayerDebuffs[0] = []Debuff{{Type: StatAtk, Percent: 10, Seconds: 10}}
-	if !s.applyItemToTargetInBattle(def, 0) || len(s.PlayerDebuffs[0]) != 0 {
-		t.Error("生きている味方の弱体が治らない")
+	up := StatMod{Stat: StatAtk, Percent: 10, Seconds: 10}
+	s.PlayerMods[0] = []StatMod{{Stat: StatAtk, Percent: -10, Seconds: 10}, up}
+	if !s.applyItemToTargetInBattle(def, 0) || !slices.Equal(s.PlayerMods[0], []StatMod{up}) {
+		t.Errorf("弱体だけが治っていない: %+v", s.PlayerMods[0])
 	}
 }
 
@@ -110,10 +111,10 @@ func TestEnemySkillDebuffSkipsDefeated(t *testing.T) {
 	s.pendingEnemySkillEffects = []SkillEffect{{Type: EffectDebuffDefBoth, Percent: 20, Seconds: 10}}
 	s.pendingEnemyHits = []pendingEnemyHit{{target: 0, dmg: 5}, {target: 1, dmg: 1}}
 	s.applyEnemyPendingHits()
-	if len(s.PlayerDebuffs[0]) != 0 {
+	if len(s.PlayerMods[0]) != 0 {
 		t.Error("倒れた味方に弱体が付いた")
 	}
-	if len(s.PlayerDebuffs[1]) == 0 {
+	if len(s.PlayerMods[1]) == 0 {
 		t.Error("生きている味方に弱体が付かない")
 	}
 }
@@ -318,7 +319,7 @@ func TestEncounterNamesAcceptFullWidthComma(t *testing.T) {
 
 // 小数の計算の誤差で、1少なく切り捨てない。
 func TestPercentMathDoesNotLoseOne(t *testing.T) {
-	if got := modifiedStat(100, 15, 0); got != 115 {
+	if got := modifiedStat(100, []StatMod{{Stat: StatAtk, Percent: 15}}, StatAtk); got != 115 {
 		t.Errorf("100の15%%アップ = %d", got)
 	}
 	if got := (SkillLevelData{HealMultiplierSingle: 0.7}).healAmount(90, false); got != 63 {
@@ -404,5 +405,58 @@ func TestDrawCachedRedrawsOnlyOnChange(t *testing.T) {
 		if drawn != c.want {
 			t.Errorf("%d回目までに描いた回数 = %d, want %d", i+1, drawn, c.want)
 		}
+	}
+}
+
+// 巻き戻し中の2回目は、1回目で倒れた敵には当てない(数字も出さない)。ほかに生きて
+// いる敵がいれば、その敵にだけ当てる。
+func TestRewindSecondHitSkipsDefeatedEnemy(t *testing.T) {
+	for _, c := range []struct {
+		name     string
+		hp       [2]int
+		attacks  bool // 2回目の攻撃をするか
+		wantLeft int  // 2体目の残りHP(1回目の後)
+	}{
+		{"2体とも倒れた", [2]int{5, 5}, false, 0},
+		{"1体だけ倒れた", [2]int{5, 100}, true, 90},
+	} {
+		s := newAutoTestBattle(t, "enemy")
+		s.enemies = []EnemyUnit{s.enemies[0], s.enemies[0]}
+		hits := func() (out []pendingPlayerHit) {
+			for i := range s.enemies {
+				s.enemies[i].HP = c.hp[i]
+				out = append(out, pendingPlayerHit{slot: i, dmg: 10})
+			}
+			return out
+		}
+		s.waitingActor = 0
+		s.pendingPlayerHits, s.pendingPlayerHits2 = hits(), hits()
+		s.hitStopTimer = 0.01
+		s.Update(1.0 / 60)
+		if got := s.activeAttacker >= 0; got != c.attacks || s.enemies[1].HP != c.wantLeft {
+			t.Errorf("%s: 2回目の攻撃 = %v, 2体目のHP = %d", c.name, got, s.enemies[1].HP)
+		}
+		for _, hit := range s.pendingPlayerHits {
+			if s.enemies[hit.slot].HP <= 0 {
+				t.Errorf("%s: 倒れた敵%dにもう1回当てようとしている", c.name, hit.slot)
+			}
+		}
+	}
+}
+
+// ブロックを押している間は、ダッシュにならず、敵の出やすさも元に戻らない。
+func TestPushingBlockIsNotDash(t *testing.T) {
+	s := &FieldScene{game: &Game{IsDashing: true}, playerCfg: gamePlayerConfig(t), encounterWeight: 0.5}
+	s.tileMap = TiledMap{Width: 10, Height: 10, TileWidth: 32, TileHeight: 32}
+	b := &FieldBlock{ID: "a", X: 128, Y: 128, Width: 32, Height: 32}
+	s.blocks, s.px, s.py = []*FieldBlock{b}, 128, 124
+	s.beginPushingBlock(b)
+	s.updateBlockPush(1.0/60, true)
+	if !s.blockStepActive {
+		t.Fatal("ブロックが動かない")
+	}
+	s.updateWalk(1.0 / 60)
+	if s.isDashingNow || s.encounterWeight != 0.5 {
+		t.Errorf("ダッシュ = %v, 敵の出やすさ = %v", s.isDashingNow, s.encounterWeight)
 	}
 }

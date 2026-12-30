@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 )
 
 const (
@@ -146,18 +147,13 @@ func Load(cfg Config, fetch func(source string) ([]byte, error), game Game) (*Da
 	names := []string{"味方シート", "経験値シート", "敵シート", "ボスシート", "敵の技シート", "味方の技シート", "アイテムシート"}
 	files := make([][]byte, len(sources))
 	errs := make([]error, len(sources))
-	done := make(chan struct{})
-	for i := range sources {
-		go func() {
-			if sources[i] != "" || i < 4 {
-				files[i], errs[i] = fetch(sources[i])
-			}
-			done <- struct{}{}
-		}()
+	var wg sync.WaitGroup
+	for i, source := range sources {
+		if source != "" || i < 4 {
+			wg.Go(func() { files[i], errs[i] = fetch(source) })
+		}
 	}
-	for range sources {
-		<-done
-	}
+	wg.Wait()
 	for i, err := range errs {
 		if err != nil {
 			return nil, fmt.Errorf("%sを取ってこられません: %w", names[i], err)
@@ -321,7 +317,7 @@ func (p *parser) open(name string, data []byte, columns []column) *sheet {
 // num はkeyの列の整数を読む。label(敵の名前など)はまちがいの説明に付ける。
 func (p *parser) num(s *sheet, r row, key, label string) int {
 	cell := s.get(r, key)
-	v, err := strconv.Atoi(cell)
+	v, err := strconv.Atoi(halfWidth.Replace(cell))
 	if err == nil {
 		return v
 	}
@@ -348,7 +344,7 @@ func (p *parser) hp(s *sheet, r row, label string) int {
 // level はレベルの列を1〜PlayerLevelsとして読む。だめなら0。
 func (p *parser) level(s *sheet, r row) int {
 	cell := s.get(r, "レベル")
-	lv, err := strconv.Atoi(cell)
+	lv, err := strconv.Atoi(halfWidth.Replace(cell))
 	if err != nil || lv < 1 || lv > PlayerLevels {
 		p.add("%s %d行目: レベルの「%s」は1〜%dの整数にしてください", s.name, r.line, cell, PlayerLevels)
 		return 0
@@ -491,7 +487,7 @@ func (p *parser) enemies(s *sheet, boss bool) []Enemy {
 // bossKey はボスの列(1〜)を読んで "boss_N" にする。だめなら""。
 func (p *parser) bossKey(s *sheet, r row) string {
 	cell := s.get(r, "ボス")
-	n, err := strconv.Atoi(cell)
+	n, err := strconv.Atoi(halfWidth.Replace(cell))
 	if err != nil || n < 1 {
 		p.add("%s %d行目: ボスの列は 1 のような番号にしてください(今は「%s」)", s.name, r.line, cell)
 		return ""

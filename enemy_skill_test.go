@@ -145,7 +145,7 @@ func TestBossPicksAnotherSkill(t *testing.T) {
 // そのHPで使える技の確率の合計が100%に足りないときだけ出る。
 func TestBossesNeverRepeat(t *testing.T) {
 	for key, b := range BossDatabase {
-		e := newEnemyUnit(&Game{}, key, b)
+		e := newEnemyUnit(key, b)
 		e.MaxHP = 100
 		last := ""
 		for turn := range 5000 {
@@ -257,7 +257,7 @@ func TestEnemySkillReturnPositionFromCT(t *testing.T) {
 // bossPicks は、ボスの残りHPを1000分のhpにして1回ずつ番を回し、出した技の名前を返す。
 func bossPicks(t *testing.T, key string, hps []int, roll int) []string {
 	t.Helper()
-	e := newEnemyUnit(&Game{}, key, BossDatabase[key])
+	e := newEnemyUnit(key, BossDatabase[key])
 	e.MaxHP = 1000
 	var out []string
 	for _, hp := range hps {

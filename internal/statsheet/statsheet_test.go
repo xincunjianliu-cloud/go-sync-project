@@ -86,6 +86,21 @@ func TestLoad(t *testing.T) {
 	}
 }
 
+// 数字は全角でも読む(スマホで打つと全角になりやすい)。
+func TestLoadFullWidthDigits(t *testing.T) {
+	files := sheets()
+	files["e"] = strings.Replace(files["e"], "スライム,1,2,30", "スライム,１,2,３０", 1)
+	files["b"] = strings.Replace(files["b"], "\n1,", "\n１,", 1)
+	files["x"] = strings.Replace(files["x"], "\n50,500", "\n５０,５００", 1)
+	d, err := load(files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e := d.Enemies[0]; e.Lv != 1 || e.HP != 30 || d.Bosses[0].Name != "boss_1" || d.ExpToNext[49] != 500 {
+		t.Errorf("敵 = %+v, ボス = %q, 経験値 = %d", e, d.Bosses[0].Name, d.ExpToNext[49])
+	}
+}
+
 // 敵の技のシートの場所が空なら、技の列はゲームの技と照らし合わせる。
 func TestLoadWithoutSkillSheet(t *testing.T) {
 	files := sheets()

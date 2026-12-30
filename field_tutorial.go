@@ -2,18 +2,12 @@ package main
 
 import (
 	"fmt"
-	"strings"
 
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/text/v2"
 )
 
-// skillUpgradeTutorialPageIntro/SelectSkill/SpendSP/LevelUpEffects/
-// KnockbackExample/AttackStatExample/LevelSwitch are the skill-upgrade
-// tutorial's page indices, in the order they're shown. This tutorial folds
-// together what used to be two separate one-time hints (the skill-upgrade
-// unlock message and the battle skill submenu's "←→ switches level" hint),
-// so its last page covers the level switch instead of a separate mechanism.
+// スキル強化の案内のページ。出す順。
 const (
 	skillUpgradeTutorialPageIntro = iota
 	skillUpgradeTutorialPageSelectSkill
@@ -26,30 +20,23 @@ const (
 )
 
 func skillUpgradeTutorialBody(page int) string {
-	switch page {
-	case skillUpgradeTutorialPageIntro:
-		return "スキル強化ができるようになりました。"
-	case skillUpgradeTutorialPageSelectSkill:
-		return "メニューの「スキル」を選択しよう。"
-	case skillUpgradeTutorialPageSpendSP:
-		return "スキルはバトルで入手した「SP」を使って\n" +
-			"強化することができます。"
-	case skillUpgradeTutorialPageLevelUpEffects:
-		return "スキルレベルが上がると技の威力が上昇するほか、\n" +
+	return [skillUpgradeTutorialPageCount]string{
+		skillUpgradeTutorialPageIntro:       "スキル強化ができるようになりました。",
+		skillUpgradeTutorialPageSelectSkill: "メニューの「スキル」を選択しよう。",
+		skillUpgradeTutorialPageSpendSP: "スキルはバトルで入手した「SP」を使って\n" +
+			"強化することができます。",
+		skillUpgradeTutorialPageLevelUpEffects: "スキルレベルが上がると技の威力が上昇するほか、\n" +
 			"新たな効果が付与されることもあります。\n" +
-			"またそのスキルに関連したステータスが上昇します。"
-	case skillUpgradeTutorialPageKnockbackExample:
-		return "例えば「" + skillUpgradeTutorialSkillName() + "」をレベル2に強化すると、\n" +
+			"またそのスキルに関連したステータスが上昇します。",
+		skillUpgradeTutorialPageKnockbackExample: "例えば「" + skillUpgradeTutorialSkillName() + "」をレベル2に強化すると、\n" +
 			"攻撃力アップに加えて敵をノックバックさせる\n" +
-			"効果が付与されます。"
-	case skillUpgradeTutorialPageAttackStatExample:
-		return "また「" + skillUpgradeTutorialSkillName() + "」のような攻撃系スキルを強化すると、\n" +
+			"効果が付与されます。",
+		skillUpgradeTutorialPageAttackStatExample: "また「" + skillUpgradeTutorialSkillName() + "」のような攻撃系スキルを強化すると、\n" +
 			"それに伴ってキャラクターの攻撃ステータスも\n" +
-			"上昇します。"
-	default:
-		return "強化したスキルは、選んでからレベルの上下の\n" +
-			"▲▼を押すと、レベルを切り替えて使えます。"
-	}
+			"上昇します。",
+		skillUpgradeTutorialPageLevelSwitch: "強化したスキルは、選んでからレベルの上下の\n" +
+			"▲▼を押すと、レベルを切り替えて使えます。",
+	}[page]
 }
 
 // skillUpgradeTutorialCharIdx/SkillIdx pick a single real character+skill
@@ -169,7 +156,7 @@ func (s *FieldScene) skillUpgradeTutorialBox(page int) *tapRect {
 		cmdFace := s.game.FontFace(cmdListFontSize)
 		label := "▶ " + menuCommands[menuCmdSkill].name
 		rowW := text.Advance(label, cmdFace)
-		rowH := cmdFace.Metrics().HAscent + cmdFace.Metrics().HDescent
+		rowH := textHeight(cmdFace)
 		baseX := cmdListStartX
 		baseY := cmdListStartY + float64(menuCmdSkill)*cmdListRowGapY
 		const padX, padTop, padBottom = 14.0, 8.0, 10.0
@@ -179,7 +166,7 @@ func (s *FieldScene) skillUpgradeTutorialBox(page int) *tapRect {
 		spFace := s.game.FontFace(skillSPHeaderFontSize)
 		spText := fmt.Sprintf("所持SP: %d", s.game.PlayerSP[skillUpgradeTutorialCharIdx])
 		spW := text.Advance(spText, spFace)
-		spH := spFace.Metrics().HAscent + spFace.Metrics().HDescent
+		spH := textHeight(spFace)
 		const padX, padY = 14.0, 10.0
 		return &tapRect{skillSPHeaderX - spW - padX, skillSPHeaderY - padY, spW + padX*2, spH + padY*2}
 
@@ -188,7 +175,7 @@ func (s *FieldScene) skillUpgradeTutorialBox(page int) *tapRect {
 		firstX := skillLevelStartX
 		lastX := skillLevelStartX + float64(maxLv-1)*skillLevelGapX
 		lvFace := s.game.FontFace(skillLevelFontSize)
-		lvH := lvFace.Metrics().HAscent + lvFace.Metrics().HDescent
+		lvH := textHeight(lvFace)
 		centerY := skillRowStartY
 		const padX, padTop, bottomReach = 40.0, 16.0, 40.0
 		top := centerY - lvH/2 - padTop
@@ -210,37 +197,20 @@ func (s *FieldScene) skillUpgradeTutorialBox(page int) *tapRect {
 	}
 }
 
-// drawSkillUpgradeTutorial renders the skill-upgrade tutorial the same way
-// the battle scene's tutorial does (see drawBattleTutorial in
-// battle_tutorial.go): a mocked-up real screen dimmed everywhere except a
-// highlight box, composited as a smaller inset with room for the title, a
-// white border framing the box, and body text positioned beside/above/below
-// it so the two never overlap.
 func (s *FieldScene) drawSkillUpgradeTutorial(screen *ebiten.Image) {
-	scene := reuseImage(&s.skillUpgradeTutorialSceneImg, gameWidth, gameHeight)
-	s.drawSkillUpgradeTutorialMockup(scene, s.skillUpgradeTutorialPage)
-
-	box := s.skillUpgradeTutorialBox(s.skillUpgradeTutorialPage)
-
-	dimImageExceptBox(scene, reuseImage(&s.skillUpgradeTutorialOverlay, gameWidth, gameHeight), s.game.MenuBgImg, box)
-
-	drawTutorialFrame(s.game, screen, scene, box, "スキル強化")
-
-	bodyFace := s.game.FontFace(24)
-	lineSpacing := tutorialBodyLineSpacing(bodyFace)
-	lines := strings.Split(skillUpgradeTutorialBody(s.skillUpgradeTutorialPage), "\n")
-	bodyX, bodyY := tutorialBodyOrigin(box, lines, bodyFace, lineSpacing)
-
-	for i, line := range lines {
-		drawText(screen, line, bodyFace, bodyX, bodyY+float64(i)*lineSpacing, uiColorText)
-	}
-
+	page := s.skillUpgradeTutorialPage
+	hint := ""
 	if (s.wallAnimTick/30)%2 == 0 {
-		hint := "▼ 決定で次へ"
-		if s.skillUpgradeTutorialPage >= skillUpgradeTutorialPageCount-1 {
+		hint = "▼ 決定で次へ"
+		if page >= skillUpgradeTutorialPageCount-1 {
 			hint = "▼ 決定で閉じる"
 		}
-		hintFace := s.game.FontFace(18)
-		drawTextAligned(screen, hint, hintFace, float64(gameWidth)-24, float64(gameHeight)-32, uiColorText, text.AlignEnd, text.AlignStart)
 	}
+	s.game.drawTutorialPage(screen, tutorialPage{
+		title:     "スキル強化",
+		body:      skillUpgradeTutorialBody(page),
+		drawScene: func(scene *ebiten.Image) { s.drawSkillUpgradeTutorialMockup(scene, page) },
+		box:       s.skillUpgradeTutorialBox(page),
+		hint:      hint,
+	})
 }

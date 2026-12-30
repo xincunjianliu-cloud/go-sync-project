@@ -50,63 +50,22 @@ func (s *BattleScene) executeRewind() {
 }
 
 func (s *BattleScene) captureRewindSnapshot() {
-	snapshot := rewindSnapshot{
-		playerHP:        s.game.PlayerHP,
-		playerMaxHP:     s.game.PlayerMaxHP,
-		baseMaxHP:       s.baseMaxHP,
-		coverCount:      s.coverCount,
-		counterTimer:    s.counterTimer,
-		counterBonus:    s.counterBonus,
-		guardHPPercent:  s.guardHPPercent,
-		guardCount:      s.guardCount,
-		sealTimer:       s.sealTimer,
-		waitStance:      s.waitStance,
-		waitOrder:       slices.Clone(s.waitOrder),
-		waitCancelOrder: slices.Clone(s.waitCancelOrder),
-		waitCancelHold:  s.waitCancelHold,
-		deadWaitStuck:   s.deadWaitStuck,
-		playerPose:      s.playerPose,
-		playerAnimTimer: s.playerAnimTimer,
-		playerFlash:     s.playerFlashTimer,
-		evadeOffsetX:    s.evadeOffsetX,
-		readySlideX:     s.readySlideX,
-		returnDelay:     s.returnDelayTimer,
+	s.rewindSnapshot = rewindSnapshot{
+		playerHP:    s.game.PlayerHP,
+		playerMaxHP: s.game.PlayerMaxHP,
+		partyATB:    [partySize]float64(s.atbGauge[:partySize]),
+		party:       s.partyState.clone(),
 	}
-	copy(snapshot.partyATB[:], s.atbGauge[:partySize])
-	for i := range partySize {
-		snapshot.playerBuffs[i] = slices.Clone(s.PlayerBuffs[i])
-		snapshot.playerDebuffs[i] = slices.Clone(s.PlayerDebuffs[i])
-	}
-	s.rewindSnapshot = snapshot
 }
 
 // restoreRewindSnapshot は、控えておいた時点に戻す。控えの中身をそのまま使うので、
 // 控えは1回しか使えない(executeRewindが、戻したあとに捨てる)。
 func (s *BattleScene) restoreRewindSnapshot() {
-	snapshot := s.rewindSnapshot
+	snapshot := &s.rewindSnapshot
 	s.game.PlayerHP = snapshot.playerHP
 	s.game.PlayerMaxHP = snapshot.playerMaxHP
-	s.baseMaxHP = snapshot.baseMaxHP
-	s.coverCount = snapshot.coverCount
-	s.counterTimer = snapshot.counterTimer
-	s.counterBonus = snapshot.counterBonus
-	s.guardHPPercent = snapshot.guardHPPercent
-	s.guardCount = snapshot.guardCount
-	s.sealTimer = snapshot.sealTimer
-	s.waitStance = snapshot.waitStance
-	s.waitOrder = snapshot.waitOrder
-	s.waitCancelOrder = snapshot.waitCancelOrder
-	s.waitCancelHold = snapshot.waitCancelHold
-	s.deadWaitStuck = snapshot.deadWaitStuck
-	s.playerPose = snapshot.playerPose
-	s.playerAnimTimer = snapshot.playerAnimTimer
-	s.playerFlashTimer = snapshot.playerFlash
-	s.evadeOffsetX = snapshot.evadeOffsetX
-	s.readySlideX = snapshot.readySlideX
-	s.returnDelayTimer = snapshot.returnDelay
 	copy(s.atbGauge[:partySize], snapshot.partyATB[:])
-	s.PlayerBuffs = snapshot.playerBuffs
-	s.PlayerDebuffs = snapshot.playerDebuffs
+	s.partyState = snapshot.party
 }
 
 // rollNormalDamage は、味方pの「たたかう」がtargetの敵に与えるダメージ。bonusは
@@ -416,7 +375,7 @@ func (s *BattleScene) applyEnemyPendingHits() {
 	// かばう's buffs stay through the last covered hit, then go.
 	for i := range partySize {
 		if s.coverCount[i] <= 0 {
-			s.PlayerBuffs[i] = withoutCoverBuffs(s.PlayerBuffs[i])
+			s.PlayerMods[i] = withoutCover(s.PlayerMods[i])
 		}
 	}
 
@@ -941,14 +900,10 @@ func (s *BattleScene) executeSelfSkill() {
 
 	if data.CoverCount > 0 {
 		s.coverCount[p] = data.CoverCount
-		s.PlayerBuffs[p] = withoutCoverBuffs(s.PlayerBuffs[p])
+		s.PlayerMods[p] = withoutCover(s.PlayerMods[p])
 		for _, e := range data.Effects {
-			stats, isBuff, ok := effectStats(e.Type)
-			if !ok || !isBuff || e.To != EffectToTarget {
-				continue
-			}
-			for _, st := range stats {
-				s.PlayerBuffs[p] = append(s.PlayerBuffs[p], Buff{Type: st, Percent: e.Percent, Cover: true})
+			if e.To == EffectToTarget && effectStats[e.Type].raises {
+				e.addTo(&s.PlayerMods[p], e.Percent, true)
 			}
 		}
 	} else {

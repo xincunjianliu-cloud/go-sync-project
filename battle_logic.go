@@ -131,29 +131,23 @@ func (s *BattleScene) applyDebugCheats() {
 
 	case inpututil.IsKeyJustPressed(ebiten.KeyB):
 		if s.debugStatIconTest {
-			s.PlayerBuffs, s.PlayerDebuffs = [partySize][]Buff{}, [partySize][]Debuff{}
+			s.PlayerMods = [partySize][]StatMod{}
 			for i := range s.enemies {
-				s.enemies[i].Buffs, s.enemies[i].Debuffs = nil, nil
+				s.enemies[i].Mods = nil
 			}
 			s.debugStatIconTest = false
 			s.showBattleLog("ステータスアイコンのテスト表示を解除（デバッグ）", battleLogDuration)
 		} else {
-			const testSeconds = 9999
-			s.PlayerBuffs[0] = []Buff{{Type: StatAtk, Percent: 20, Seconds: testSeconds}}
-			s.PlayerBuffs[1] = []Buff{
-				{Type: StatAtk, Percent: 20, Seconds: testSeconds},
-				{Type: StatDef, Percent: 20, Seconds: testSeconds},
+			up := func(st StatKind) StatMod { return StatMod{Stat: st, Percent: 20, Seconds: 9999} }
+			down := func(st StatKind) StatMod { return StatMod{Stat: st, Percent: -20, Seconds: 9999} }
+			s.PlayerMods = [partySize][]StatMod{
+				{up(StatAtk)},
+				{up(StatAtk), up(StatDef), down(StatMat), down(StatMdf)},
+				{down(StatDef)},
+				{up(StatMdf), down(StatDef)},
 			}
-			s.PlayerDebuffs[1] = []Debuff{
-				{Type: StatMat, Percent: 20, Seconds: testSeconds},
-				{Type: StatMdf, Percent: 20, Seconds: testSeconds},
-			}
-			s.PlayerDebuffs[2] = []Debuff{{Type: StatDef, Percent: 20, Seconds: testSeconds}}
-			s.PlayerBuffs[3] = []Buff{{Type: StatMdf, Percent: 20, Seconds: testSeconds}}
-			s.PlayerDebuffs[3] = []Debuff{{Type: StatDef, Percent: 20, Seconds: testSeconds}}
 			for i := range s.enemies {
-				s.enemies[i].Buffs = slices.Clone(s.PlayerBuffs[i%partySize])
-				s.enemies[i].Debuffs = slices.Clone(s.PlayerDebuffs[i%partySize])
+				s.enemies[i].Mods = slices.Clone(s.PlayerMods[i%partySize])
 			}
 			s.debugStatIconTest = true
 			s.showBattleLog("ステータスアイコンのテスト表示（デバッグ）", battleLogDuration)
@@ -321,7 +315,7 @@ func (s *BattleScene) step(dt float64) Scene {
 		if isResultAdvancePressed() {
 			s.game.Audio.PlaySEByKey("decide")
 			s.tutorialPage++
-			if s.tutorialPage >= battleTutorialPageCountFor(s.tutorialKind) {
+			if s.tutorialPage >= len(battleTutorialBodies[s.tutorialKind]) {
 				s.tutorialActive = false
 			}
 		}
@@ -418,9 +412,11 @@ func (s *BattleScene) step(dt float64) Scene {
 				s.triggerShake(tier)
 			}
 
-			if slices.ContainsFunc(s.pendingPlayerHits2, func(h pendingPlayerHit) bool { return h.dmg > 0 }) {
-				s.pendingPlayerHits = s.pendingPlayerHits2
-				s.pendingPlayerHits2 = nil
+			// 巻き戻し中の2回目。1回目で倒れた敵には、もう当てない。
+			second := slices.DeleteFunc(s.pendingPlayerHits2, func(h pendingPlayerHit) bool { return s.enemies[h.slot].HP <= 0 })
+			s.pendingPlayerHits2 = nil
+			if slices.ContainsFunc(second, func(h pendingPlayerHit) bool { return h.dmg > 0 }) {
+				s.pendingPlayerHits = second
 				s.activeAttacker = s.waitingActor
 				s.attackPhaseTimer = 0.0
 				if s.attackAnimType == animSkill {
@@ -430,7 +426,6 @@ func (s *BattleScene) step(dt float64) Scene {
 			}
 			s.enemyCounterAttacks(s.pendingPlayerHits)
 			s.pendingPlayerHits = nil
-			s.pendingPlayerHits2 = nil
 
 			s.enemyActionWaitTimer = 0.8
 		}

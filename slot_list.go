@@ -48,26 +48,26 @@ type slotList struct {
 }
 
 // openInMenu はメニューの右側に、openFullScreen は画面の真ん中に、一覧を開く。
-func (l *slotList) openInMenu(g *Game, saveMode bool) {
-	l.open(g, saveMode, slotCardStartX, menuFrameDividerX)
+func (l *slotList) openInMenu(saveMode bool) {
+	l.open(saveMode, slotCardStartX, menuFrameDividerX)
 }
 
-func (l *slotList) openFullScreen(g *Game, saveMode bool) {
-	l.open(g, saveMode, slotCardStartX-80, 0)
+func (l *slotList) openFullScreen(saveMode bool) {
+	l.open(saveMode, slotCardStartX-80, 0)
 }
 
-func (l *slotList) open(g *Game, saveMode bool, x, dragLeft float64) {
+func (l *slotList) open(saveMode bool, x, dragLeft float64) {
 	*l = slotList{saveMode: saveMode, x: x, dragLeft: dragLeft}
 	l.index = l.first()
-	l.load(g)
+	l.load()
 	l.ignoreHeldTouch()
 }
 
 // load は枠全部の中身と画像を読む。
-func (l *slotList) load(g *Game) {
+func (l *slotList) load() {
 	for i := range saveSlotCount {
 		l.data[i], _ = LoadGame(i)
-		g.loadThumb(i, func(img *ebiten.Image) { l.thumbs[i] = img })
+		loadThumb(i, func(img *ebiten.Image) { l.thumbs[i] = img })
 	}
 }
 

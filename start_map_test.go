@@ -11,52 +11,28 @@ import (
 
 const startMapGoPath = "start_map_generated.go"
 
-// マップ設定で「ゲームの最初のマップ」にしたマップが1つだけあり、
-// start_map_generated.go の startMapPath と合っていること。合っていなければ
-// go run ./tools/update(または UPDATE_TILED_PROJECT=1 でこのテスト)で作り直す。
+// 「ゲームの最初のマップ」にしたマップが start_map_generated.go と合っているかは、
+// checkStartMap が見る。UPDATE_TILED_PROJECT=1 なら(go run ./tools/update)、合うように作り直す。
 func TestStartMapUpToDate(t *testing.T) {
-	var starts []string
-	for _, mapPath := range mapFilePaths() {
-		tmap, err := loadTiledMap(mapPath)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if hasFlag(tmap.Properties, "startmap") {
-			starts = append(starts, mapPath)
-		}
-	}
-	if len(starts) != 1 {
-		t.Fatalf("マップ設定の「ゲームの最初のマップ」にチェックを入れたマップを1つだけにしてください(今: %d個 %v)", len(starts), starts)
-	}
-	start := starts[0]
-
-	tmap, _ := loadTiledMap(start)
-	hasStartPoint := false
-	for obj := range eventObjects(tmap.Layers) {
-		if obj.Name == "start_point" {
-			hasStartPoint = true
-		}
-	}
-	if !hasStartPoint {
-		t.Errorf("%s: ゲームの最初のマップには、名前が start_point の着地点を置いてください(ニューゲームでそこから始まる)", start)
-	}
-
-	if os.Getenv("UPDATE_TILED_PROJECT") != "" {
+	c := newMapChecker()
+	if starts := c.startMapCandidates(); os.Getenv("UPDATE_TILED_PROJECT") != "" && len(starts) == 1 {
+		checkStartPoint(c, starts[0])
 		data, err := os.ReadFile(startMapGoPath)
 		if err != nil {
 			t.Fatal(err)
 		}
 		old := fmt.Sprintf("const startMapPath = %q", startMapPath)
-		updated := strings.Replace(string(data), old, fmt.Sprintf("const startMapPath = %q", start), 1)
+		updated := strings.Replace(string(data), old, fmt.Sprintf("const startMapPath = %q", starts[0]), 1)
 		if err := os.WriteFile(startMapGoPath, []byte(updated), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		if start != startMapPath {
-			t.Logf("ゲームの最初のマップを %s にしました", start)
+		if starts[0] != startMapPath {
+			t.Logf("ゲームの最初のマップを %s にしました", starts[0])
 		}
-		return
+	} else {
+		checkStartMap(c)
 	}
-	if start != startMapPath {
-		t.Errorf("ゲームの最初のマップが %s に変わっています。go run ./tools/update を打ってください(今のゲームは %s から始まる)", start, startMapPath)
+	for _, issue := range c.issues {
+		t.Errorf("%s: %s", issue.Path, issue.Msg)
 	}
 }

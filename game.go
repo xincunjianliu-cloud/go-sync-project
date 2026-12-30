@@ -6,6 +6,8 @@ import (
 	"image/color"
 	"log"
 	"math"
+	"slices"
+	"strconv"
 
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/inpututil"
@@ -62,19 +64,13 @@ type Game struct {
 	TimelineIconsLarge  [partySize]*ebiten.Image
 	MapNameBannerImg    *ebiten.Image
 
-	BossDefeatedFlags  [bossCount]bool
-	EnemyImgs          map[string]*ebiten.Image
-	EnemyIconImgs      map[string]*ebiten.Image
-	EnemyIconLargeImgs map[string]*ebiten.Image
-	SpriteSheet        *ebiten.Image
-	BossSpriteSheets   [bossCount]*ebiten.Image
-	BossImgs           [bossCount]*ebiten.Image
-	BossIconImgs       [bossCount]*ebiten.Image
-	BossIconLargeImgs  [bossCount]*ebiten.Image
-	fadeAlpha          float64
-	fadeMode           int
-	fadeSpeed          float64
-	pendingScene       Scene
+	BossDefeatedFlags [bossCount]bool
+	SpriteSheet       *ebiten.Image
+	BossSpriteSheets  [bossCount]*ebiten.Image
+	fadeAlpha         float64
+	fadeMode          int
+	fadeSpeed         float64
+	pendingScene      Scene
 	// pendingBuild はChangeScenePreparedで、画像の読み込み完了を待ってから
 	// 遷移先シーンを組み立てる場合の組み立て処理(暗転中に呼ばれる)。
 	pendingBuild    func() Scene
@@ -82,11 +78,6 @@ type Game struct {
 
 	GoalImg  *ebiten.Image
 	GaugeImg *ebiten.Image
-
-	// battleBgImgs は戦闘背景(assets/images/battle/bg/<名前>.png)の
-	// キャッシュ。マップの"battlebg"とbossBattleBgで指定された名前で引く
-	// (battle_bg.go)。
-	battleBgImgs map[string]*ebiten.Image
 
 	NameImg       *ebiten.Image
 	NameMyTurnImg *ebiten.Image
@@ -100,27 +91,7 @@ type Game struct {
 	TimelineBarImg     *ebiten.Image
 	TimelineBarVertImg *ebiten.Image
 
-	WindowImg *ebiten.Image
-	// CharaImgs は立ち絵画像のキャッシュ。基本形は表示名そのものをキーに
-	// 持ち(プレイヤー・ボスは起動時に先読み済み)、表情差分は
-	// "表示名\x00表情キー" の形でキーを作り、初めて必要になった時点で
-	// GetCharaImage が遅延読み込みしてキャッシュする。
-	CharaImgs map[string]*ebiten.Image
-	// charaSlugs は表示名から立ち絵ファイル名の接頭辞への対応表
-	// (例: ボス1の表示名 -> "boss_1")。無い場合は表示名をそのまま
-	// ファイル名として使う(NPCの立ち絵をassets/images/talk/portraits/に
-	// 置くだけで使えるようにするため)。
-	charaSlugs map[string]string
-	// charaImgMissing は存在しない立ち絵パスを記録し、毎フレーム同じ
-	// 読み込み失敗を繰り返さないようにするためのキャッシュ。
-	charaImgMissing map[string]bool
-
-	// bgImgs はBossDialogue.Backgroundで指定された全画面背景画像の
-	// キャッシュ(assets/images/backgrounds/<キー>.png)。GetBackgroundImage
-	// が初めて必要になった時点で遅延読み込みする。
-	bgImgs       map[string]*ebiten.Image
-	bgImgMissing map[string]bool
-
+	WindowImg   *ebiten.Image
 	LogEntryImg *ebiten.Image
 
 	SaveThumbFrameSelImg *ebiten.Image
@@ -226,26 +197,19 @@ type Game struct {
 	// loadingWaitTicks は暗転したまま待っているフレーム数(ロード地点の最短表示用)。
 	loadingWaitTicks int
 
-	// asyncImagePending/Done はdecodeImageAsyncでバックグラウンドデコード中の
-	// 画像と、その結果の受け渡し口。
-	asyncImagePending map[string]bool
-	asyncImageDone    chan asyncImageResult
-	// asyncImageFailed はdecodeImageAsyncで読み込めなかったパス。準備を
-	// 待っている側が、同じ画像を毎フレーム頼み直して待ち続けないように記録する。
-	asyncImageFailed map[string]bool
-
 	// screenScratchImg はscreenScratchが使い回す画面サイズの画像。
 	screenScratchImg    *ebiten.Image
 	saveThumbSourceImg  *ebiten.Image
 	brightnessSourceImg *ebiten.Image
+	tutorialSceneImg    *ebiten.Image
+	tutorialOverlayImg  *ebiten.Image
 
 	bootDecoded     chan bootResult
 	bootReady       bool
 	loadingAnimTime float64
 }
 
-// bootResult はloadBootAssetsAsyncが読み込む、起動直後に最低限必要な
-// アセット(フォント・タイトルロゴ・タイトルBGM)の結果をUpdate()側へ渡す。
+// bootResult は、loadBootAssetsAsyncが読み込んだ、起動直後に要るもの。
 type bootResult struct {
 	fontSource *text.GoTextFaceSource
 	titleLogo  image.Image
@@ -341,17 +305,7 @@ func (g *Game) ResetForNewGame() {
 }
 
 func NewGame() *Game {
-	g := &Game{
-		CharaImgs:          make(map[string]*ebiten.Image),
-		charaSlugs:         buildCharaSlugs(),
-		charaImgMissing:    make(map[string]bool),
-		bgImgs:             make(map[string]*ebiten.Image),
-		bgImgMissing:       make(map[string]bool),
-		EnemyImgs:          make(map[string]*ebiten.Image),
-		EnemyIconImgs:      make(map[string]*ebiten.Image),
-		EnemyIconLargeImgs: make(map[string]*ebiten.Image),
-	}
-
+	g := &Game{}
 	g.ResetForNewGame()
 	g.MobileMode = detectMobileMode()
 
@@ -470,7 +424,7 @@ func (g *Game) Update() error {
 	}
 
 	g.pumpHeavyAssets()
-	g.pumpAsyncImages()
+	gameImages.pump()
 
 	if inpututil.IsKeyJustPressed(ebiten.KeyF1) {
 		g.MobileMode = !g.MobileMode
@@ -615,9 +569,7 @@ func (g *Game) fadeOutBGMForLoadPoint(mapPath string, durationSeconds float64) {
 
 // updateSceneLoading は暗転中(FadeLoading)に毎フレーム呼ばれ、遷移先の
 // 準備が整ったらシーンを差し替えてフェードインを始める。準備ができるまでは
-// 画面を暗転させたままにし、待ちが長引けばDrawがLoading表示を出す。
-// 以前はシーンの組み立てやBGMのデコードを1フレーム内で同期的に行っていたため、
-// その間ゲーム全体(Loading表示を含む)が固まっていた。
+// 画面を暗転させたままにし、ロード地点ならDrawがLoading表示を出す。
 func (g *Game) updateSceneLoading() {
 	g.loadingWaitTicks++
 	if g.pendingBuild != nil {
@@ -735,27 +687,6 @@ func (g *Game) Layout(outsideWidth, outsideHeight int) (int, int) {
 	return gameWidth, gameHeight
 }
 
-func (g *Game) GetEnemyBattleImage(evType, name string) *ebiten.Image {
-	if idx, ok := bossIndexFromEnemyType(evType); ok {
-		return g.BossImgs[idx]
-	}
-	return g.EnemyImgs[name]
-}
-
-func (g *Game) GetEnemyTimelineIcon(evType, name string) *ebiten.Image {
-	if idx, ok := bossIndexFromEnemyType(evType); ok {
-		return g.BossIconImgs[idx]
-	}
-	return g.EnemyIconImgs[name]
-}
-
-func (g *Game) GetEnemyTimelineIconLarge(evType, name string) *ebiten.Image {
-	if idx, ok := bossIndexFromEnemyType(evType); ok {
-		return g.BossIconLargeImgs[idx]
-	}
-	return g.EnemyIconLargeImgs[name]
-}
-
 // screenScratch は画面全体の写しを一時的に描く先(エンカウント演出や
 // エンディングのサムネイル用)を、消去済みで返す。毎回確保すると画面
 // サイズのGPUテクスチャが使い捨てになり、スマホでメモリの山と引っかかりの
@@ -842,18 +773,17 @@ func (g *Game) updateMouseCursorVisibility(dt float64) {
 	}
 }
 
-// buildCharaSlugs はボス・プレイヤーの表示名から立ち絵ファイル名の
-// 接頭辞への対応表を作る(例: ボス1の表示名 -> "boss_1")。NPCなど
-// この表に無い名前はGetCharaImageが表示名そのものをファイル名として使う。
-func buildCharaSlugs() map[string]string {
-	m := make(map[string]string, len(BossNames)+partySize)
-	for i, name := range BossNames {
-		m[name] = fmt.Sprintf("boss_%d", i+1)
+// charaImagePaths は話者の、表情差分シートと単一の立ち絵の場所。ボスと味方の
+// 立ち絵は番号で、ほかの話者は表示名そのままのファイル名で置く。
+func charaImagePaths(speaker string) (sheet, base string) {
+	name := speaker
+	if i := slices.Index(BossNames[:], speaker); i >= 0 {
+		name = "boss_" + strconv.Itoa(i+1)
+	} else if i := slices.Index(PlayerNames[:], speaker); i >= 0 {
+		name = "player_" + strconv.Itoa(i+1)
 	}
-	for i := range partySize {
-		m[PlayerNames[i]] = fmt.Sprintf("player_%d", i+1)
-	}
-	return m
+	base = "assets/images/talk/portraits/chara_" + name
+	return base + "_sheet.png", base + ".png"
 }
 
 // charaExprSheetFrames はchara_<キャラ>_sheet.pngが横一列に並べて持つ
@@ -863,29 +793,20 @@ const charaExprSheetFrames = 4
 // GetCharaImage は話者の表示名と表情番号(0=通常)から立ち絵画像を返す。
 // そのキャラのchara_<キャラ>_sheet.pngが用意されていれば表情差分シートと
 // みなして横charaExprSheetFrames等分し、expression番目のコマを切り出す。
-// シートが無ければ従来どおり単一画像のchara_<キャラ>.pngを使い、
-// (まだ表情差分を作っていないキャラの場合)expressionは無視される。
-// どちらの読み込み結果もキャッシュするので、シーン中は毎フレーム
-// ディスク(埋め込みアセット)を読みにいかない。
-func (g *Game) GetCharaImage(speaker string, expression int) *ebiten.Image {
-	if speaker == "" {
-		return nil
-	}
-	sheetPath, basePath := g.charaAssetPaths(speaker)
-	if isWebBuild {
-		g.prepareSpeaker(speaker)
-		if sheet := g.CharaImgs[speaker+"#sheet"]; sheet != nil {
-			return charaExpressionFrame(sheet, expression)
-		}
-		return g.CharaImgs[speaker]
-	}
-	if sheet := g.lookupCharaAsset(speaker+"#sheet", sheetPath); sheet != nil {
+// シートが無ければ単一画像のchara_<キャラ>.pngを使い、(まだ表情差分を作って
+// いないキャラの場合)expressionは無視される。
+func GetCharaImage(speaker string, expression int) *ebiten.Image {
+	sheetPath, basePath := charaImagePaths(speaker)
+	sheet, settled := gameImages.show(sheetPath)
+	if sheet != nil {
 		return charaExpressionFrame(sheet, expression)
 	}
-
-	return g.lookupCharaAsset(speaker, basePath)
+	if !settled { // シートがあるかまだ分からない間は、単一の画像を取りに行かない
+		return gameImages.get(basePath)
+	}
+	base, _ := gameImages.show(basePath)
+	return base
 }
-
 func charaExpressionFrame(sheet *ebiten.Image, expression int) *ebiten.Image {
 	idx := expression
 	if idx < 0 || idx >= charaExprSheetFrames {
@@ -896,61 +817,10 @@ func charaExpressionFrame(sheet *ebiten.Image, expression int) *ebiten.Image {
 	return sheet.SubImage(rect).(*ebiten.Image)
 }
 
-// charaAssetPaths は話者の表情差分シートと単一の立ち絵のパスを返す。
-func (g *Game) charaAssetPaths(speaker string) (sheetPath, basePath string) {
-	slug, ok := g.charaSlugs[speaker]
-	if !ok {
-		slug = speaker
-	}
-	return fmt.Sprintf("assets/images/talk/portraits/chara_%s_sheet.png", slug),
-		fmt.Sprintf("assets/images/talk/portraits/chara_%s.png", slug)
-}
-
-func (g *Game) lookupCharaAsset(key, path string) *ebiten.Image {
-	if img, ok := g.CharaImgs[key]; ok {
-		return img
-	}
-	if g.charaImgMissing[key] {
-		return nil
-	}
-
-	img, err := loadAssetImage(path)
-	if err != nil {
-		g.charaImgMissing[key] = true
-		return nil
-	}
-	g.CharaImgs[key] = img
-	return img
-}
-
-// GetBackgroundImage はBossDialogue.Backgroundで指定されたキーから
-// assets/images/backgrounds/<キー>.pngを遅延読み込みして返す。無ければ
-// nilを返す(呼び出し側はマップ描画やベタ塗りにフォールバックする)。
-func (g *Game) GetBackgroundImage(key string) *ebiten.Image {
-	if key == "" {
-		return nil
-	}
-	if img, ok := g.bgImgs[key]; ok {
-		return img
-	}
-	if g.bgImgMissing[key] {
-		return nil
-	}
-
-	if isWebBuild {
-		g.prepareBackgroundImage(key)
-		return nil
-	}
-
-	img, err := loadAssetImage(backgroundImagePath(key))
-	if err != nil {
-		g.bgImgMissing[key] = true
-		return nil
-	}
-	g.bgImgs[key] = img
-	return img
-}
-
+// backgroundImagePath は会話の背景の場所。keyが空なら""(マップをそのまま描く)。
 func backgroundImagePath(key string) string {
-	return fmt.Sprintf("assets/images/backgrounds/%s.png", key)
+	if key == "" {
+		return ""
+	}
+	return "assets/images/backgrounds/" + key + ".png"
 }

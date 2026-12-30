@@ -2,12 +2,9 @@ package main
 
 import (
 	"encoding/json"
-	"image"
 	"os"
 	"path/filepath"
 	"testing"
-
-	"github.com/hajimehoshi/ebiten/v2"
 
 	"my-rpg/internal/storysheet"
 )
@@ -402,110 +399,5 @@ func TestResetPutsFirstSpeakerInSlotZero(t *testing.T) {
 	m.UpdateCharaAnim("player1", 0)
 	if m.slots[0].speaker != "player1" {
 		t.Fatalf("after Reset, the first speaker of a new scene should be slot 0, got %+v", m.slots[0])
-	}
-}
-
-// GetCharaImage: a cached base image is returned as-is without touching disk.
-func TestGetCharaImageReturnsCachedImage(t *testing.T) {
-	g := &Game{CharaImgs: map[string]*ebiten.Image{}, charaSlugs: map[string]string{}, charaImgMissing: map[string]bool{}}
-	sentinel := &ebiten.Image{}
-	g.CharaImgs["リナ"] = sentinel
-	if got := g.GetCharaImage("リナ", 0); got != sentinel {
-		t.Fatalf("expected cached base image to be returned as-is")
-	}
-}
-
-// GetCharaImage: a character with no chara_<name>_sheet.png at all falls
-// back to their base portrait for any requested expression, so a writer
-// can add "expression" to a line before the sheet art exists.
-func TestGetCharaImageFallsBackToBaseWhenNoSheet(t *testing.T) {
-	g := &Game{CharaImgs: map[string]*ebiten.Image{}, charaSlugs: map[string]string{}, charaImgMissing: map[string]bool{}}
-	base := &ebiten.Image{}
-	g.CharaImgs["リナ"] = base
-	if got := g.GetCharaImage("リナ", 2); got != base {
-		t.Fatalf("expected fallback to base image when no expression sheet exists")
-	}
-	if !g.charaImgMissing["リナ#sheet"] {
-		t.Fatalf("missing sheet should be cached to avoid re-reading the asset every frame")
-	}
-}
-
-// GetCharaImage: a character with a sheet cached slices out the requested
-// frame (frame width = sheet width / charaExprSheetFrames).
-func TestGetCharaImageSlicesExpressionSheet(t *testing.T) {
-	g := &Game{CharaImgs: map[string]*ebiten.Image{}, charaSlugs: map[string]string{}, charaImgMissing: map[string]bool{}}
-	sheet := ebiten.NewImage(charaExprSheetFrames*100, 150)
-	g.CharaImgs["テスト#sheet"] = sheet
-
-	got := g.GetCharaImage("テスト", 2)
-	if got == nil {
-		t.Fatalf("expected a sliced frame from the cached sheet")
-	}
-	want := image.Rect(200, 0, 300, 150)
-	if got.Bounds() != want {
-		t.Fatalf("expected frame rect %v, got %v", want, got.Bounds())
-	}
-}
-
-// GetCharaImage: an out-of-range expression index clamps to frame 0
-// instead of panicking or reading past the sheet.
-func TestGetCharaImageClampsOutOfRangeExpression(t *testing.T) {
-	g := &Game{CharaImgs: map[string]*ebiten.Image{}, charaSlugs: map[string]string{}, charaImgMissing: map[string]bool{}}
-	sheet := ebiten.NewImage(charaExprSheetFrames*100, 150)
-	g.CharaImgs["テスト#sheet"] = sheet
-
-	got := g.GetCharaImage("テスト", 99)
-	want := image.Rect(0, 0, 100, 150)
-	if got == nil || got.Bounds() != want {
-		t.Fatalf("expected clamped frame rect %v, got %v", want, got)
-	}
-}
-
-// GetCharaImage: a speaker with no portrait at all (typo, or art not
-// added yet) returns nil instead of panicking, and remembers the miss.
-func TestGetCharaImageMissingSpeakerReturnsNil(t *testing.T) {
-	g := &Game{CharaImgs: map[string]*ebiten.Image{}, charaSlugs: map[string]string{}, charaImgMissing: map[string]bool{}}
-	if got := g.GetCharaImage("存在しないNPC", 0); got != nil {
-		t.Fatalf("expected nil for a speaker with no portrait file, got %v", got)
-	}
-	if !g.charaImgMissing["存在しないNPC"] {
-		t.Fatalf("missing speaker should be cached")
-	}
-}
-
-// GetCharaImage: player/boss slugs route to their existing numbered
-// filenames, and the real embedded portrait actually decodes (no sheet
-// exists for them yet, so it falls back to the plain base portrait).
-func TestGetCharaImageLoadsRealBossPortrait(t *testing.T) {
-	g := &Game{CharaImgs: map[string]*ebiten.Image{}, charaSlugs: buildCharaSlugs(), charaImgMissing: map[string]bool{}}
-	img := g.GetCharaImage(BossNames[0], 0)
-	if img == nil {
-		t.Fatalf("expected boss1's real portrait (assets/images/talk/portraits/chara_boss_1.png) to load")
-	}
-}
-
-// GetBackgroundImage: a blank key means "no custom background" (the
-// field scene falls back to drawing the map), and an unknown key returns
-// nil rather than panicking, caching the miss.
-func TestGetBackgroundImageBlankAndMissingKeys(t *testing.T) {
-	g := &Game{bgImgs: map[string]*ebiten.Image{}, bgImgMissing: map[string]bool{}}
-	if got := g.GetBackgroundImage(""); got != nil {
-		t.Fatalf("expected nil for a blank background key, got %v", got)
-	}
-	if got := g.GetBackgroundImage("no_such_background"); got != nil {
-		t.Fatalf("expected nil for a background with no file, got %v", got)
-	}
-	if !g.bgImgMissing["no_such_background"] {
-		t.Fatalf("missing background should be cached")
-	}
-}
-
-// GetBackgroundImage: a cached image is returned as-is without touching disk.
-func TestGetBackgroundImageReturnsCachedImage(t *testing.T) {
-	g := &Game{bgImgs: map[string]*ebiten.Image{}, bgImgMissing: map[string]bool{}}
-	sentinel := &ebiten.Image{}
-	g.bgImgs["opening_bg"] = sentinel
-	if got := g.GetBackgroundImage("opening_bg"); got != sentinel {
-		t.Fatalf("expected cached background image to be returned as-is")
 	}
 }

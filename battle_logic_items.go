@@ -143,7 +143,7 @@ func (s *BattleScene) applyItemToTargetInBattle(def ItemDef, target int) bool {
 		s.returnRevivedToTimeline(target, s.atbGauge[target])
 	}
 	if def.CureDebuff {
-		s.PlayerDebuffs[target] = nil
+		s.PlayerMods[target] = withoutLowered(s.PlayerMods[target])
 		s.sealTimer[target] = 0
 	}
 	// 数字は、満タンで切り捨てた分も含めたアイテムの回復量を出す。

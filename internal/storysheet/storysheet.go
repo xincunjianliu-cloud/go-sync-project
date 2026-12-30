@@ -397,7 +397,7 @@ func parseWait(cellText string) (string, error) {
 		return r
 	}, s)
 	sec, err := strconv.ParseFloat(s, 64)
-	if err != nil || sec <= 0 || sec > maxWaitSeconds {
+	if err != nil || !(sec > 0 && sec <= maxWaitSeconds) {
 		return "", fmt.Errorf("wait: 0より大きく%d以下の秒数にしてください(例: 1.5): %q", maxWaitSeconds, cellText)
 	}
 	return waitPrefix + strconv.FormatFloat(sec, 'f', -1, 64), nil

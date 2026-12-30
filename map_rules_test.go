@@ -11,27 +11,22 @@ import (
 // マップの書き間違いのチェック。中身は map_check.go にあり、Tiled の F5
 // (試し遊び)でも同じチェックが動く。ここでは go test から呼ぶ。
 
-func runMapCheck(t *testing.T, fn func(*mapChecker)) {
-	t.Helper()
-	c := &mapChecker{}
-	fn(c)
-	for _, issue := range c.issues {
-		t.Errorf("%s: %s", issue.Path, issue.Msg)
+func TestMapRules(t *testing.T) {
+	c := newMapChecker()
+	report := func(t *testing.T) {
+		for _, issue := range c.issues {
+			t.Errorf("%s: %s", issue.Path, issue.Msg)
+		}
+		c.issues = nil
+	}
+	report(t)
+	for _, check := range mapChecks {
+		t.Run(check.name, func(t *testing.T) {
+			check.run(c)
+			report(t)
+		})
 	}
 }
-
-func TestMapSettings(t *testing.T)     { runMapCheck(t, checkMapSettings) }
-func TestMapObjects(t *testing.T)      { runMapCheck(t, checkMapObjects) }
-func TestMapTilesets(t *testing.T)     { runMapCheck(t, checkMapTilesets) }
-func TestTilesetFiles(t *testing.T)    { runMapCheck(t, checkTilesetFiles) }
-func TestMapWarps(t *testing.T)        { runMapCheck(t, checkMapWarps) }
-func TestMapLeverObjects(t *testing.T) { runMapCheck(t, checkMapLeverObjects) }
-
-// 宝箱・レバー・鍵の壁・会話・ドアなどの、調べられる範囲が重なっていないこと。
-func TestExamineRangesDoNotOverlap(t *testing.T) { runMapCheck(t, checkExamineOverlap) }
-
-// レバーの壁が開いたときの見た目が「レバーで出るレイヤー」に描いてあること。
-func TestLeverWallsHaveOpenTiles(t *testing.T) { runMapCheck(t, checkLeverWallsHaveOpenTiles) }
 
 // マップの大きさと位置が、多角形の角も含めて全部2倍になること。タイルの数は変わらない。
 func TestScaleMapToScreen(t *testing.T) {

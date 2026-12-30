@@ -5,6 +5,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"image"
 	"io/fs"
@@ -23,6 +24,45 @@ import (
 
 type mapChecker struct {
 	issues []mapIssue
+	paths  []string            // 読めたマップ
+	maps   map[string]TiledMap // その中身
+}
+
+// mapChecks はチェックの全部。
+var mapChecks = []struct {
+	name string
+	run  func(*mapChecker)
+}{
+	{"ファイルの設定", checkMapFiles},
+	{"マップとレイヤーの設定", checkMapSettings},
+	{"しかけ", checkMapObjects},
+	{"レバーで出るレイヤー", checkLeverWallsHaveOpenTiles},
+	{"マップのタイルセット", checkMapTilesets},
+	{"タイルセットのファイル", checkTilesetFiles},
+	{"ドア", checkMapWarps},
+	{"レバー", checkMapLeverObjects},
+	{"調べられる範囲", checkExamineOverlap},
+	{"最初のマップ", checkStartMap},
+}
+
+// newMapChecker は全マップを読む。読めないマップはまちがいとして出し、外す。
+func newMapChecker() *mapChecker {
+	c := &mapChecker{maps: map[string]TiledMap{}}
+	for _, mapPath := range mapFilePaths() {
+		tmap, err := loadTiledMap(mapPath)
+		if err != nil {
+			hint := ""
+			var badType *json.UnmarshalTypeError
+			if errors.As(err, &badType) {
+				hint = "(タイルレイヤーの形式は CSV にしてください)"
+			}
+			c.add(mapPath, "読めません%s: %v", hint, err)
+			continue
+		}
+		c.paths = append(c.paths, mapPath)
+		c.maps[mapPath] = tmap
+	}
+	return c
 }
 
 func (c *mapChecker) add(path, format string, args ...any) {
@@ -31,16 +71,10 @@ func (c *mapChecker) add(path, format string, args ...any) {
 
 // devMapIssues は試し遊び(-map)を始める前のチェック。全部のマップのまちがいを返す。
 func devMapIssues() []mapIssue {
-	c := &mapChecker{}
-	checkMapSettings(c)
-	checkMapObjects(c)
-	checkLeverWallsHaveOpenTiles(c)
-	checkMapTilesets(c)
-	checkTilesetFiles(c)
-	checkMapWarps(c)
-	checkMapLeverObjects(c)
-	checkExamineOverlap(c)
-	checkStartMap(c)
+	c := newMapChecker()
+	for _, check := range mapChecks {
+		check.run(c)
+	}
 	return c.issues
 }
 
@@ -141,33 +175,13 @@ func mapFilePaths() []string {
 	return paths
 }
 
-// loadMapsForCheck は全マップを読む。読めないマップはまちがいとして出し、外す。
-func loadMapsForCheck(c *mapChecker) ([]string, map[string]TiledMap) {
-	var paths []string
-	maps := map[string]TiledMap{}
-	for _, mapPath := range mapFilePaths() {
-		tmap, err := loadTiledMap(mapPath)
-		if err != nil {
-			c.add(mapPath, "読めません: %v", err)
-			continue
-		}
-		paths = append(paths, mapPath)
-		maps[mapPath] = tmap
-	}
-	return paths, maps
-}
-
-func checkMapSettings(c *mapChecker) {
+// checkMapFiles は、ゲームが読むときに捨ててしまう設定を、ファイルに書いてあるままで調べる。
+func checkMapFiles(c *mapChecker) {
 	for _, mapPath := range mapFilePaths() {
 		data, err := embeddedAssets.ReadFile(mapPath)
-		if err != nil {
-			c.add(mapPath, "読めません: %v", err)
-			continue
-		}
 		var raw tmjRaw
-		if err := json.Unmarshal(data, &raw); err != nil {
-			c.add(mapPath, "読めません(タイルレイヤーの形式は CSV にしてください): %v", err)
-			continue
+		if err != nil || json.Unmarshal(data, &raw) != nil {
+			continue // 読めないマップは newMapChecker が出している
 		}
 		if raw.Orientation != "orthogonal" {
 			c.add(mapPath, "マップの向きは「直交(orthogonal)」にしてください(今: %s)", raw.Orientation)
@@ -219,12 +233,12 @@ func checkMapSettings(c *mapChecker) {
 				}
 			}
 		}
+	}
+}
 
-		tmap, err := loadTiledMap(mapPath)
-		if err != nil {
-			c.add(mapPath, "読めません: %v", err)
-			continue
-		}
+func checkMapSettings(c *mapChecker) {
+	for _, mapPath := range c.paths {
+		tmap := c.maps[mapPath]
 		if key, ok := tmap.mapBGMKey(); ok {
 			if _, found := bgmByKey[key]; !found {
 				c.add(mapPath, "マップ設定の「曲」%q という曲はありません。一覧から選び直してください", key)
@@ -296,8 +310,8 @@ func checkMapSettings(c *mapChecker) {
 				}
 			}
 		}
-		for name, n := range spawnNames {
-			if name != "" && n > 1 {
+		for _, name := range slices.Sorted(maps.Keys(spawnNames)) {
+			if n := spawnNames[name]; name != "" && n > 1 {
 				c.add(mapPath, "着地点の名前 %q が%d個あります。1つのマップの中では別々の名前にしてください(ドアがどちらに着くか分からなくなる)", name, n)
 			}
 		}
@@ -358,9 +372,8 @@ func checkMapObjects(c *mapChecker) {
 	// 鍵と目的地はマップをまたいで対応するので、先に全部集める。
 	keyChests := map[string]bool{}
 	objectiveIDs := map[string]string{}
-	mapPaths, tiledMaps := loadMapsForCheck(c)
-	for _, mapPath := range mapPaths {
-		for _, p := range eventObjects(tiledMaps[mapPath].Layers) {
+	for _, mapPath := range c.paths {
+		for _, p := range eventObjects(c.maps[mapPath].Layers) {
 			if isKeyChestObj(p) {
 				keyChests[strings.TrimPrefix(p["text"], chestKeyTextPrefix)] = true
 			}
@@ -371,8 +384,8 @@ func checkMapObjects(c *mapChecker) {
 	// 別のマップでも同じ名前を使うと、片方を上げるともう片方も上がる。
 	leverMaps := map[string][]string{}
 
-	for _, mapPath := range mapPaths {
-		tmap := tiledMaps[mapPath]
+	for _, mapPath := range c.paths {
+		tmap := c.maps[mapPath]
 		errf := func(obj TiledObject, format string, args ...any) {
 			c.add(mapPath, "オブジェクト(id%d): %s", obj.ID, fmt.Sprintf(format, args...))
 		}
@@ -481,11 +494,11 @@ func checkMapObjects(c *mapChecker) {
 			}
 		}
 
-		for id, n := range leverIDs {
+		for _, id := range slices.Sorted(maps.Keys(leverIDs)) {
 			if id == "" {
 				continue
 			}
-			if n > 1 {
+			if n := leverIDs[id]; n > 1 {
 				c.add(mapPath, "「レバーの名前」%q のレバーが%d個あります。別々の名前にしてください", id, n)
 			}
 			leverMaps[id] = append(leverMaps[id], mapPath)
@@ -514,9 +527,8 @@ func checkMapObjects(c *mapChecker) {
 // レバーの壁が開いたときの見た目が「レバーで出るレイヤー」に描いてあること。
 // 描いていないと、レバーを上げても見た目が変わらない(既定の画像は無い)。
 func checkLeverWallsHaveOpenTiles(c *mapChecker) {
-	mapPaths, maps := loadMapsForCheck(c)
-	for _, mapPath := range mapPaths {
-		tmap := maps[mapPath]
+	for _, mapPath := range c.paths {
+		tmap := c.maps[mapPath]
 		var leverLayers []TiledLayer
 		for _, l := range tmap.Layers {
 			if l.Type == "tilelayer" && isLeverOpenLayer(l) {
@@ -550,9 +562,8 @@ func checkLeverWallsHaveOpenTiles(c *mapChecker) {
 // マップのタイルセットの決まり(tileset.goの冒頭を参照)。
 // マップ一覧に載っていない作りかけのマップも含め、assets/maps の全.tmjを見る。
 func checkMapTilesets(c *mapChecker) {
-	mapPaths, maps := loadMapsForCheck(c)
-	for _, mapPath := range mapPaths {
-		tmap := maps[mapPath]
+	for _, mapPath := range c.paths {
+		tmap := c.maps[mapPath]
 		if len(tmap.tilesets) == 0 {
 			c.add(mapPath, "タイルセットが設定されていません")
 		}
@@ -577,8 +588,8 @@ func checkMapTilesets(c *mapChecker) {
 					}
 				}
 			}
-			for gid, n := range bad {
-				c.add(mapPath, "レイヤー%q のタイル番号%d(%d個)がどのタイルセットにもありません", layer.Name, gid, n)
+			for _, gid := range slices.Sorted(maps.Keys(bad)) {
+				c.add(mapPath, "レイヤー%q のタイル番号%d(%d個)がどのタイルセットにもありません", layer.Name, gid, bad[gid])
 			}
 		}
 	}
@@ -658,19 +669,18 @@ func checkTilesetFiles(c *mapChecker) {
 // 経路探索の対象に入らない)。綴りミスはゲーム中ではエラーにならず
 // ドアが開かないだけなので、ここで止める。
 func checkMapWarps(c *mapChecker) {
-	mapPaths, maps := loadMapsForCheck(c)
 	spawnNames := map[string]map[string]bool{}
-	for _, mapPath := range mapPaths {
+	for _, mapPath := range c.paths {
 		names := map[string]bool{}
-		for obj := range eventObjects(maps[mapPath].Layers) {
+		for obj := range eventObjects(c.maps[mapPath].Layers) {
 			if obj.Name != "" {
 				names[obj.Name] = true
 			}
 		}
 		spawnNames[mapPath] = names
 	}
-	for _, mapPath := range mapPaths {
-		for obj, p := range eventObjects(maps[mapPath].Layers) {
+	for _, mapPath := range c.paths {
+		for obj, p := range eventObjects(c.maps[mapPath].Layers) {
 			target := p["targetmap"]
 			if target == "" {
 				continue
@@ -696,7 +706,7 @@ func checkMapWarps(c *mapChecker) {
 	for _, p := range allMapPaths {
 		reachable[p] = true
 	}
-	for _, mapPath := range mapPaths {
+	for _, mapPath := range c.paths {
 		if !reachable[mapPath] {
 			c.add(mapPath, "ゲームの最初のマップ(%s)からドアでたどれません。どこかのマップに、このマップへのドアを置いてください", startMapPath)
 		}
@@ -708,9 +718,8 @@ func checkMapWarps(c *mapChecker) {
 // 一生表示されない)。どれもゲーム中はエラーにならず何も起きないだけなので、
 // ここで止める。
 func checkMapLeverObjects(c *mapChecker) {
-	mapPaths, maps := loadMapsForCheck(c)
-	for _, mapPath := range mapPaths {
-		tmap := maps[mapPath]
+	for _, mapPath := range c.paths {
+		tmap := c.maps[mapPath]
 		levers := map[string]bool{}
 		for _, p := range eventObjects(tmap.Layers) {
 			if isLeverObj(p) {
@@ -744,10 +753,10 @@ func checkMapLeverObjects(c *mapChecker) {
 }
 
 // startMapCandidates は「ゲームの最初のマップ」にチェックを入れたマップ。
-func startMapCandidates(mapPaths []string, maps map[string]TiledMap) []string {
+func (c *mapChecker) startMapCandidates() []string {
 	var starts []string
-	for _, mapPath := range mapPaths {
-		if hasFlag(maps[mapPath].Properties, "startmap") {
+	for _, mapPath := range c.paths {
+		if hasFlag(c.maps[mapPath].Properties, "startmap") {
 			starts = append(starts, mapPath)
 		}
 	}
@@ -757,21 +766,22 @@ func startMapCandidates(mapPaths []string, maps map[string]TiledMap) []string {
 // マップ設定で「ゲームの最初のマップ」にしたマップが1つだけあり、着地点
 // start_point があり、start_map_generated.go と合っていること。
 func checkStartMap(c *mapChecker) {
-	mapPaths, maps := loadMapsForCheck(c)
-	starts := startMapCandidates(mapPaths, maps)
+	starts := c.startMapCandidates()
 	if len(starts) != 1 {
 		c.add("assets/maps", "マップ設定の「ゲームの最初のマップ」にチェックを入れたマップを1つだけにしてください(今: %d個 %v)", len(starts), starts)
 		return
 	}
-	start := starts[0]
-	hasStartPoint := false
-	for obj := range eventObjects(maps[start].Layers) {
-		hasStartPoint = hasStartPoint || obj.Name == "start_point"
+	checkStartPoint(c, starts[0])
+	if starts[0] != startMapPath {
+		c.add(starts[0], "「ゲームの最初のマップ」を変えたら go run ./tools/update を打ってください(今のゲームの最初のマップは %s のまま)", startMapPath)
 	}
-	if !hasStartPoint {
-		c.add(start, "ゲームの最初のマップには、名前が start_point の着地点を置いてください(ニューゲームでそこから始まる)")
+}
+
+func checkStartPoint(c *mapChecker, start string) {
+	for obj := range eventObjects(c.maps[start].Layers) {
+		if obj.Name == "start_point" {
+			return
+		}
 	}
-	if start != startMapPath {
-		c.add(start, "「ゲームの最初のマップ」を変えたら go run ./tools/update を打ってください(今のゲームの最初のマップは %s のまま)", startMapPath)
-	}
+	c.add(start, "ゲームの最初のマップには、名前が start_point の着地点を置いてください(ニューゲームでそこから始まる)")
 }

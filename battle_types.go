@@ -3,6 +3,7 @@ package main
 import (
 	"image/color"
 	"math/rand"
+	"slices"
 	"strings"
 
 	"github.com/hajimehoshi/ebiten/v2"
@@ -97,31 +98,60 @@ type pendingPlayerHit struct {
 	scan bool
 }
 
-type rewindSnapshot struct {
-	valid           bool
-	playerHP        [partySize]int
-	playerMaxHP     [partySize]int
-	baseMaxHP       [partySize]int
-	playerBuffs     [partySize][]Buff
-	playerDebuffs   [partySize][]Debuff
-	partyATB        [partySize]float64
-	coverCount      [partySize]int
-	counterTimer    [partySize]float64
-	counterBonus    [partySize]int
-	guardHPPercent  [partySize]int
-	guardCount      [partySize]int
-	sealTimer       [partySize]float64
+// partyState は、戦闘中に変わる味方の状態のうち、巻き戻しで元に戻すもの(HPと
+// 行動順の位置は rewindSnapshot に別に控える)。
+type partyState struct {
+	// PlayerMods is what raises and lowers each party member's stats now.
+	PlayerMods [partySize][]StatMod
+	// coverCount is how many more single-target enemy attacks on allies
+	// this party member will take in their place (かばう).
+	coverCount [partySize]int
+	// counterTimer is the remaining counter-stance time (カウンター) and
+	// counterBonus its extra damage percent.
+	counterTimer [partySize]float64
+	counterBonus [partySize]int
+	// guardHPPercent/guardCount are 守りの祈り's threshold and remaining
+	// charges on each party member.
+	guardHPPercent [partySize]int
+	guardCount     [partySize]int
+	// sealTimer is how much longer each party member can only use たたかう
+	// (金縛り).
+	sealTimer [partySize]float64
+	// baseMaxHP is the real max HP of the party members whose max HP an enemy
+	// skill lowered (0 = not lowered); restoreMaxHP puts it back.
+	baseMaxHP [partySize]int
+
 	waitStance      [partySize]bool
 	waitOrder       []int
 	waitCancelOrder []int
 	waitCancelHold  [partySize]float64
 	deadWaitStuck   [partySize]bool
-	playerPose      [partySize]int
-	playerAnimTimer [partySize]float64
-	playerFlash     [partySize]float64
-	evadeOffsetX    [partySize]float64
-	readySlideX     [partySize]float64
-	returnDelay     [partySize]float64
+
+	playerPose       [partySize]int
+	playerAnimTimer  [partySize]float64
+	playerFlashTimer [partySize]float64
+	evadeOffsetX     [partySize]float64
+	readySlideX      [partySize]float64
+	returnDelayTimer [partySize]float64
+}
+
+// clone は、あとで元のほうが変わっても変わらない写し。
+func (p partyState) clone() partyState {
+	p.waitOrder = slices.Clone(p.waitOrder)
+	p.waitCancelOrder = slices.Clone(p.waitCancelOrder)
+	for i := range p.PlayerMods {
+		p.PlayerMods[i] = slices.Clone(p.PlayerMods[i])
+	}
+	return p
+}
+
+// rewindSnapshot は、巻き戻しでなかったことにする攻撃の、直前の味方。
+type rewindSnapshot struct {
+	valid       bool
+	playerHP    [partySize]int
+	playerMaxHP [partySize]int
+	partyATB    [partySize]float64
+	party       partyState
 }
 
 const (
@@ -460,8 +490,8 @@ type EnemyUnit struct {
 	// pickEnemySkill.
 	AllyHurt bool
 	Drops    []ItemDrop
-	Debuffs  []Debuff
-	Buffs    []Buff
+	// Mods is what raises and lowers the enemy's stats now.
+	Mods []StatMod
 	// CounterTimer is the remaining counter-stance time from the enemy's own
 	// skill; CounterSkill is what it answers with ("" = a normal attack).
 	CounterTimer float64
@@ -480,8 +510,9 @@ type EnemyUnit struct {
 	// ScanShowTimer は、みやぶるを使った直後にHPと弱点を出しておく残り秒数。
 	ScanShowTimer float64
 
-	// Image は等倍で保存した絵。描くときの倍率はpixelArtScale。
-	Image *ebiten.Image
+	// Image は等倍で保存した絵。描くときの倍率はpixelArtScale。Icon と IconLarge は
+	// 行動順に並べる絵。
+	Image, Icon, IconLarge *ebiten.Image
 
 	Alpha         float64
 	DeathTimer    float64
@@ -501,8 +532,7 @@ type BattleScene struct {
 	enemies         []EnemyUnit
 	actingEnemySlot int
 	bgmPath         string
-
-	evadeOffsetX [partySize]float64
+	bgPath          string // 背景の画像の場所(battle_bg.go)
 
 	battlePhase     int
 	isWon           bool
@@ -519,12 +549,9 @@ type BattleScene struct {
 	// battle start, used to scale each actor's return-position bonus.
 	minActorSpd, maxActorSpd float64
 
-	atbGauge        [partySize + maxEnemies]float64
-	waitStance      [partySize]bool
-	waitOrder       []int
-	waitCancelOrder []int
-	waitCancelHold  [partySize]float64
-	deadWaitStuck   [partySize]bool
+	partyState
+
+	atbGauge [partySize + maxEnemies]float64
 	// waitCancelNotice は、たいきが解けた知らせをまだ出していないこと。
 	waitCancelNotice bool
 	waitingActor     int
@@ -553,8 +580,6 @@ type BattleScene struct {
 	expBoostActive         bool
 	nextActionCTReductions [partySize]int
 
-	playerPose           [partySize]int
-	playerAnimTimer      [partySize]float64
 	activeAttacker       int
 	attackPhaseTimer     float64
 	hitStopTimer         float64
@@ -572,7 +597,6 @@ type BattleScene struct {
 	enemyRepeating   bool
 
 	enemyHitStopTimer float64
-	playerFlashTimer  [partySize]float64
 
 	pendingEnemyHits         []pendingEnemyHit
 	pendingEnemyHitTier      hitTier
@@ -623,9 +647,6 @@ type BattleScene struct {
 	skillSECues        []SkillSoundCue // そのうち、まだ鳴らしていない分
 	skillSEElapsed     float64
 
-	readySlideX      [partySize]float64
-	returnDelayTimer [partySize]float64
-
 	// timelineIcons は、最後に描いた味方のアイコンの位置と大きさ。負けた後は
 	// これで止めて描く。
 	timelineIcons [partySize]timelineIcon
@@ -661,27 +682,6 @@ type BattleScene struct {
 	gaugePoint          int
 	gaugeColorAnimTimer float64
 
-	PlayerDebuffs [partySize][]Debuff
-	PlayerBuffs   [partySize][]Buff
-
-	// coverCount is how many more single-target enemy attacks on allies
-	// this party member will take in their place (かばう).
-	coverCount [partySize]int
-	// counterTimer is the remaining counter-stance time (カウンター) and
-	// counterBonus its extra damage percent.
-	counterTimer [partySize]float64
-	counterBonus [partySize]int
-	// guardHPPercent/guardCount are 守りの祈り's threshold and remaining
-	// charges on each party member.
-	guardHPPercent [partySize]int
-	guardCount     [partySize]int
-	// sealTimer is how much longer each party member can only use たたかう
-	// (金縛り).
-	sealTimer [partySize]float64
-	// baseMaxHP is the real max HP of the party members whose max HP an enemy
-	// skill lowered (0 = not lowered); restoreMaxHP puts it back.
-	baseMaxHP [partySize]int
-
 	// forceCrit makes the next rollDamage a guaranteed critical hit.
 	forceCrit bool
 	// pendingDrain* describe the MP drain (ドレインアックス) of the player
@@ -715,11 +715,9 @@ type BattleScene struct {
 	healingAnimTimer [partySize]float64
 	healingCaster    int
 
-	tutorialActive     bool
-	tutorialKind       int
-	tutorialPage       int
-	tutorialOverlayImg *ebiten.Image
-	tutorialSceneImg   *ebiten.Image
+	tutorialActive bool
+	tutorialKind   int
+	tutorialPage   int
 
 	// balance はお試しモード(balance_mode.go)の記録係。ふつうの戦闘ではnil。
 	balance *balanceRun
@@ -768,7 +766,8 @@ func resolveEnemyStats(name string) EnemyStats {
 	return EnemyDatabase[rand.Intn(len(EnemyDatabase))]
 }
 
-func newEnemyUnit(game *Game, evType string, chosen EnemyStats) EnemyUnit {
+func newEnemyUnit(evType string, chosen EnemyStats) EnemyUnit {
+	images := battlerImagePaths(evType, chosen.Name)
 	return EnemyUnit{
 		Name:          chosen.Name,
 		Lv:            chosen.Lv,
@@ -785,7 +784,9 @@ func newEnemyUnit(game *Game, evType string, chosen EnemyStats) EnemyUnit {
 		Skills:        enemySkillList(chosen.Skills),
 		NoRepeatSkill: strings.HasPrefix(evType, "boss_"),
 		Drops:         chosen.Drops,
-		Image:         game.GetEnemyBattleImage(evType, chosen.Name),
+		Image:         gameImages.get(images[0]),
+		Icon:          gameImages.get(images[1]),
+		IconLarge:     gameImages.get(images[2]),
 		Alpha:         1.0,
 	}
 }
@@ -801,7 +802,7 @@ func NewBattleScene(game *Game, originMap string, originX, originY float64, orig
 		} else {
 			chosen = EnemyStats{Name: "未知の強敵", Lv: 10, Exp: 100, HP: 200, PhysAtk: 18, MagicAtk: 14, PhysDef: 10, MagicDef: 10, Spd: 20, SP: 100}
 		}
-		enemies = []EnemyUnit{newEnemyUnit(game, evType, chosen)}
+		enemies = []EnemyUnit{newEnemyUnit(evType, chosen)}
 	} else {
 		if len(enemyNames) == 0 {
 			enemyNames = []string{EnemyDatabase[rand.Intn(len(EnemyDatabase))].Name}
@@ -811,7 +812,7 @@ func NewBattleScene(game *Game, originMap string, originX, originY float64, orig
 		}
 		enemies = make([]EnemyUnit, len(enemyNames))
 		for i, name := range enemyNames {
-			enemies[i] = newEnemyUnit(game, evType, resolveEnemyStats(name))
+			enemies[i] = newEnemyUnit(evType, resolveEnemyStats(name))
 		}
 	}
 
@@ -828,6 +829,7 @@ func NewBattleScene(game *Game, originMap string, originX, originY float64, orig
 		originX:        originX,
 		originY:        originY,
 		originDir:      originDir,
+		bgPath:         battleBgPath(originMap, evType),
 
 		introActive:      true,
 		introOffsetX:     introStartOffsetX,

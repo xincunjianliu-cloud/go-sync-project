@@ -1,10 +1,6 @@
 package main
 
-import (
-	"fmt"
-
-	"github.com/hajimehoshi/ebiten/v2"
-)
+import "fmt"
 
 // 戦闘背景の決め方:
 //
@@ -32,75 +28,30 @@ func battleBgImagePath(key string) string {
 	return fmt.Sprintf("assets/images/battle/bg/%s.png", key)
 }
 
-// bossBattleBgKey はボス(BossImgs等の添字idx)の専用背景の名前を返す。
+// bossBattleBgKey はボス(0から数えた番号idx)の専用背景の名前を返す。
 func bossBattleBgKey(idx int) (string, bool) {
 	key, ok := bossBattleBg[idx+1]
 	return key, ok && key != ""
 }
 
-// battleBgKey はmapPathのマップで起きる、enemyTypeの戦闘の背景の名前を返す
+// battleBgPath はmapPathのマップで起きる、enemyTypeの戦闘の背景の画像の場所を返す
 // (無ければ"")。
-func battleBgKey(mapPath, enemyType string) string {
+func battleBgPath(mapPath, enemyType string) string {
 	if idx, ok := bossIndexFromEnemyType(enemyType); ok {
 		if key, ok := bossBattleBgKey(idx); ok {
-			return key
+			return battleBgImagePath(key)
 		}
 	}
 	if tmap, ok := peekTiledMap(mapPath); ok {
 		if key, ok := tmap.mapBattleBgKey(); ok {
-			return key
+			return battleBgImagePath(key)
 		}
 	}
 	return ""
 }
 
-// mapBattleBgKeys はmapPathのマップにいる間に使う背景の名前(ザコ戦と、まだ
-// 倒していないボスの専用背景)を返す。
-func (g *Game) mapBattleBgKeys(tmap TiledMap) []string {
-	var keys []string
-	if key, ok := tmap.mapBattleBgKey(); ok {
-		keys = append(keys, key)
-	}
-	for _, idx := range g.mapBossIndices(tmap) {
-		if key, ok := bossBattleBgKey(idx); ok {
-			keys = append(keys, key)
-		}
-	}
-	return keys
-}
-
-// prepareBattleBgs はkeysの背景のうち、まだのものを優先度prioで裏で
-// デコードし始め、全部終わって(成功・失敗どちらでも)いるかを返す。
-func (g *Game) prepareBattleBgs(keys []string, prio int) bool {
-	ready := true
-	for _, key := range keys {
-		path := battleBgImagePath(key)
-		if g.battleBgImgs[key] != nil || g.asyncImageFailed[path] {
-			continue
-		}
-		ready = false
-		if g.asyncImagePending[path] {
-			assetStore.request(path, prio)
-			continue
-		}
-		g.decodeImageAsync(path, prio, func(img *ebiten.Image) {
-			if g.battleBgImgs == nil {
-				g.battleBgImgs = map[string]*ebiten.Image{}
-			}
-			g.battleBgImgs[key] = img
-		}, nil)
-	}
-	return ready
-}
-
-// battleBgImage はこの戦闘で描く背景を返す。画像を読めなければnil。
-func (s *BattleScene) battleBgImage() *ebiten.Image {
-	return s.game.battleBgImgs[battleBgKey(s.originMap, s.enemyType)]
-}
-
 // readyToReveal は、背景の画像がそろったか。ふつうはロード地点やボス戦の開始前に読み込み
 // 済みで、まだのとき(お試しモードの最初の戦闘など)だけ、暗転したまま待つ。
 func (s *BattleScene) readyToReveal() bool {
-	key := battleBgKey(s.originMap, s.enemyType)
-	return key == "" || s.game.prepareBattleBgs([]string{key}, prioUrgent)
+	return gameImages.prepare(prioUrgent, s.bgPath)
 }

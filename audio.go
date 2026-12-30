@@ -545,8 +545,7 @@ func (a *AudioManager) startFadeIn(duration float64) {
 
 // PlayBGM はpathをループ再生する(fadeIn>0ならその秒数かけてフェードイン)。
 // PCMがまだ無ければバックグラウンドでデコードし、終わり次第Updateから
-// 再生を開始する(その間は無音)。以前はここでmp3を丸ごと同期デコード
-// していたため、曲が切り替わるたびに数百ms〜数秒画面が固まっていた。
+// 再生を開始する(その間は無音)。ここでデコードすると画面が固まる。
 func (a *AudioManager) PlayBGM(path string, fadeIn float64) {
 	if a == nil || a.keepPlaying(path, fadeIn) {
 		return

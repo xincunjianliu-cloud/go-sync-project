@@ -12,39 +12,23 @@ var statIconOrder = [statKindCount]StatKind{StatAtk, StatMat, StatDef, StatMdf}
 
 // drawPartyStatIcons draws party member i's icons to the right of their name.
 func (s *BattleScene) drawPartyStatIcons(screen *ebiten.Image, i int, x, y, alpha float64) {
-	s.drawHudIcons(screen, s.statIcons(s.PlayerBuffs[i], s.PlayerDebuffs[i]), x, y+statIconOffsetY, alpha)
+	s.drawHudIcons(screen, s.statIcons(s.PlayerMods[i]), x, y+statIconOffsetY, alpha)
 }
 
-// statNet is how much each stat is raised (+) or lowered (-) in percent.
-// A stat with both a buff and a debuff counts the difference.
-func statNet(buffs []Buff, debuffs []Debuff) [statKindCount]int {
-	return statNetAfter(buffs, debuffs, 0)
-}
-
-// statNetAfter は、戦闘の時間が seconds 秒進んだときの statNet。それまでに切れる
-// ものを除いて数える。かばうの Buff は秒数を持たないので、除かない。
-func statNetAfter(buffs []Buff, debuffs []Debuff, seconds float64) (net [statKindCount]int) {
-	var up, down [statKindCount]int
-	for _, b := range buffs {
-		if b.Seconds <= 0 || b.Seconds > seconds {
-			up[b.Type] = max(up[b.Type], b.Percent)
-		}
-	}
-	for _, d := range debuffs {
-		if d.Seconds <= 0 || d.Seconds > seconds {
-			down[d.Type] = max(down[d.Type], d.Percent)
-		}
-	}
+// statNet は、戦闘の時間がafter秒進んだときに、それぞれの能力が何%上がって(+)
+// いるか下がって(-)いるか。両方かかっている能力は差し引きする。
+func statNet(mods []StatMod, after float64) (net [statKindCount]int) {
 	for st := range net {
-		net[st] = up[st] - down[st]
+		up, down := statChange(mods, StatKind(st), after)
+		net[st] = up - down
 	}
 	return net
 }
 
 // statEnding は、アイコンの出ている上げ下げのうち、もうすぐ(statEndingSeconds 秒
 // 以内に)切れるか弱まるもの。もっと強くなるだけのものは入れない。
-func statEnding(buffs []Buff, debuffs []Debuff) (ending [statKindCount]bool) {
-	now, later := statNet(buffs, debuffs), statNetAfter(buffs, debuffs, statEndingSeconds)
+func statEnding(mods []StatMod) (ending [statKindCount]bool) {
+	now, later := statNet(mods, 0), statNet(mods, statEndingSeconds)
 	for st := range ending {
 		ending[st] = now[st] > 0 && later[st] < now[st] || now[st] < 0 && later[st] > now[st]
 	}
@@ -73,9 +57,9 @@ type hudIcon struct {
 
 // statIcons is one icon per changed stat: blue up for a raised stat, red down
 // for a lowered one.
-func (s *BattleScene) statIcons(buffs []Buff, debuffs []Debuff) []hudIcon {
+func (s *BattleScene) statIcons(mods []StatMod) []hudIcon {
 	var icons []hudIcon
-	net, ending := statNet(buffs, debuffs), statEnding(buffs, debuffs)
+	net, ending := statNet(mods, 0), statEnding(mods)
 	for _, stat := range statIconOrder {
 		if net[stat] == 0 {
 			continue
@@ -119,8 +103,7 @@ func (s *BattleScene) enemyStatIconPos(slot, count int) (x, y float64) {
 // drawEnemyStatIcons は、敵にかかっている能力の上げ下げを、味方と同じ
 // アイコンで敵の足元の下に出す。
 func (s *BattleScene) drawEnemyStatIcons(screen *ebiten.Image, slot int) {
-	e := &s.enemies[slot]
-	icons := s.statIcons(e.Buffs, e.Debuffs)
+	icons := s.statIcons(s.enemies[slot].Mods)
 	if len(icons) == 0 {
 		return
 	}

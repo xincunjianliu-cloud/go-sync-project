@@ -95,11 +95,7 @@ func (s *FieldScene) drawTitleCall(screen *ebiten.Image) {
 	mainFace := s.game.FontFace(titleCallMainFontSize)
 	_, mainH := text.Measure(main, mainFace, 0)
 	drawLine := func(str string, face text.Face, y float64) {
-		op := &text.DrawOptions{}
-		op.GeoM.Translate((gameWidth-text.Advance(str, face))/2, y)
-		op.ColorScale.ScaleWithColor(uiColorText)
-		op.ColorScale.ScaleAlpha(float32(txt))
-		text.Draw(screen, str, face, op)
+		drawTextFaded(screen, str, face, (gameWidth-text.Advance(str, face))/2, y, uiColorText, txt, text.AlignStart, text.AlignStart)
 	}
 	y := (gameHeight - mainH) / 2
 	if sub != "" {

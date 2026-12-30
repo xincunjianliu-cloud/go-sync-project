@@ -3,8 +3,6 @@ package main
 import (
 	"fmt"
 	"strings"
-
-	"github.com/hajimehoshi/ebiten/v2"
 )
 
 // 先読み(prefetch)は「もうすぐ使いそう」と分かった時点で、取得だけを
@@ -41,7 +39,7 @@ func (g *Game) mapBossBGMs(tmap TiledMap) []string {
 	return paths
 }
 
-// mapBossIndices はマップにいる、まだ倒していないボスを(BossImgs等の添字で)返す。
+// mapBossIndices はマップにいる、まだ倒していないボス(0から数えた番号)を返す。
 func (g *Game) mapBossIndices(tmap TiledMap) []int {
 	var out []int
 	for _, p := range eventObjects(tmap.Layers) {
@@ -79,12 +77,12 @@ func (g *Game) prefetchDialogueAssets(bd BossDialogue) {
 					bgm = append(bgm, p)
 				}
 			case strings.HasPrefix(cmd.Text, cmdSetBackgroundPrefix):
-				g.prepareBackgroundImage(strings.TrimPrefix(cmd.Text, cmdSetBackgroundPrefix))
+				gameImages.prepare(prioSoon, backgroundImagePath(strings.TrimPrefix(cmd.Text, cmdSetBackgroundPrefix)))
 			case strings.HasPrefix(cmd.Text, cmdStartBattlePrefix):
 				evType := strings.TrimPrefix(cmd.Text, cmdStartBattlePrefix)
 				g.Audio.Prewarm(prioSoon, bossBattleBGM(evType))
 				if idx, ok := bossIndexFromEnemyType(evType); ok {
-					g.prepareBossImages([]int{idx}, prioSoon)
+					prepareBossImages([]int{idx}, prioSoon)
 				}
 			case cmd.Text == cmdStartEnding:
 				g.Audio.Prewarm(prioSoon, bgmEnding)
@@ -96,57 +94,17 @@ func (g *Game) prefetchDialogueAssets(bd BossDialogue) {
 			continue
 		}
 		seen[cmd.Speaker] = true
-		g.prepareSpeaker(cmd.Speaker)
+		prepareSpeaker(cmd.Speaker)
 	}
-	if key := bd.Background; key != "" {
-		g.prepareBackgroundImage(key)
-	}
+	gameImages.prepare(prioSoon, backgroundImagePath(bd.Background))
 	g.Audio.Prewarm(prioSoon, bgm...)
 }
 
-func (g *Game) prepareBackgroundImage(key string) {
-	if key == "" || g.bgImgs[key] != nil || g.bgImgMissing[key] {
-		return
-	}
-	g.decodeImageAsync(backgroundImagePath(key), prioSoon, func(img *ebiten.Image) {
-		if g.bgImgs[key] == nil {
-			g.bgImgs[key] = img
-		}
-	}, func() { g.bgImgMissing[key] = true })
-}
-
-// prepareSpeaker は話者の立ち絵がまだ無ければ裏でデコードしてCharaImgsへ
-// 入れる。GetCharaImageと同じく表情差分シートを優先し、シートが無いと
-// 分かったときだけ単一の立ち絵を用意する。ファイルが無ければ無いことを
-// 記録する(lookupCharaAssetと同じ扱い)。
-func (g *Game) prepareSpeaker(speaker string) {
-	sheetPath, basePath := g.charaAssetPaths(speaker)
-	sheetKey := speaker + "#sheet"
-	prepareBase := func() {
-		if !g.needsCharaAsset(speaker) {
-			return
-		}
-		g.decodeImageAsync(basePath, prioSoon, func(img *ebiten.Image) {
-			if _, ok := g.CharaImgs[speaker]; !ok {
-				g.CharaImgs[speaker] = img
-			}
-		}, func() { g.charaImgMissing[speaker] = true })
-	}
-	if _, ok := g.CharaImgs[sheetKey]; ok {
-		return
-	}
-	if g.charaImgMissing[sheetKey] {
-		prepareBase()
-		return
-	}
-	g.decodeImageAsync(sheetPath, prioSoon, func(img *ebiten.Image) {
-		if _, ok := g.CharaImgs[sheetKey]; !ok {
-			g.CharaImgs[sheetKey] = img
-		}
-	}, func() {
-		g.charaImgMissing[sheetKey] = true
-		prepareBase()
-	})
+// prepareSpeaker は話者の立ち絵を裏で読み始める。GetCharaImageと同じく表情差分
+// シートを優先し、シートが無いと分かったときだけ単一の立ち絵を用意する。
+func prepareSpeaker(speaker string) {
+	sheet, base := charaImagePaths(speaker)
+	gameImages.prepareOr(sheet, prioSoon, func() { gameImages.prepare(prioSoon, base) })
 }
 
 // bossBattleBGM はボス戦(evTypeは"boss_N")の曲を返す(NewBattleSceneと同じ決め方)。
@@ -155,13 +113,4 @@ func bossBattleBGM(evType string) string {
 		return bgmBattleLastBoss
 	}
 	return bgmBattleBoss
-}
-
-// needsCharaAsset はlookupCharaAssetのキーkeyの画像がまだ読み込まれておらず、
-// 存在しないと分かってもいないかを返す。
-func (g *Game) needsCharaAsset(key string) bool {
-	if _, ok := g.CharaImgs[key]; ok {
-		return false
-	}
-	return !g.charaImgMissing[key]
 }

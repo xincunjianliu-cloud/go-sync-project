@@ -235,7 +235,7 @@ func (s *EndingScene) updateAskSave() {
 	case confirmNo:
 		s.nextScene = NewTitleScene(s.game)
 	case confirmYes:
-		s.slots.openFullScreen(s.game, true)
+		s.slots.openFullScreen(true)
 		s.phase = endingPhaseSaveSlot
 	}
 }

@@ -131,19 +131,8 @@ func (s *BattleScene) restoreMaxHP() {
 
 // applyEnemyStatEffects は、敵の技による敵の側の能力の上げ下げ。
 func (s *BattleScene) applyEnemyStatEffects(slot int, effects []SkillEffect) {
-	e := &s.enemies[slot]
-	for _, ef := range effects {
-		stats, isBuff, ok := effectStats(ef.Type)
-		if !ok {
-			continue
-		}
-		for _, st := range stats {
-			if isBuff {
-				e.Buffs = append(e.Buffs, Buff{Type: st, Percent: ef.Percent, Seconds: ef.Seconds})
-			} else {
-				e.Debuffs = append(e.Debuffs, Debuff{Type: st, Percent: ef.Percent, Seconds: ef.Seconds})
-			}
-		}
+	for _, e := range effects {
+		e.addTo(&s.enemies[slot].Mods, e.Percent, false)
 	}
 }
 

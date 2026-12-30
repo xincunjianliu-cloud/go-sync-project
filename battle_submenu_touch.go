@@ -418,8 +418,7 @@ const (
 func textInkCenterY(str string, face text.Face) float64 {
 	top, bottom, ok := glyphsInkY(text.AppendGlyphs(nil, str, face, nil))
 	if !ok {
-		m := face.Metrics()
-		return (m.HAscent + m.HDescent) / 2
+		return textHeight(face) / 2
 	}
 	return (top + bottom) / 2
 }

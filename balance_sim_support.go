@@ -61,7 +61,7 @@ func (s *BattleScene) simDamageTo(p int, m simMove, slot int) float64 {
 	} else {
 		atk, power, def, mult := s.skillDamageInputs(p, m.data, m.target == maxEnemies, slot)
 		dmg = baseDamage(atk, power, def, mult)
-		if m.data.CritVsDefDown && DebuffPercent(e.Debuffs, StatDef) > 0 {
+		if m.data.CritVsDefDown && e.defLowered() {
 			dmg *= critDamageMultiply
 		}
 		if m.data.NonLethal {
@@ -238,10 +238,10 @@ func (f *simForecast) saveWorth(i int) float64 {
 // simWhile は、applyで能力を変えた間だけ、見こみを計算し直す。使い終わったら元に戻す。
 // 返すのは、1秒あたりの、増えるダメージと減る被ダメージ。
 func (s *BattleScene) simWhile(f *simForecast, apply func()) (gain, saved float64) {
-	partyBuffs, partyDebuffs, cover := s.PlayerBuffs, s.PlayerDebuffs, s.coverCount
-	var enemyDebuffs [maxEnemies][]Debuff
+	partyMods, cover := s.PlayerMods, s.coverCount
+	var enemyMods [maxEnemies][]StatMod
 	for i := range s.enemies {
-		enemyDebuffs[i] = s.enemies[i].Debuffs
+		enemyMods[i] = s.enemies[i].Mods
 	}
 	apply()
 	for _, i := range s.alivePartyMembers() {
@@ -250,9 +250,9 @@ func (s *BattleScene) simWhile(f *simForecast, apply func()) (gain, saved float6
 	if f.danger {
 		saved = f.threat.perSec - s.simThreat().perSec
 	}
-	s.PlayerBuffs, s.PlayerDebuffs, s.coverCount = partyBuffs, partyDebuffs, cover
+	s.PlayerMods, s.coverCount = partyMods, cover
 	for i := range s.enemies {
-		s.enemies[i].Debuffs = enemyDebuffs[i]
+		s.enemies[i].Mods = enemyMods[i]
 	}
 	return gain, saved
 }

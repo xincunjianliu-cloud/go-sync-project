@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"image"
 	"os"
 	"slices"
 
@@ -424,15 +425,14 @@ func loadGameFile(path string) (*SaveData, error) {
 	return &data, nil
 }
 
-// loadThumb はセーブ枠の画像を読んで、assignに渡す(無ければブラウザ版では呼ばず、
-// ほかではnilを渡す)。
-func (g *Game) loadThumb(slot int, assign func(*ebiten.Image)) {
-	path := thumbFilePath(slot)
+// loadThumb はセーブ枠の画像を読んで、assignに渡す(無ければnil)。
+func loadThumb(slot int, assign func(*ebiten.Image)) {
+	decode := func() (image.Image, error) { return decodeRuntimeImage(thumbFilePath(slot)) }
 	if isWebBuild {
-		g.decodeRuntimeImageAsync(path, assign)
+		gameImages.decode(decode, assign)
 		return
 	}
-	img, err := decodeRuntimeImage(path)
+	img, err := decode()
 	if err != nil {
 		assign(nil)
 		return
@@ -463,7 +463,7 @@ type LoadSlotScene struct {
 
 func NewLoadSlotScene(game *Game, backScene Scene) *LoadSlotScene {
 	s := &LoadSlotScene{game: game, backScene: backScene}
-	s.slots.openFullScreen(game, false)
+	s.slots.openFullScreen(false)
 	s.slots.index = max(slices.IndexFunc(s.slots.data[:], func(d *SaveData) bool { return d != nil }), 0)
 	s.slots.jumpToIndex()
 	return s

@@ -8,39 +8,37 @@ import (
 
 // アイコンは上げ下げの差で出す。
 func TestStatNet(t *testing.T) {
-	buffs := []Buff{{Type: StatAtk, Percent: 30, Seconds: 5}, {Type: StatDef, Percent: 20, Seconds: 5}}
-	debuffs := []Debuff{{Type: StatDef, Percent: 20, Seconds: 5}, {Type: StatMat, Percent: 10, Seconds: 5}}
-	if got, want := statNet(buffs, debuffs), [statKindCount]int{30, -10, 0, 0}; got != want {
+	mods := []StatMod{
+		{Stat: StatAtk, Percent: 30, Seconds: 5}, {Stat: StatDef, Percent: 20, Seconds: 5},
+		{Stat: StatDef, Percent: -20, Seconds: 5}, {Stat: StatMat, Percent: -10, Seconds: 5},
+	}
+	if got, want := statNet(mods, 0), [statKindCount]int{30, -10, 0, 0}; got != want {
 		t.Errorf("上げ下げの差 = %v, want %v", got, want)
 	}
 }
 
 // もうすぐ切れるか弱まるものだけ点滅する。
 func TestStatEnding(t *testing.T) {
-	atk := func(percent int, seconds float64) Buff {
-		return Buff{Type: StatAtk, Percent: percent, Seconds: seconds}
-	}
-	down := func(percent int, seconds float64) Debuff {
-		return Debuff{Type: StatAtk, Percent: percent, Seconds: seconds}
+	atk := func(percent int, seconds float64) StatMod {
+		return StatMod{Stat: StatAtk, Percent: percent, Seconds: seconds}
 	}
 	for _, c := range []struct {
-		name    string
-		buffs   []Buff
-		debuffs []Debuff
-		want    bool
+		name string
+		mods []StatMod
+		want bool
 	}{
-		{"まだ長い", []Buff{atk(50, 5.1)}, nil, false},
-		{"もうすぐ切れる", []Buff{atk(50, 5)}, nil, true},
-		{"かけ直した", []Buff{atk(50, 3), atk(50, 30)}, nil, false},
-		{"弱いほうだけ切れる", []Buff{atk(20, 3), atk(50, 30)}, nil, false},
-		{"強いほうが切れて弱まる", []Buff{atk(50, 3), atk(20, 30)}, nil, true},
-		{"かばうは秒数で切れない", []Buff{{Type: StatAtk, Percent: 50, Cover: true}}, nil, false},
-		{"デバフがもうすぐ切れる", nil, []Debuff{down(30, 2)}, true},
-		{"デバフが先に切れてもっと上がる", []Buff{atk(50, 30)}, []Debuff{down(20, 2)}, false},
-		{"バフが先に切れて下がる側になる", []Buff{atk(50, 2)}, []Debuff{down(20, 30)}, true},
-		{"何も無い", nil, nil, false},
+		{"まだ長い", []StatMod{atk(50, 5.1)}, false},
+		{"もうすぐ切れる", []StatMod{atk(50, 5)}, true},
+		{"かけ直した", []StatMod{atk(50, 3), atk(50, 30)}, false},
+		{"弱いほうだけ切れる", []StatMod{atk(20, 3), atk(50, 30)}, false},
+		{"強いほうが切れて弱まる", []StatMod{atk(50, 3), atk(20, 30)}, true},
+		{"かばうは秒数で切れない", []StatMod{{Stat: StatAtk, Percent: 50, Cover: true}}, false},
+		{"デバフがもうすぐ切れる", []StatMod{atk(-30, 2)}, true},
+		{"デバフが先に切れてもっと上がる", []StatMod{atk(50, 30), atk(-20, 2)}, false},
+		{"バフが先に切れて下がる側になる", []StatMod{atk(50, 2), atk(-20, 30)}, true},
+		{"何も無い", nil, false},
 	} {
-		if got := statEnding(c.buffs, c.debuffs); got != [statKindCount]bool{StatAtk: c.want} {
+		if got := statEnding(c.mods); got != [statKindCount]bool{StatAtk: c.want} {
 			t.Errorf("%s: 点滅 = %v, want 攻撃だけ%v", c.name, got, c.want)
 		}
 	}

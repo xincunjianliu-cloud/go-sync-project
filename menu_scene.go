@@ -201,8 +201,7 @@ const (
 )
 
 func (m *MenuScene) allTargetRowRect() tapRect {
-	y := menuStatusStartY + partySize*menuStatusSpacingY - drawAllTargetRowYOffset
-	return tapRect{x: partyRowHitX, y: y - 20, w: partyRowHitW, h: 60}
+	return tapRect{x: partyRowHitX, y: drawAllTargetRowBoxY - 5, w: partyRowHitW, h: 60}
 }
 
 func (m *MenuScene) hitTestPartyRows(allowAll bool) (int, bool) {
@@ -260,10 +259,10 @@ func (m *MenuScene) enterCommand(idx int) {
 		m.game.LastStatusCharIndex = m.statusCharIndex
 		m.menuState = menuStateStatus
 	case menuCmdSave:
-		m.slots.openInMenu(m.game, true)
+		m.slots.openInMenu(true)
 		m.menuState = menuStateSaveSlot
 	case menuCmdLoad:
-		m.slots.openInMenu(m.game, false)
+		m.slots.openInMenu(false)
 		m.menuState = menuStateLoadSlot
 	case menuCmdOption:
 		m.optionIndex = optionIdxMaster
@@ -367,7 +366,7 @@ func (m *MenuScene) updateLoadConfirm() {
 
 func (m *MenuScene) updateSaveDone() {
 	if pollMessageDialog(m.game, &m.inputLockTicks) {
-		m.slots.load(m.game)
+		m.slots.load()
 		m.slots.ignoreHeldTouch()
 		m.menuState = menuStateSaveSlot
 	}

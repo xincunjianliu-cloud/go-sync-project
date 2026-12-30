@@ -22,7 +22,7 @@ func (t assetTier) String() string {
 // 段階読み込みの一覧の画像は、すべて存在し、二重に登録されていないこと。
 func TestDeferredAssetsExistAndAreUnique(t *testing.T) {
 	seen := map[string]bool{}
-	for _, a := range deferredAssetAssignments() {
+	for _, a := range (&Game{}).deferredAssets() {
 		if seen[a.path] {
 			t.Errorf("二重に登録されています: %s", a.path)
 		}
@@ -33,24 +33,14 @@ func TestDeferredAssetsExistAndAreUnique(t *testing.T) {
 	}
 }
 
-// ボスの画像(ボスごとに読み込む)がすべて存在すること。
+// ボスの画像と専用の戦闘背景(ボスごとに読み込む)がすべて存在すること(マップの
+// 戦闘背景はmap_check.goが確かめる)。
 func TestBossImageAssetsExist(t *testing.T) {
-	g := &Game{}
-	for idx := range g.BossImgs {
-		for _, a := range g.bossImageAssets(idx) {
-			if _, err := embeddedAssets.ReadFile(a.path); err != nil {
-				t.Errorf("ボス%dの画像がありません: %s", idx+1, a.path)
+	for idx := range bossCount {
+		for _, p := range bossImagePaths(idx) {
+			if _, err := embeddedAssets.ReadFile(p); err != nil {
+				t.Errorf("ボス%dの画像がありません: %s", idx+1, p)
 			}
-		}
-	}
-}
-
-// bossBattleBgで指定した、ボスの専用の戦闘背景が、すべて存在すること
-// (マップの戦闘背景はmap_check.goが確かめる)。
-func TestBossBattleBgsExist(t *testing.T) {
-	for n, key := range bossBattleBg {
-		if _, err := embeddedAssets.ReadFile(battleBgImagePath(key)); err != nil {
-			t.Errorf("ボス%dの専用背景がありません: %s", n, battleBgImagePath(key))
 		}
 	}
 }
@@ -97,13 +87,12 @@ func TestListUnreferencedImages(t *testing.T) {
 		t.Fatal(err)
 	}
 	used := map[string]bool{"assets/images/title/title_logo.png": true, selectCursorPath: true}
-	for _, a := range deferredAssetAssignments() {
+	for _, a := range (&Game{}).deferredAssets() {
 		used[a.path] = true
 	}
-	g := &Game{}
-	for idx := range g.BossImgs {
-		for _, a := range g.bossImageAssets(idx) {
-			used[a.path] = true
+	for idx := range bossCount {
+		for _, p := range bossImagePaths(idx) {
+			used[p] = true
 		}
 	}
 	for _, mapPath := range allMapPaths {
@@ -115,9 +104,6 @@ func TestListUnreferencedImages(t *testing.T) {
 				used[battleBgImagePath(key)] = true
 			}
 		}
-	}
-	for _, key := range bossBattleBg {
-		used[battleBgImagePath(key)] = true
 	}
 	// 名前から実行中に決まるもの(立ち絵・会話の背景)。
 	dynamic := func(p string) bool {

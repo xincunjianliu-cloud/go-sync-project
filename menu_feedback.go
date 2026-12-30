@@ -40,7 +40,7 @@ func drawDialogPanel(screen *ebiten.Image, game *Game, message string, y float64
 	op.GeoM.Translate(gameWidth/2, y)
 	op.PrimaryAlign = text.AlignCenter
 	op.SecondaryAlign = align
-	op.LineSpacing = face.Metrics().HAscent + face.Metrics().HDescent + 4
+	op.LineSpacing = textHeight(face) + 4
 	op.ColorScale.ScaleWithColor(uiColorText)
 	text.Draw(screen, message, face, op)
 }

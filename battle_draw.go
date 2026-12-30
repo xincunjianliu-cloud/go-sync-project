@@ -35,7 +35,7 @@ func (s *BattleScene) Draw(screen *ebiten.Image) {
 }
 
 func (s *BattleScene) drawBackground(screen *ebiten.Image) {
-	if bg := s.battleBgImage(); bg != nil {
+	if bg := gameImages.get(s.bgPath); bg != nil { // 読めなければ背景なし
 		drawPixelBackground(screen, bg)
 		return
 	}

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"slices"
 	"testing"
 	"time"
 )
@@ -16,15 +17,7 @@ func TestChangeSceneToMapWaitsForTileset(t *testing.T) {
 	if len(tilesetPaths) == 0 {
 		t.Fatal("start map has no tileset")
 	}
-	for _, p := range tilesetPaths {
-		saved, hadSaved := tilesetImageCache[p]
-		delete(tilesetImageCache, p)
-		t.Cleanup(func() {
-			if hadSaved {
-				tilesetImageCache[p] = saved
-			}
-		})
-	}
+	useEmptyImageCache(t)
 
 	field := &stubScene{"field"}
 	g := newLoadingTestGame(&stubScene{"title"})
@@ -36,7 +29,7 @@ func TestChangeSceneToMapWaitsForTileset(t *testing.T) {
 		built++
 		builtWithTileset = true
 		for _, p := range tilesetPaths {
-			if _, ok := tilesetImageCache[p]; !ok {
+			if gameImages.get(p) == nil {
 				builtWithTileset = false
 			}
 		}
@@ -52,7 +45,7 @@ func TestChangeSceneToMapWaitsForTileset(t *testing.T) {
 		time.Sleep(2 * time.Millisecond)
 	}
 	if g.currentScene != field {
-		t.Fatalf("scene never switched (fadeMode=%d, pending=%v)", g.fadeMode, g.asyncImagePending)
+		t.Fatalf("scene never switched (fadeMode=%d, pending=%v)", g.fadeMode, gameImages.pending)
 	}
 	if built != 1 || !builtWithTileset {
 		t.Fatalf("built=%d builtWithTileset=%v, want built once after the tileset was cached", built, builtWithTileset)
@@ -107,14 +100,14 @@ func TestLoadPointAlwaysShowsLoading(t *testing.T) {
 // ボス戦への切り替えは、そのボスの画像がまだなら暗転したまま裏で読み込み、
 // そろってから組み立てること(ボスの画像は段階読み込みに入っていない)。
 func TestBossBattleWaitsForBossImages(t *testing.T) {
+	useEmptyImageCache(t)
 	battle := &stubScene{"battle"}
 	g := newLoadingTestGame(&stubScene{"field"})
 	g.heavyAssetsReady = true
 
 	builtWithImages := false
 	g.ChangeSceneToBossBattle("boss_1", func() Scene {
-		builtWithImages = g.BossImgs[0] != nil && g.BossIconImgs[0] != nil &&
-			g.BossIconLargeImgs[0] != nil
+		builtWithImages = !slices.ContainsFunc(bossImagePaths(0), func(p string) bool { return gameImages.get(p) == nil })
 		return battle
 	}, 0.1)
 
@@ -124,12 +117,12 @@ func TestBossBattleWaitsForBossImages(t *testing.T) {
 		time.Sleep(2 * time.Millisecond)
 	}
 	if g.currentScene != battle {
-		t.Fatalf("scene never switched (pending=%v)", g.asyncImagePending)
+		t.Fatalf("scene never switched (pending=%v)", gameImages.pending)
 	}
 	if !builtWithImages {
 		t.Fatal("boss battle was built before its images were loaded")
 	}
-	if g.BossImgs[1] != nil {
+	if gameImages.get(bossImagePaths(1)[0]) != nil {
 		t.Error("another boss's images were loaded for boss_1's battle")
 	}
 }

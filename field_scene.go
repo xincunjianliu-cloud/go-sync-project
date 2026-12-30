@@ -100,25 +100,6 @@ func areaName(m TiledMap, mapPath string) string {
 // 全回復する(ダンジョンの入り口などに使う想定。newRoomScene)。省略時はfalse。
 func (m TiledMap) mapAutoHeal() bool { return hasFlag(m.Properties, "autoheal") }
 
-var tilesetImageCache = map[string]*ebiten.Image{}
-
-// loadTilesetImage はタイルセット画像を読み込む。同じ画像を複数マップが
-// 使い回す場合は2回目以降キャッシュから返す。起動時のバックグラウンド
-// 読み込みで全マップ分を先にキャッシュへ入れておく(assets_deferred.go参照)
-// ので、通常はここで同期デコードは発生しない。
-func loadTilesetImage(imgPath string) (*ebiten.Image, error) {
-	if img, ok := tilesetImageCache[imgPath]; ok {
-		return img, nil
-	}
-
-	img, err := loadAssetImage(imgPath)
-	if err != nil {
-		return nil, err
-	}
-	tilesetImageCache[imgPath] = img
-	return img, nil
-}
-
 type TiledLayer struct {
 	Data       []int           `json:"data"`
 	Name       string          `json:"name"`
@@ -224,9 +205,14 @@ func objPropInt(obj TiledObject, name string) (int, bool) {
 	return propInt(objProps(obj)[name])
 }
 
-// propInt は名札の値(いつも文字列。tiled_classes.go が読み替える)を数字にする。
+// propInt は名札の値(いつも文字列。tiled_classes.go が読み替える)を数字にする。名札が
+// 無い("")ことが多く、毎フレーム見るので、Atoiにエラーを作らせずに返す。
 func propInt(v string) (int, bool) {
-	n, err := strconv.Atoi(strings.TrimSpace(v))
+	v = strings.TrimSpace(v)
+	if v == "" {
+		return 0, false
+	}
+	n, err := strconv.Atoi(v)
 	return n, err == nil
 }
 
@@ -268,10 +254,9 @@ func dialoguePagesFromText(text string) []EventCommand {
 	return cmds
 }
 
-// resolveEventDialogue は会話イベントの表示内容を解決する。seenがtrue
-// (=このオブジェクトと過去に一度会話済み)の場合、まず個別に用意された
-// 2回目以降用のセリフ(event_story_系なら同じidの"repeat"、直書きテキスト系なら
-// repeatText プロパティ)を探し、無ければ通常時のセリフにフォールバックする。
+// resolveEventDialogue は、会話イベントのtextを会話にする。textは台本の会話のid
+// (event_story_...)か、セリフそのもの(「|」でページを分ける)。前に話した相手
+// (seen)なら、2回目からのセリフ(台本の"repeat"、直書きならrepeatText)があれば使う。
 func resolveEventDialogue(text string, repeatText string, seen bool) BossDialogue {
 	if id, ok := strings.CutPrefix(text, storyTextPrefix); ok {
 		if d, found := GetStoryDialogue(id, seen); found {
@@ -401,11 +386,9 @@ type FieldScene struct {
 	justDefeatedBoss         int
 	msg                      MessageSystem
 
-	pendingAutoHealMessage       string // 空でなければ出す入ると全回復の案内
-	skillUpgradeTutorialActive   bool
-	skillUpgradeTutorialPage     int
-	skillUpgradeTutorialSceneImg *ebiten.Image
-	skillUpgradeTutorialOverlay  *ebiten.Image
+	pendingAutoHealMessage     string // 空でなければ出す入ると全回復の案内
+	skillUpgradeTutorialActive bool
+	skillUpgradeTutorialPage   int
 
 	// skillUpgradeTutorialMockBattle is the throwaway BattleScene the level-
 	// switch page (drawBattleLevelSwitchMockup) reuses across frames.
@@ -781,7 +764,7 @@ func cameraAxis(anchor, viewSize, mapSize float64) float64 {
 // Tiledで実際に配置したオブジェクトは常にID>0を持つ)。
 func chestKey(mapPath string, obj TiledObject) string {
 	if obj.ID != 0 {
-		return fmt.Sprintf("%s|id%d", mapPath, obj.ID)
+		return mapPath + "|id" + strconv.Itoa(obj.ID)
 	}
 	return fmt.Sprintf("%s|%.1f_%.1f", mapPath, obj.X, obj.Y)
 }

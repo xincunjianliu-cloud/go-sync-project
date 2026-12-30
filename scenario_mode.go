@@ -67,7 +67,7 @@ func newScenarioTab(tab *storysheet.Tab, face text.Face) scenarioTab {
 		}
 		out.talks = append(out.talks, scenarioTalk{name, phase, boss, convertBossDialogue(src)})
 		for _, c := range src.Commands {
-			if c.Speaker != systemSpeaker && len(wrapMapBubbleText(c.Text, face, msgTextMaxWidth)) > msgMaxLines {
+			if c.Speaker != systemSpeaker && len(wrapText(c.Text, face, msgTextMaxWidth)) > msgMaxLines {
 				cut = append(cut, fmt.Sprint(c.Row))
 			}
 		}

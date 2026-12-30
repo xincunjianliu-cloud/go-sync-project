@@ -125,26 +125,23 @@ func fieldText(value any) string {
 	return fmt.Sprint(value)
 }
 
-// effectStatName は、効果で変わる能力の、シートでの名前と、上げる効果か。
-func effectStatName(t EffectType) (name string, up bool) {
-	for stat, e := range sheetBuffs {
-		if e == t {
-			return statsheet.StatLabel(stat), true
+// effectName は、効果のかかる相手と変わる能力(「味方全員の魔防」など)と、上げる効果か。
+func effectName(e SkillEffect) (name string, up bool) {
+	for i, stats := range []map[string]EffectType{sheetDebuffs, sheetBuffs} {
+		for stat, t := range stats {
+			if t == e.Type {
+				name, up = statsheet.StatLabel(stat), i == 1
+			}
 		}
 	}
-	for stat, e := range sheetDebuffs {
-		if e == t {
-			return statsheet.StatLabel(stat), false
-		}
-	}
-	return "", false
-}
-
-func effectText(e SkillEffect) string {
-	name, up := effectStatName(e.Type)
 	if to := effectTargetTexts[e.To]; to != "" {
 		name = to + "の" + name
 	}
+	return name, up
+}
+
+func effectText(e SkillEffect) string {
+	name, up := effectName(e)
 	if up {
 		name += "アップ"
 	} else {

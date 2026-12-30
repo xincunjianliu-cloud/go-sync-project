@@ -7,7 +7,6 @@ import (
 
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/inpututil"
-	"github.com/hajimehoshi/ebiten/v2/text/v2"
 )
 
 // mapCheckScene は Tiled の F5(試し遊び)で、始める前にマップのまちがいを
@@ -65,23 +64,6 @@ func newMapCheckScene(g *Game, openMap string, issues []mapIssue, start func()) 
 	addGroup("このマップ("+shortMapPaths(openMap)+")", true)
 	addGroup("ほかのマップ・タイルセット", false)
 	return s
-}
-
-// wrapByWidth は文を、表示の幅に収まるように折り返す。句読点と閉じかっこは行の頭に
-// 来ないよう、1文字だけなら幅をこえても前の行に残す。
-func wrapByWidth(s string, face text.Face, maxW float64) []string {
-	var out []string
-	line := ""
-	for _, r := range s {
-		next := line + string(r)
-		hang := strings.ContainsRune("、。」』", r) && text.Advance(line, face) <= maxW
-		if line != "" && !hang && text.Advance(next, face) > maxW {
-			out = append(out, line)
-			next = string(r)
-		}
-		line = next
-	}
-	return append(out, line)
 }
 
 func (s *mapCheckScene) visibleLines() int {

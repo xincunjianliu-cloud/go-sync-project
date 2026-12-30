@@ -4,8 +4,6 @@ import (
 	"fmt"
 	"image"
 	_ "image/png"
-
-	"github.com/hajimehoshi/ebiten/v2"
 )
 
 // loadAssetBytesCached はpathのバイト列を返す。取得はassetStore経由で行い、
@@ -26,20 +24,9 @@ func prefetchAssetBytes(paths []string) {
 	assetStore.wait(paths)
 }
 
-func loadAssetImage(path string) (*ebiten.Image, error) {
-	img, err := decodeAssetImage(path)
-	if err != nil {
-		return nil, err
-	}
-	return ebiten.NewImageFromImage(img), nil
-}
-
-// decodeAssetImage はloadAssetImageと違い、image.Decodeまでで止めて
-// ebiten.Imageは生成しない。ebiten.NewImageFromImage等のグラフィックス系
-// APIはメインゴルーチン以外からの呼び出しが保証されていないため、
-// バックグラウンドgoroutineでの先読みにはこちらを使う。
-// デコードが終わったら元のPNGのバイト列は手放す（画像は呼び出し側が
-// ebiten.Imageとして保持するので、同じPNGを再デコードすることはない）。
+// decodeAssetImage は画像を取得してデコードする。ebiten.Imageはメインゴルーチンで
+// しか作れないので、裏で動かせるようにデコードまでで止める。元のPNGのバイト列は、
+// もう使わないので手放す。
 func decodeAssetImage(path string) (image.Image, error) {
 	data, err := loadAssetBytesCached(path)
 	if err != nil {

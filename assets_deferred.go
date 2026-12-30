@@ -3,6 +3,8 @@ package main
 import (
 	"fmt"
 	"image"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/hajimehoshi/ebiten/v2"
@@ -27,13 +29,13 @@ const (
 	assetTierCount
 )
 
-// deferredAssetAssign はパス1件と、その読み込み段階、デコード済み画像を
-// Gameのどのフィールドに格納するかを表す。起動を速くするため、タイトル画面の
-// 表示に不要な画像はすべてこのテーブル経由でバックグラウンド読み込みする。
-type deferredAssetAssign struct {
-	path   string
-	tier   assetTier
-	assign func(*Game, *ebiten.Image)
+// deferredAsset はバックグラウンドで読み込む画像1枚。起動を速くするため、タイトル
+// 画面の表示に不要な画像は、ボスの画像と会話の背景のほかすべてここから読み込む。
+type deferredAsset struct {
+	path string
+	tier assetTier
+	// slot は画像を入れるGameのフィールド。nilならgameImagesに置く。
+	slot **ebiten.Image
 	// optional は読み込めなくてもゲーム全体の読み込みエラーにしないもの。
 	optional bool
 }
@@ -55,8 +57,8 @@ type decodedHeavyAsset struct {
 	kind   heavyMsgKind
 	tier   assetTier
 	totals [assetTierCount]int
-	assign func(*Game, *ebiten.Image)
-	img    image.Image
+	asset  deferredAsset
+	img    image.Image // optionalな画像を読めなければnil
 	err    error
 	label  string
 }
@@ -70,8 +72,8 @@ func (g *Game) loadHeavyAssetsAsync() {
 
 	// 画像のダウンロードは、マップやセリフデータの解析と並行して先に
 	// 始めておく（段階ごとの優先度つきで、フィールド用が先に届く）。
-	assignments := deferredAssetAssignments()
-	for _, a := range assignments {
+	assets := g.deferredAssets()
+	for _, a := range assets {
 		assetStore.request(a.path, prioTierBase+int(a.tier))
 	}
 
@@ -83,16 +85,15 @@ func (g *Game) loadHeavyAssetsAsync() {
 
 	LoadDialogues("assets/dialogues")
 
-	tilesets := mapTilesetAssignments(assignments)
+	tilesets := mapTilesetAssets()
 	for _, a := range tilesets {
 		assetStore.request(a.path, prioTierBase+int(a.tier))
 	}
 	assetStore.request(fieldPlayerConfigPath, prioTierBase+int(assetTierField))
 
-	all := append(assignments, tilesets...)
-	var byTier [assetTierCount][]deferredAssetAssign
+	var byTier [assetTierCount][]deferredAsset
 	var totals [assetTierCount]int
-	for _, a := range all {
+	for _, a := range append(assets, tilesets...) {
 		byTier[a.tier] = append(byTier[a.tier], a)
 		totals[a.tier]++
 	}
@@ -101,31 +102,25 @@ func (g *Game) loadHeavyAssetsAsync() {
 	for tier := range assetTierCount {
 		for _, a := range byTier[tier] {
 			img, err := decodeAssetImage(a.path)
-			msg := decodedHeavyAsset{kind: heavyMsgImage, tier: tier, assign: a.assign, img: img, err: err, label: a.path}
-			if err != nil && a.optional {
-				// 各マップのタイルセットは、読み込めなくてもそのマップに入った
-				// 時点でNewRoomSceneが改めて読み込み・エラー表示する。
-				msg.err, msg.assign = nil, nil
+			if a.optional {
+				err = nil
 			}
-			g.heavyDecoded <- msg
+			g.heavyDecoded <- decodedHeavyAsset{kind: heavyMsgImage, tier: tier, asset: a, img: img, err: err, label: a.path}
 			yieldToBrowser()
 		}
 		g.heavyDecoded <- decodedHeavyAsset{kind: heavyMsgTierDone, tier: tier}
 	}
 }
 
-// mapTilesetAssignments はBuildObjectiveAndMapIndexが見つけた全マップの
-// タイルセット画像を、tilesetImageCacheへ先に入れておくための
-// 一覧を返す。これが無いと、初めて入るマップのタイルセット画像を
-// ドア移動やロードの瞬間に同期デコードすることになり、画面が固まる。
-// 最初のマップのものはフィールド段階、それ以外は後回しの段階にする。
-// alreadyに同じパスがある画像は二重に読まない。
-func mapTilesetAssignments(already []deferredAssetAssign) []deferredAssetAssign {
-	seen := make(map[string]bool, len(already))
-	for _, a := range already {
-		seen[a.path] = true
-	}
-	var out []deferredAssetAssign
+// mapTilesetAssets はBuildObjectiveAndMapIndexが見つけた全マップの
+// タイルセット画像を、先に読んでおくための一覧を返す。これが無いと、
+// 初めて入るマップのタイルセット画像をドア移動やロードの瞬間に同期デコード
+// することになり、画面が固まる。最初のマップのものはフィールド段階、それ以外は
+// 後回しの段階にする。読み込めなくても、そのマップに入った時点でNewRoomSceneが
+// 改めて読み込み、エラーを出す。
+func mapTilesetAssets() []deferredAsset {
+	seen := map[string]bool{}
+	var out []deferredAsset
 	// 複数のマップが同じ画像を使うので、最初のマップを先に見てフィールド段階に入れる。
 	for _, mapPath := range append([]string{startMapPath}, allMapPaths...) {
 		tmap, err := loadTiledMap(mapPath)
@@ -137,16 +132,10 @@ func mapTilesetAssignments(already []deferredAssetAssign) []deferredAssetAssign 
 			tier = assetTierField
 		}
 		for _, p := range mapTilesetImagePaths(tmap) {
-			if seen[p] {
-				continue
+			if !seen[p] {
+				seen[p] = true
+				out = append(out, deferredAsset{path: p, tier: tier, optional: true})
 			}
-			seen[p] = true
-			out = append(out, deferredAssetAssign{
-				path:     p,
-				tier:     tier,
-				assign:   func(g *Game, img *ebiten.Image) { tilesetImageCache[p] = img },
-				optional: true,
-			})
 		}
 	}
 	return out
@@ -196,8 +185,12 @@ func (g *Game) applyHeavyMsg(item decodedHeavyAsset) {
 			}
 			return
 		}
-		if item.assign != nil {
-			item.assign(g, ebiten.NewImageFromImage(item.img))
+		switch {
+		case item.img == nil:
+		case item.asset.slot != nil:
+			*item.asset.slot = ebiten.NewImageFromImage(item.img)
+		default:
+			gameImages.put(item.asset.path, item.img)
 		}
 	}
 }
@@ -230,62 +223,43 @@ func (g *Game) onTierReady(tier assetTier) {
 		g.Audio.Prewarm(prioTierBase+int(assetTierRest), bgmBattleNormal, bgmVictoryIntro, bgmVictoryLoop, bgmGameOver)
 	case assetTierRest:
 		// まだ用意していないボスの画像も、ほかが全部終わった後に読んでおく。
-		all := make([]int, len(g.BossImgs))
+		all := make([]int, bossCount)
 		for i := range all {
 			all[i] = i
 		}
-		g.prepareBossImages(all, prioAudioPrefetch)
+		prepareBossImages(all, prioAudioPrefetch)
 	}
 }
 
-// bossImageAsset はボス1体分の画像1枚と、その格納先。
-type bossImageAsset struct {
-	path string
-	slot **ebiten.Image
+// battlerImagePaths は敵1体の戦闘の絵・行動順のアイコン・大きいアイコンの場所。
+func battlerImagePaths(evType, name string) [3]string {
+	base := "assets/images/battle/enemies/" + name
+	if strings.HasPrefix(evType, "boss_") {
+		base = "assets/images/battle/bosses/" + evType
+	}
+	return [3]string{base + ".png", base + "_icon.png", base + "_icon_large.png"}
 }
 
-// bossImageAssets はボス(BossImgs等の添字idx)の戦闘で使う画像の一覧を返す。
-// ボスの画像は段階読み込みに入れず、そのボスがいるマップのロード地点や、
-// ボス戦が始まる会話の開始時点で、ボスごとに読み込む。こうしておくと、
-// ボスを増やしてもロード地点の待ちはそのマップにいるボスの分しか増えない。
-func (g *Game) bossImageAssets(idx int) []bossImageAsset {
-	if idx < 0 || idx >= len(g.BossImgs) {
-		return nil
+// bossImagePaths はボス(0から数えた番号idx)の戦闘で使う画像(専用の戦闘背景が
+// あればそれも)の場所。
+func bossImagePaths(idx int) []string {
+	evType := fmt.Sprintf("boss_%d", idx+1)
+	images := battlerImagePaths(evType, "")
+	paths := images[:]
+	if key, ok := bossBattleBgKey(idx); ok {
+		paths = append(paths, battleBgImagePath(key))
 	}
-	n := idx + 1
-	return []bossImageAsset{
-		{fmt.Sprintf("assets/images/battle/bosses/boss_%d.png", n), &g.BossImgs[idx]},
-		{fmt.Sprintf("assets/images/battle/bosses/boss_%d_icon.png", n), &g.BossIconImgs[idx]},
-		{fmt.Sprintf("assets/images/battle/bosses/boss_%d_icon_large.png", n), &g.BossIconLargeImgs[idx]},
-	}
+	return paths
 }
 
-// prepareBossImages はbossesのボスの画像(専用の戦闘背景があればそれも)のうち、
-// まだのものを優先度prioで裏でデコードし始め、全部終わって(成功・失敗
-// どちらでも)いるかを返す。デコード中のものを、より高い優先度で頼み直すと
-// 取得の順番が繰り上がる。
-func (g *Game) prepareBossImages(bosses []int, prio int) bool {
+// prepareBossImages はbossesのボスの画像の、gameImages.prepare。ボスの画像は段階
+// 読み込みに入れず、そのボスがいるマップのロード地点や、ボス戦が始まる会話の開始
+// 時点で、ボスごとに読み込む。こうしておくと、ボスを増やしてもロード地点の待ちは
+// そのマップにいるボスの分しか増えない。
+func prepareBossImages(bosses []int, prio int) bool {
 	ready := true
 	for _, idx := range bosses {
-		if key, ok := bossBattleBgKey(idx); ok && !g.prepareBattleBgs([]string{key}, prio) {
-			ready = false
-		}
-		for _, a := range g.bossImageAssets(idx) {
-			if *a.slot != nil || g.asyncImageFailed[a.path] {
-				continue
-			}
-			ready = false
-			if g.asyncImagePending[a.path] {
-				assetStore.request(a.path, prio)
-				continue
-			}
-			path, slot := a.path, a.slot
-			g.decodeImageAsync(path, prio, func(img *ebiten.Image) {
-				if *slot == nil {
-					*slot = img
-				}
-			}, nil)
-		}
+		ready = gameImages.prepare(prio, bossImagePaths(idx)...) && ready
 	}
 	return ready
 }
@@ -300,92 +274,77 @@ func (g *Game) prewarmSE() {
 	g.Audio.Prewarm(prioSoon, paths...)
 }
 
-// deferredAssetAssignments はバックグラウンドで読み込む画像の一覧と、
-// 読み込み段階、読み込み後にGameのどのフィールドへ入れるかを返す。
-func deferredAssetAssignments() []deferredAssetAssign {
-	var a []deferredAssetAssign
-	add := func(tier assetTier, path string, assign func(*Game, *ebiten.Image)) {
-		a = append(a, deferredAssetAssign{path: path, tier: tier, assign: assign})
+// deferredAssets はバックグラウンドで読み込む画像の一覧(タイルセットのほか)を返す。
+// ボスの画像は入れず、ボスごとに必要になった時点で読み込む(prepareBossImages)。
+func (g *Game) deferredAssets() []deferredAsset {
+	var list []deferredAsset
+	tier := assetTierField
+	add := func(path string, slot **ebiten.Image) {
+		list = append(list, deferredAsset{path: path, tier: tier, slot: slot})
 	}
 
 	// ---- フィールド段階: 歩く・会話・メニュー ----
-	add(assetTierField, "assets/images/field/characters/player_walk.png", func(g *Game, img *ebiten.Image) { g.SpriteSheet = img })
-	for i := range bossCount {
-		add(assetTierField, fmt.Sprintf("assets/images/field/characters/boss_field_%d.png", i+1), func(g *Game, img *ebiten.Image) { g.BossSpriteSheets[i] = img })
+	add("assets/images/field/characters/player_walk.png", &g.SpriteSheet)
+	for i := range g.BossSpriteSheets {
+		add(fmt.Sprintf("assets/images/field/characters/boss_field_%d.png", i+1), &g.BossSpriteSheets[i])
 	}
-	add(assetTierField, "assets/images/field/ui/map_name_banner.png", func(g *Game, img *ebiten.Image) { g.MapNameBannerImg = img })
-	add(assetTierField, "assets/images/talk/window.png", func(g *Game, img *ebiten.Image) { g.WindowImg = img })
-	add(assetTierField, "assets/images/talk/log_entry_box.png", func(g *Game, img *ebiten.Image) { g.LogEntryImg = img })
-	add(assetTierField, "assets/images/field/ui/examine_prompt.png", func(g *Game, img *ebiten.Image) { g.ExamineIconImg = img })
-	add(assetTierField, "assets/images/menu/ui/minimap_player.png", func(g *Game, img *ebiten.Image) { g.MinimapPlayerIconImg = img })
-	add(assetTierField, "assets/images/menu/ui/minimap_objective.png", func(g *Game, img *ebiten.Image) { g.MinimapObjectiveIconImg = img })
-	add(assetTierField, "assets/images/field/objects/chest.png", func(g *Game, img *ebiten.Image) { g.ChestImg = img })
-	add(assetTierField, "assets/images/field/objects/key_chest.png", func(g *Game, img *ebiten.Image) { g.KeyChestImg = img })
-	add(assetTierField, "assets/images/field/objects/locked_wall.png", func(g *Game, img *ebiten.Image) { g.LockedWallImg = img })
-	add(assetTierField, "assets/images/field/objects/lever.png", func(g *Game, img *ebiten.Image) { g.LeverImg = img })
-	add(assetTierField, "assets/images/field/objects/push_block.png", func(g *Game, img *ebiten.Image) { g.BlockImg = img })
-	add(assetTierField, "assets/images/field/objects/push_block_spot.png", func(g *Game, img *ebiten.Image) { g.BlockSpotImg = img })
-	add(assetTierField, "assets/images/field/objects/block_door.png", func(g *Game, img *ebiten.Image) { g.BlockDoorImg = img })
+	add("assets/images/field/ui/map_name_banner.png", &g.MapNameBannerImg)
+	add("assets/images/talk/window.png", &g.WindowImg)
+	add("assets/images/talk/log_entry_box.png", &g.LogEntryImg)
+	add("assets/images/field/ui/examine_prompt.png", &g.ExamineIconImg)
+	add("assets/images/menu/ui/minimap_player.png", &g.MinimapPlayerIconImg)
+	add("assets/images/menu/ui/minimap_objective.png", &g.MinimapObjectiveIconImg)
+	add("assets/images/field/objects/chest.png", &g.ChestImg)
+	add("assets/images/field/objects/key_chest.png", &g.KeyChestImg)
+	add("assets/images/field/objects/locked_wall.png", &g.LockedWallImg)
+	add("assets/images/field/objects/lever.png", &g.LeverImg)
+	add("assets/images/field/objects/push_block.png", &g.BlockImg)
+	add("assets/images/field/objects/push_block_spot.png", &g.BlockSpotImg)
+	add("assets/images/field/objects/block_door.png", &g.BlockDoorImg)
 
-	for i, bossName := range BossNames {
-		add(assetTierField, fmt.Sprintf("assets/images/talk/portraits/chara_boss_%d.png", i+1), func(g *Game, img *ebiten.Image) { g.CharaImgs[bossName] = img })
-	}
-	for i := range partySize {
-		playerName := PlayerNames[i]
-		add(assetTierField, fmt.Sprintf("assets/images/talk/portraits/chara_player_%d.png", i+1), func(g *Game, img *ebiten.Image) { g.CharaImgs[playerName] = img })
+	for _, name := range slices.Concat(BossNames[:], PlayerNames[:]) {
+		_, portrait := charaImagePaths(name)
+		add(portrait, nil)
 	}
 
-	add(assetTierField, "assets/images/menu/ui/menu_bg.png", func(g *Game, img *ebiten.Image) { g.MenuBgImg = img })
-	add(assetTierField, "assets/images/menu/ui/caster_mark.png", func(g *Game, img *ebiten.Image) { g.MenuCasterMarkImg = img })
-	add(assetTierField, "assets/images/menu/ui/caster_select.png", func(g *Game, img *ebiten.Image) { g.MenuCasterSelectImg = img })
-	add(assetTierField, "assets/images/menu/ui/skill_lock.png", func(g *Game, img *ebiten.Image) { g.SkillLockImg = img })
+	add("assets/images/menu/ui/menu_bg.png", &g.MenuBgImg)
+	add("assets/images/menu/ui/caster_mark.png", &g.MenuCasterMarkImg)
+	add("assets/images/menu/ui/caster_select.png", &g.MenuCasterSelectImg)
+	add("assets/images/menu/ui/skill_lock.png", &g.SkillLockImg)
 	for i := range partySize {
-		add(assetTierField, fmt.Sprintf("assets/images/menu/party/player_icon_%d.png", i+1), func(g *Game, img *ebiten.Image) { g.PartyIconImgs[i] = img })
+		add(fmt.Sprintf("assets/images/menu/party/player_icon_%d.png", i+1), &g.PartyIconImgs[i])
 	}
 	for i := range partySize {
-		add(assetTierField, fmt.Sprintf("assets/images/menu/party/player_status_%d.png", i+1), func(g *Game, img *ebiten.Image) { g.StatusPortraitImgs[i] = img })
+		add(fmt.Sprintf("assets/images/menu/party/player_status_%d.png", i+1), &g.StatusPortraitImgs[i])
 	}
-	add(assetTierField, "assets/images/menu/ui/save_slot_selected.png", func(g *Game, img *ebiten.Image) { g.SaveThumbFrameSelImg = img })
-	add(assetTierField, "assets/images/menu/ui/save_slot.png", func(g *Game, img *ebiten.Image) { g.SaveThumbFrameImg = img })
+	add("assets/images/menu/ui/save_slot_selected.png", &g.SaveThumbFrameSelImg)
+	add("assets/images/menu/ui/save_slot.png", &g.SaveThumbFrameImg)
 
 	// ---- 戦闘段階 ----
-
-	// ボスの画像は段階に入れず、ボスごとに必要になった時点で読み込む
-	// (bossImageAssets / prepareBossImages)。
-
+	tier = assetTierBattle
 	for _, enemy := range EnemyDatabase {
-		name := enemy.Name
-		add(assetTierBattle, fmt.Sprintf("assets/images/battle/enemies/%s.png", name), func(g *Game, img *ebiten.Image) { g.EnemyImgs[name] = img })
-		add(assetTierBattle, fmt.Sprintf("assets/images/battle/enemies/%s_icon.png", name), func(g *Game, img *ebiten.Image) { g.EnemyIconImgs[name] = img })
-		add(assetTierBattle, fmt.Sprintf("assets/images/battle/enemies/%s_icon_large.png", name), func(g *Game, img *ebiten.Image) { g.EnemyIconLargeImgs[name] = img })
+		for _, p := range battlerImagePaths("enemy", enemy.Name) {
+			add(p, nil)
+		}
 	}
-
 	for i := range partySize {
-		add(assetTierBattle, fmt.Sprintf("assets/images/battle/players/player_attack_%d.png", i+1), func(g *Game, img *ebiten.Image) { g.PlayerAttackSprites[i] = img })
+		add(fmt.Sprintf("assets/images/battle/players/player_attack_%d.png", i+1), &g.PlayerAttackSprites[i])
 	}
-
 	for i := range partySize {
-		add(assetTierBattle, fmt.Sprintf("assets/images/battle/timeline/timeline_p%d.png", i+1), func(g *Game, img *ebiten.Image) { g.TimelineIcons[i] = img })
-		add(assetTierBattle, fmt.Sprintf("assets/images/battle/timeline/timeline_p%d_large.png", i+1), func(g *Game, img *ebiten.Image) { g.TimelineIconsLarge[i] = img })
+		add(fmt.Sprintf("assets/images/battle/timeline/timeline_p%d.png", i+1), &g.TimelineIcons[i])
+		add(fmt.Sprintf("assets/images/battle/timeline/timeline_p%d_large.png", i+1), &g.TimelineIconsLarge[i])
 	}
-
-	add(assetTierBattle, "assets/images/battle/timeline/timeline_bar.png", func(g *Game, img *ebiten.Image) { g.TimelineBarImg = img })
-	add(assetTierBattle, "assets/images/battle/ui/gauge.png", func(g *Game, img *ebiten.Image) { g.GaugeImg = img })
-	add(assetTierBattle, "assets/images/battle/timeline/goal.png", func(g *Game, img *ebiten.Image) { g.GoalImg = img })
-	add(assetTierBattle, "assets/images/battle/timeline/timeline_bar_vertical.png", func(g *Game, img *ebiten.Image) { g.TimelineBarVertImg = img })
-
-	// statIconFileTags gives the assets/images/battle/stat_icons/stat_<tag>_{up,down}.png
-	// filename fragment for each StatKind (StatAtk, StatMat, StatDef,
-	// StatMdf in that order).
-	statIconFileTags := [statKindCount]string{"atk", "mat", "def", "mdf"}
-	for stat, tag := range statIconFileTags {
-		add(assetTierBattle, fmt.Sprintf("assets/images/battle/stat_icons/stat_%s_up.png", tag), func(g *Game, img *ebiten.Image) { g.StatIconUpImgs[stat] = img })
-		add(assetTierBattle, fmt.Sprintf("assets/images/battle/stat_icons/stat_%s_down.png", tag), func(g *Game, img *ebiten.Image) { g.StatIconDownImgs[stat] = img })
+	add("assets/images/battle/timeline/timeline_bar.png", &g.TimelineBarImg)
+	add("assets/images/battle/ui/gauge.png", &g.GaugeImg)
+	add("assets/images/battle/timeline/goal.png", &g.GoalImg)
+	add("assets/images/battle/timeline/timeline_bar_vertical.png", &g.TimelineBarVertImg)
+	for stat, tag := range [statKindCount]string{StatAtk: "atk", StatMat: "mat", StatDef: "def", StatMdf: "mdf"} {
+		add(fmt.Sprintf("assets/images/battle/stat_icons/stat_%s_up.png", tag), &g.StatIconUpImgs[stat])
+		add(fmt.Sprintf("assets/images/battle/stat_icons/stat_%s_down.png", tag), &g.StatIconDownImgs[stat])
 	}
+	add("assets/images/battle/ui/name_normal.png", &g.NameImg)
+	add("assets/images/battle/ui/name_myturn.png", &g.NameMyTurnImg)
+	add("assets/images/battle/ui/name_dead.png", &g.NameDeadImg)
 
-	add(assetTierBattle, "assets/images/battle/ui/name_normal.png", func(g *Game, img *ebiten.Image) { g.NameImg = img })
-	add(assetTierBattle, "assets/images/battle/ui/name_myturn.png", func(g *Game, img *ebiten.Image) { g.NameMyTurnImg = img })
-	add(assetTierBattle, "assets/images/battle/ui/name_dead.png", func(g *Game, img *ebiten.Image) { g.NameDeadImg = img })
-
-	return a
+	return list
 }

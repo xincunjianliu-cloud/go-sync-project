@@ -252,7 +252,7 @@ func TestMessageTextFits(t *testing.T) {
 				}
 			}
 			if str, ok := v["text"].(string); ok && v["speaker"] != systemSpeaker {
-				lines := wrapMapBubbleText(str, face, msgTextMaxWidth)
+				lines := wrapText(str, face, msgTextMaxWidth)
 				if len(lines) > msgMaxLines {
 					t.Errorf("%s: 折り返すと%d行になり、最後まで表示されない: %q", where, len(lines), str)
 				}

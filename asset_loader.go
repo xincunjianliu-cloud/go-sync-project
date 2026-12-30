@@ -12,8 +12,8 @@ const (
 	// prioUrgent は今まさに処理が止まって待っているアセット
 	// （loadAssetBytesCachedでの同期読み込みなど）。
 	prioUrgent = iota
-	// prioSoon はもうすぐ使うと分かっているアセット（これから始まる会話の
-	// 立ち絵、タイトルBGMなど）。
+	// prioSoon はもうすぐ使うと分かっているアセット(これから始まる会話の
+	// 立ち絵、タイトルのBGMなど)。
 	prioSoon
 	// prioTierBase+tier は段階読み込み(assetTier)の各段階。
 	prioTierBase

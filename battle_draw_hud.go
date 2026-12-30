@@ -64,9 +64,9 @@ func (s *BattleScene) drawTimeline(screen *ebiten.Image) {
 				continue
 			}
 			if icon.large {
-				img = s.game.GetEnemyTimelineIconLarge(s.enemyType, e.Name)
+				img = e.IconLarge
 			} else {
-				img = s.game.GetEnemyTimelineIcon(s.enemyType, e.Name)
+				img = e.Icon
 			}
 		} else if icon.large {
 			img = s.game.TimelineIconsLarge[actor]

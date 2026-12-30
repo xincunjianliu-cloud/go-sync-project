@@ -462,10 +462,11 @@ func (s *FieldScene) updateWalk(dt float64) Scene {
 	if isDashTogglePressed() {
 		s.game.IsDashing = !s.game.IsDashing
 	}
-	s.isDashingNow = s.game.IsDashing || s.touchStickDash()
+	// ブロックを押している間はダッシュしない。
+	s.isDashingNow = s.pushingBlock == nil && (s.game.IsDashing || s.touchStickDash())
 
 	perFrame := s.playerCfg.MoveSpeed * dt
-	if s.isDashingNow && s.pushingBlock == nil {
+	if s.isDashingNow {
 		perFrame *= s.playerCfg.DashSpeedMultiplier
 	}
 	prevDir := s.dir
@@ -500,6 +501,9 @@ func (s *FieldScene) updateWalk(dt float64) Scene {
 	}
 
 	if isFieldMenuOpenKeyPressed() || fieldTouchMenuPressed() {
+		if s.blockStepActive { // マスの途中のままセーブしないように、動かし終える
+			s.finishBlockStep()
+		}
 		s.game.Audio.PlaySEByKey("menu_open")
 		s.requestAutoSave()
 		s.updateAutoSave(0)
@@ -551,7 +555,7 @@ func (s *FieldScene) updateWalk(dt float64) Scene {
 		}
 	}
 
-	if movedDist > 0 {
+	if movedDist > 0 && s.pushingBlock == nil {
 		s.updateEncounter(movedDist, enemyZone, zoneEnemies)
 	}
 	return s

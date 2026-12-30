@@ -9,7 +9,7 @@ import (
 // ハイライト枠に重ならず、画面にも収まる。
 func TestBattleTutorialCommandsPageFits(t *testing.T) {
 	s := newAutoTestBattle(t, "enemy")
-	body := battleTutorialBody(battleTutorialKindBasics, battleTutorialPageCommands)
+	body := battleTutorialBodies[battleTutorialKindBasics][battleTutorialPageCommands]
 	for _, label := range []string{"たたかう：", "スキル：", "アイテム：", "たいき：", "にげる："} {
 		if !strings.Contains(body, label) {
 			t.Errorf("コマンドの説明に %q が無い", label)
@@ -21,7 +21,7 @@ func TestBattleTutorialCommandsPageFits(t *testing.T) {
 		t.Fatal("コマンドのページに枠が無い")
 	}
 	face := gameWithFont(t).FontFace(24)
-	spacing := tutorialBodyLineSpacing(face)
+	spacing := textHeight(face) + tutorialBodyLineGap
 	lines := strings.Split(body, "\n")
 	x, y := tutorialBodyOrigin(box, lines, face, spacing)
 	bottom := y + float64(len(lines))*spacing

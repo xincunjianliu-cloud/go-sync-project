@@ -98,17 +98,12 @@ const drawAllTargetRowBoxH = 40.0
 // (パーティの名前より少し大きい)。キーの表示はctrlLabelFontSizeのまま。
 const menuAllTargetLabelFontSize = 24.0
 
-// drawAllTargetRowBoxTopAbove は、箱の上端が行の基準の高さ(5人目の段の位置)より
-// どれだけ上か。箱を縦に大きくしても上端はここで止め、下にだけ伸ばす。
-const drawAllTargetRowBoxTopAbove = 15.0
+// drawAllTargetRowBoxY は箱の上端。4人の段の下に置く。
+const drawAllTargetRowBoxY = menuStatusStartY + partySize*menuStatusSpacingY - 21.0
 
 // drawAllTargetRowBoxW is the menu "全体" box's width (the icon-to-bar span
 // it's centered on is 220 wide).
 const drawAllTargetRowBoxW = 180.0
-
-// drawAllTargetRowYOffset raises the menu "全体" row above its default spot
-// (the slot a 5th party row would take); smaller values move it down.
-const drawAllTargetRowYOffset = 6.0
 
 // allTargetRowBox returns the menu "全体" box (also used by the 全快 button,
 // which takes the same slot while the "全体" row is hidden), centered on the
@@ -119,7 +114,7 @@ func (m *MenuScene) allTargetRowBox() tapRect {
 	centerX := menuStatusOffsetX + (menuStatusIconOffsetX-iconW+statusBlockW)/2
 	return tapRect{
 		x: centerX - drawAllTargetRowBoxW/2,
-		y: menuStatusStartY + partySize*menuStatusSpacingY - drawAllTargetRowYOffset - drawAllTargetRowBoxTopAbove,
+		y: drawAllTargetRowBoxY,
 		w: drawAllTargetRowBoxW,
 		h: drawAllTargetRowBoxH,
 	}

@@ -83,7 +83,7 @@ func (s *BattleScene) rollSkillDamage(actor int, data SkillLevelData, isAll bool
 	if power <= 0 {
 		return 0
 	}
-	s.forceCrit = data.CritVsDefDown && DebuffPercent(s.enemies[targetSlot].Debuffs, StatDef) > 0
+	s.forceCrit = data.CritVsDefDown && s.enemies[targetSlot].defLowered()
 	return s.enemyDamageTaken(targetSlot, s.rollDamage(atk, power, def, mult, s.game.PlayerLuck[actor]))
 }
 
@@ -93,11 +93,10 @@ func (s *BattleScene) skillDamageInputs(actor int, data SkillLevelData, isAll bo
 	power = float64(data.powerAt(s.tgLevel(), isAll))
 	if data.usesPhysical() {
 		atk = float64(s.effectiveAtk(actor))
-		def = float64(s.effectiveEnemyDef(targetSlot, false))
 	} else {
 		atk = float64(s.effectiveMagicAtk(actor))
-		def = float64(s.effectiveEnemyDef(targetSlot, true))
 	}
+	def = float64(s.effectiveEnemyDef(targetSlot, !data.usesPhysical()))
 	return atk, power, def, elementalDamageMultiplier(data.Element, s.enemies[targetSlot].ElementResist)
 }
 
@@ -156,19 +155,40 @@ func (s *BattleScene) skillHealAmount(actor int, data SkillLevelData, isAll bool
 }
 
 func (s *BattleScene) effectiveAtk(actor int) int {
-	return s.applyPlayerStatMods(actor, StatAtk, s.game.PlayerAtk[actor])
+	return modifiedStat(s.game.PlayerAtk[actor], s.PlayerMods[actor], StatAtk)
 }
 
 func (s *BattleScene) effectiveMagicAtk(actor int) int {
-	return s.applyPlayerStatMods(actor, StatMat, s.game.PlayerMagicAtk[actor])
+	return modifiedStat(s.game.PlayerMagicAtk[actor], s.PlayerMods[actor], StatMat)
 }
 
-// applyPlayerStatMods applies party member actor's buffs and debuffs on
-// stat to base.
-func (s *BattleScene) applyPlayerStatMods(actor int, stat StatKind, base int) int {
-	down := DebuffPercent(s.PlayerDebuffs[actor], stat)
-	up := BuffPercent(s.PlayerBuffs[actor], stat)
-	return modifiedStat(base, up, down)
+func (s *BattleScene) effectivePlayerDef(target int, magic bool) int {
+	if magic {
+		return modifiedStat(s.game.PlayerMagicDef[target], s.PlayerMods[target], StatMdf)
+	}
+	return modifiedStat(s.game.PlayerDef[target], s.PlayerMods[target], StatDef)
+}
+
+func (s *BattleScene) effectiveEnemyAtk(slot int, magic bool) int {
+	e := &s.enemies[slot]
+	if magic {
+		return modifiedStat(e.MagicAtk, e.Mods, StatMat)
+	}
+	return modifiedStat(e.PhysAtk, e.Mods, StatAtk)
+}
+
+func (s *BattleScene) effectiveEnemyDef(slot int, magic bool) int {
+	e := &s.enemies[slot]
+	if magic {
+		return modifiedStat(e.MagicDef, e.Mods, StatMdf)
+	}
+	return modifiedStat(e.Def, e.Mods, StatDef)
+}
+
+// defLowered は、物理防御を下げる効果がかかっているか(CritVsDefDown の技が必ず会心になる)。
+func (e *EnemyUnit) defLowered() bool {
+	_, down := statChange(e.Mods, StatDef, 0)
+	return down > 0
 }
 
 // tgLevel is the synergy gauge level (1-5) as shown to the player.
@@ -189,66 +209,22 @@ func (s *BattleScene) reduceAtb(targetIsEnemy bool, targetIdx int, amount float6
 	s.placeOnTimeline(actor, s.atbGauge[actor]-amount)
 }
 
-func (s *BattleScene) effectiveEnemyDef(slot int, magic bool) int {
-	e := &s.enemies[slot]
-	if magic {
-		return e.applyStatMods(StatMdf, e.MagicDef)
-	}
-	return e.applyStatMods(StatDef, e.Def)
-}
-
-// applyStatMods applies the enemy's buffs and debuffs on stat to base.
-func (e *EnemyUnit) applyStatMods(stat StatKind, base int) int {
-	down := DebuffPercent(e.Debuffs, stat)
-	up := BuffPercent(e.Buffs, stat)
-	return modifiedStat(base, up, down)
-}
-
-func (s *BattleScene) effectiveEnemyAtk(slot int, magic bool) int {
-	e := &s.enemies[slot]
-	if magic {
-		return e.applyStatMods(StatMat, e.MagicAtk)
-	}
-	return e.applyStatMods(StatAtk, e.PhysAtk)
-}
-
-func (s *BattleScene) effectivePlayerDef(target int, magic bool) int {
-	if magic {
-		return s.applyPlayerStatMods(target, StatMdf, s.game.PlayerMagicDef[target])
-	}
-	return s.applyPlayerStatMods(target, StatDef, s.game.PlayerDef[target])
-}
-
 // applySkillEffects applies the effects that follow the skill's own target to
 // that target. applyExtraEffects does the rest.
 func (s *BattleScene) applySkillEffects(effects []SkillEffect, targetIsEnemy bool, targetIdx int, isAll bool) {
 	for _, e := range effects {
-		stats, isBuff, ok := effectStats(e.Type)
-		if !ok || e.To != EffectToTarget {
+		if e.To != EffectToTarget {
 			continue
 		}
 		percent := e.Percent
 		if isAll && e.PercentAll > 0 {
 			percent = e.PercentAll
 		}
-		if targetIsEnemy {
-			if isBuff {
-				continue
-			}
-			for _, st := range stats {
-				s.enemies[targetIdx].Debuffs = append(s.enemies[targetIdx].Debuffs,
-					Debuff{Type: st, Percent: percent, Seconds: e.Seconds})
-			}
-			continue
-		}
-		for _, st := range stats {
-			if isBuff {
-				s.PlayerBuffs[targetIdx] = append(s.PlayerBuffs[targetIdx],
-					Buff{Type: st, Percent: percent, Seconds: e.Seconds})
-			} else {
-				s.PlayerDebuffs[targetIdx] = append(s.PlayerDebuffs[targetIdx],
-					Debuff{Type: st, Percent: percent, Seconds: e.Seconds})
-			}
+		switch {
+		case !targetIsEnemy:
+			e.addTo(&s.PlayerMods[targetIdx], percent, false)
+		case !effectStats[e.Type].raises: // 味方の技で敵の能力は上がらない
+			e.addTo(&s.enemies[targetIdx].Mods, percent, false)
 		}
 	}
 }
@@ -283,15 +259,13 @@ func (s *BattleScene) applyExtraEffects(effects []SkillEffect, user int) {
 // timeline itself is moving.
 func (s *BattleScene) tickTimedStatus(dt float64) {
 	for i := range partySize {
-		s.PlayerBuffs[i] = TickBuffSeconds(s.PlayerBuffs[i], dt)
-		s.PlayerDebuffs[i] = TickDebuffSeconds(s.PlayerDebuffs[i], dt)
+		s.PlayerMods[i] = tickStatMods(s.PlayerMods[i], dt)
 		s.counterTimer[i] = max(s.counterTimer[i]-dt, 0)
 		s.sealTimer[i] = max(s.sealTimer[i]-dt, 0)
 	}
 	for i := range s.enemies {
 		e := &s.enemies[i]
-		e.Buffs = TickBuffSeconds(e.Buffs, dt)
-		e.Debuffs = TickDebuffSeconds(e.Debuffs, dt)
+		e.Mods = tickStatMods(e.Mods, dt)
 		e.CounterTimer = max(e.CounterTimer-dt, 0)
 		e.InvincibleTimer = max(e.InvincibleTimer-dt, 0)
 	}

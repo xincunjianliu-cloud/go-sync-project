@@ -65,20 +65,20 @@ func TestUpgradeSkillStatBonusSurvivesLevelUp(t *testing.T) {
 }
 
 func TestTimedAndCoverBuffTicking(t *testing.T) {
-	list := []Buff{
-		{Type: StatDef, Percent: 20, Seconds: 5},
-		{Type: StatMdf, Percent: 30, Cover: true},
+	list := []StatMod{
+		{Stat: StatDef, Percent: 20, Seconds: 5},
+		{Stat: StatMdf, Percent: 30, Cover: true},
 	}
-	list = TickBuffSeconds(list, 4.9)
+	list = tickStatMods(list, 4.9)
 	if len(list) != 2 {
 		t.Fatalf("timed buff expired early")
 	}
-	list = TickBuffSeconds(list, 0.2)
+	list = tickStatMods(list, 0.2)
 	if len(list) != 1 || !list[0].Cover {
 		t.Fatalf("after 5.1s want only the cover buff, got %+v", list)
 	}
-	if len(withoutCoverBuffs(list)) != 0 {
-		t.Fatalf("withoutCoverBuffs kept a cover buff")
+	if len(withoutCover(list)) != 0 {
+		t.Fatalf("withoutCover kept a cover buff")
 	}
 }
 

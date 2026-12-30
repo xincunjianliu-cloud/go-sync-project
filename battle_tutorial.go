@@ -39,8 +39,7 @@ func nextBattleTutorialKind(game *Game) int {
 	}
 }
 
-// battleTutorialPageIntro/Status/MP/HP/Timeline/Commands/Conclusion are the
-// basics tutorial's page indices, in the order they're shown.
+// 「バトルの基本」のページ。出す順。
 const (
 	battleTutorialPageIntro = iota
 	battleTutorialPageStatus
@@ -51,105 +50,61 @@ const (
 	battleTutorialPageConclusion
 )
 
-// battleTutorialGaugePageIntro/WhatIsIt/FillRule/AttackBoost/RewindUnlock/
-// RewindEffect/RewindActionBoost/Conclusion are the gauge tutorial's page
-// indices, in the order they're shown.
+// 「バトルの基本2」(ゲージ)のページのうち、見せ方がほかと違うもの。
 const (
-	battleTutorialGaugePageIntro = iota
-	battleTutorialGaugePageWhatIsIt
-	battleTutorialGaugePageFillRule
-	battleTutorialGaugePageAttackBoost
-	battleTutorialGaugePageRewindUnlock
-	battleTutorialGaugePageRewindEffect
-	battleTutorialGaugePageRewindActionBoost
-	battleTutorialGaugePageConclusion
+	battleTutorialGaugePageIntro        = 0
+	battleTutorialGaugePageRewindUnlock = 4
 )
 
-func battleTutorialPageCountFor(kind int) int {
-	switch kind {
-	case battleTutorialKindBasics:
-		return battleTutorialPageConclusion + 1
-	case battleTutorialKindGauge:
-		return battleTutorialGaugePageConclusion + 1
-	default:
-		return 0
-	}
+var battleTutorialTitles = [...]string{
+	battleTutorialKindBasics: "バトルの基本",
+	battleTutorialKindGauge:  "バトルの基本2",
 }
 
-func battleTutorialHeadline(kind int) string {
-	if kind == battleTutorialKindGauge {
-		return "バトルの基本2"
-	}
-	return "バトルの基本"
-}
-
-// battleTutorialBody returns the page's dialogue text, drawn as a single
-// text block below the title (or beside it on the intro page).
-func battleTutorialBody(kind, page int) string {
-	if kind == battleTutorialKindGauge {
-		switch page {
-		case battleTutorialGaugePageIntro:
-			return "新しいバトル要素が解禁されました。"
-		case battleTutorialGaugePageWhatIsIt:
-			return "それは、このゲージです。"
-		case battleTutorialGaugePageFillRule:
-			return "行動するたびにこのゲージがたまり、\n" +
-				"最大でレベル5まで上がります。"
-		case battleTutorialGaugePageAttackBoost:
-			return "ゲージのレベルが上がるごとに、\n" +
-				"パーティ全体の攻撃力も上昇します。"
-		case battleTutorialGaugePageRewindUnlock:
-			return "ゲージを最大までためると、\n" +
-				"時間を巻き戻せるようになります。"
-		case battleTutorialGaugePageRewindEffect:
-			return "巻き戻すとゲージは0になりますが、\n" +
-				"敵の直前の攻撃をなかったことにできます。"
-		case battleTutorialGaugePageRewindActionBoost:
-			return "さらに、時間の歪みの影響で、\n" +
-				"一定時間パーティの行動回数が2倍になります。"
-		default:
-			return "ここぞという場面で、\n" +
-				"ぜひ使ってみてください。"
-		}
-	}
-
-	switch page {
-	case battleTutorialPageIntro:
-		return "ここではバトルのルールを説明します。"
-	case battleTutorialPageHP:
-		return "操作キャラクター全員のHPが0になると\n" +
-			"ゲームオーバーになります。\n" +
-			"アイテムやスキルを使って戦いましょう。"
-	case battleTutorialPageStatus:
-		return "ここは操作キャラクターの状態を表示する場所です。\n" +
+// battleTutorialBodies は、種類ごとの、各ページの本文。
+var battleTutorialBodies = [...][]string{
+	battleTutorialKindBasics: {
+		battleTutorialPageIntro: "ここではバトルのルールを説明します。",
+		battleTutorialPageStatus: "ここは操作キャラクターの状態を表示する場所です。\n" +
 			"緑のゲージはHPで、0になるとそのキャラクターは\n" +
-			"戦闘不能になります。"
-	case battleTutorialPageMP:
-		return "下の青いゲージはMPです。\n" +
-			"スキルを使うときに消費します。"
-	case battleTutorialPageCommands:
-		return "操作キャラクターが行動できるようになったら、\n" +
+			"戦闘不能になります。",
+		battleTutorialPageMP: "下の青いゲージはMPです。\n" +
+			"スキルを使うときに消費します。",
+		battleTutorialPageHP: "操作キャラクター全員のHPが0になると\n" +
+			"ゲームオーバーになります。\n" +
+			"アイテムやスキルを使って戦いましょう。",
+		battleTutorialPageTimeline: "ここはタイムラインです。\n" +
+			"操作キャラクターのアイコンが一番右に\n" +
+			"着くと、行動できるようになります。",
+		battleTutorialPageCommands: "操作キャラクターが行動できるようになったら、\n" +
 			"ここでコマンドを選びます。\n\n" +
 			"たたかう：ふつうの攻撃\n" +
 			"スキル：MPを消費して特殊な行動\n" +
 			"アイテム：仲間の回復などに使う道具\n" +
 			"たいき：4人全員が待機すると大ダメージ\n" +
-			"にげる：戦闘から逃げる"
-	case battleTutorialPageTimeline:
-		return "ここはタイムラインです。\n" +
-			"操作キャラクターのアイコンが一番右に\n" +
-			"着くと、行動できるようになります。"
-	default:
-		return "バトルの基本は以上です。\n" +
-			"あとは実際に戦って慣れていきましょう。がんばって！"
-	}
+			"にげる：戦闘から逃げる",
+		battleTutorialPageConclusion: "バトルの基本は以上です。\n" +
+			"あとは実際に戦って慣れていきましょう。がんばって！",
+	},
+	battleTutorialKindGauge: {
+		battleTutorialGaugePageIntro: "新しいバトル要素が解禁されました。",
+		"それは、このゲージです。",
+		"行動するたびにこのゲージがたまり、\n" +
+			"最大でレベル5まで上がります。",
+		"ゲージのレベルが上がるごとに、\n" +
+			"パーティ全体の攻撃力も上昇します。",
+		battleTutorialGaugePageRewindUnlock: "ゲージを最大までためると、\n" +
+			"時間を巻き戻せるようになります。",
+		"巻き戻すとゲージは0になりますが、\n" +
+			"敵の直前の攻撃をなかったことにできます。",
+		"さらに、時間の歪みの影響で、\n" +
+			"一定時間パーティの行動回数が2倍になります。",
+		"ここぞという場面で、\n" +
+			"ぜひ使ってみてください。",
+	},
 }
 
-// gaugeHighlightBox returns the highlight box around the gauge UI element,
-// independent of tutorial page. It's used both to draw the box itself (only
-// on the pages battleTutorialBox calls for) and to anchor the gauge
-// tutorial's body text underneath the gauge on every page, including ones
-// with no visible box.
+// gaugeHighlightBox は、ゲージを囲む枠。
 func (s *BattleScene) gaugeHighlightBox() *tapRect {
 	b := s.game.GaugeImg.Bounds()
 	w, h := float64(b.Dx()), float64(b.Dy())
@@ -196,27 +151,99 @@ func (s *BattleScene) battleTutorialBox(kind, page int) *tapRect {
 	}
 }
 
-// dimImageExceptBox darkens dst (which already holds a fully-rendered scene)
-// using the menu background image as a tint source, so it reads as UI chrome
-// rather than a flat black scrim, then punches a hard-edged rectangular hole
-// at box so whatever's underneath there shows through at full brightness.
-// overlay is a caller-owned scratch image (reused across frames to avoid
-// reallocating), and dst/overlay/menuBg must all be gameWidth x gameHeight. The
-// white border framing the hole is drawn separately, directly on screen
-// (see drawBattleTutorial/drawSkillUpgradeTutorial), so its thickness stays
-// a fixed, crisp pixel width instead of being scaled down along with the
-// rest of dst by the inset transform.
-//
-// A page with nothing to highlight (box == nil, e.g. each tutorial's intro
-// message) still dims the whole scene uniformly, just without punching any
-// hole through it, so the white body text reads clearly against it instead
-// of whatever full-brightness content happens to sit underneath. Shared by
-// the battle tutorial and the field scene's skill-upgrade tutorial so both
-// dim their scene identically.
-func dimImageExceptBox(dst *ebiten.Image, overlay *ebiten.Image, menuBg *ebiten.Image, box *tapRect) {
-	// MenuBgImg has no alpha channel of its own, so without scaling it down
-	// here it would paint over the scene opaquely instead of tinting it - the
-	// dimmed area needs to stay a bit visible.
+// チュートリアルは、説明する画面(シーン)を縮めて画面の真ん中に置き、上に見出しの
+// 場所を空ける。まわりはメニューの背景。
+const (
+	tutorialInsetScale = 0.78
+	tutorialInsetX     = (gameWidth - gameWidth*tutorialInsetScale) / 2
+	tutorialInsetY     = 100.0
+
+	tutorialBoxBorderWidth = 2.0
+
+	tutorialTitleX       = 24.0
+	tutorialTitleY       = 24.0
+	tutorialBodyDefaultX = 40.0
+	tutorialBodyDefaultY = 100.0
+	tutorialBodyGap      = 30.0
+	tutorialBodyLineGap  = 6.0
+)
+
+// tutorialInset は、シーンの中の場所boxを、縮めて置いた後の画面の場所に直す。
+func tutorialInset(box *tapRect) tapRect {
+	return tapRect{
+		x: box.x*tutorialInsetScale + tutorialInsetX,
+		y: box.y*tutorialInsetScale + tutorialInsetY,
+		w: box.w * tutorialInsetScale,
+		h: box.h * tutorialInsetScale,
+	}
+}
+
+// tutorialPage は、チュートリアルの1ページ。戦闘とフィールド(スキル強化)で使う。
+type tutorialPage struct {
+	title, body string
+	drawScene   func(scene *ebiten.Image) // 説明する画面を描く
+	// box は説明する所を囲む枠(シーンの中の場所)。無ければnil。
+	box *tapRect
+	// belowBox なら、本文をどのページでも枠の下に置く。
+	belowBox bool
+	// alignLabels なら、「ラベル：説明」の行の「：」を縦にそろえる。
+	alignLabels bool
+	// hint は右下の操作の案内。点滅で消えている間は""。
+	hint string
+}
+
+func (g *Game) drawTutorialPage(screen *ebiten.Image, p tutorialPage) {
+	scene := reuseImage(&g.tutorialSceneImg, gameWidth, gameHeight)
+	p.drawScene(scene)
+	dimImageExceptBox(scene, reuseImage(&g.tutorialOverlayImg, gameWidth, gameHeight), g.MenuBgImg, p.box)
+
+	screen.DrawImage(g.MenuBgImg, nil)
+	insetOp := &ebiten.DrawImageOptions{}
+	insetOp.GeoM.Scale(tutorialInsetScale, tutorialInsetScale)
+	insetOp.GeoM.Translate(tutorialInsetX, tutorialInsetY)
+	screen.DrawImage(scene, insetOp)
+	// 枠はシーンを縮める前ではなく画面に描くので、どのページでも同じ太さになる。
+	if p.box != nil {
+		b := tutorialInset(p.box)
+		vector.StrokeRect(screen, float32(b.x), float32(b.y), float32(b.w), float32(b.h), tutorialBoxBorderWidth, uiColorBoxLine, true)
+	}
+	drawText(screen, p.title, g.FontFace(44), tutorialTitleX, tutorialTitleY, uiColorText)
+
+	face := g.FontFace(24)
+	lineSpacing := textHeight(face) + tutorialBodyLineGap
+	lines := strings.Split(p.body, "\n")
+	x, y := tutorialBodyOrigin(p.box, lines, face, lineSpacing)
+	if p.box != nil && p.belowBox {
+		b := tutorialInset(p.box)
+		x, y = tutorialBodyDefaultX, b.y+b.h+tutorialBodyGap
+	}
+	labelW := 0.0
+	if p.alignLabels {
+		for _, line := range lines {
+			if label, _, ok := strings.Cut(line, "："); ok {
+				labelW = max(labelW, text.Advance(label, face))
+			}
+		}
+	}
+	for _, line := range lines {
+		if label, desc, ok := strings.Cut(line, "："); ok && p.alignLabels {
+			drawText(screen, label, face, x, y, uiColorText)
+			drawText(screen, "："+desc, face, x+labelW, y, uiColorText)
+		} else {
+			drawText(screen, line, face, x, y, uiColorText)
+		}
+		y += lineSpacing
+	}
+
+	if p.hint != "" {
+		drawTextAligned(screen, p.hint, g.FontFace(18), gameWidth-24, gameHeight-32, uiColorText, text.AlignEnd, text.AlignStart)
+	}
+}
+
+// dimImageExceptBox は、シーンを描いたdstのうち、box(nilなら無し)の外を、メニューの
+// 背景menuBgを薄く重ねて暗くする。まわりのメニューの背景となじみ、本文も読みやすく
+// なる。overlayは使い回す下書き用の画像で、どれも画面と同じ大きさ。
+func dimImageExceptBox(dst, overlay, menuBg *ebiten.Image, box *tapRect) {
 	op := &ebiten.DrawImageOptions{}
 	op.ColorScale.ScaleAlpha(0.6)
 	overlay.DrawImage(menuBg, op)
@@ -234,66 +261,6 @@ func dimImageExceptBox(dst *ebiten.Image, overlay *ebiten.Image, menuBg *ebiten.
 	}
 
 	dst.DrawImage(overlay, nil)
-}
-
-// tutorialInsetScale/X/Y place the dimmed battle frame as a smaller inset
-// centered on the screen (extra room above for the title) instead of filling
-// it edge to edge, so the menu background frames it on every side like the
-// reference mockups.
-const (
-	tutorialInsetScale = 0.78
-	tutorialInsetX     = (gameWidth - gameWidth*tutorialInsetScale) / 2
-	tutorialInsetY     = 100.0
-
-	// tutorialBoxBorderWidth is the highlight box's outline thickness, drawn
-	// in screen space (see drawBattleTutorial) so every page's box gets the
-	// exact same crisp width regardless of the box's own size or position.
-	tutorialBoxBorderWidth = 2.0
-)
-
-// tutorialInset converts box from the unscaled scene's coordinate space into
-// screen space, using the same inset transform the scene itself is drawn
-// with, so UI drawn directly on screen (the border, the body text) can be
-// placed relative to it.
-func tutorialInset(box *tapRect) tapRect {
-	return tapRect{
-		x: box.x*tutorialInsetScale + tutorialInsetX,
-		y: box.y*tutorialInsetScale + tutorialInsetY,
-		w: box.w * tutorialInsetScale,
-		h: box.h * tutorialInsetScale,
-	}
-}
-
-const (
-	tutorialTitleX       = 24.0
-	tutorialTitleY       = 24.0
-	tutorialBodyDefaultX = 40.0
-	tutorialBodyDefaultY = 100.0
-	tutorialBodyGap      = 30.0
-)
-
-// drawTutorialFrame は戦闘/フィールド両方のチュートリアルで共通の枠を描く:
-// 背景のメニュー画像、縮小して中央に置いたシーン、ハイライト枠、見出し。
-// ハイライト枠はシーンを縮小する前ではなく画面座標で描くので、枠の大きさに
-// よらず常に同じ太さ(tutorialBoxBorderWidth)になる。
-func drawTutorialFrame(g *Game, screen, scene *ebiten.Image, box *tapRect, title string) {
-	screen.DrawImage(g.MenuBgImg, nil)
-
-	insetOp := &ebiten.DrawImageOptions{}
-	insetOp.GeoM.Scale(tutorialInsetScale, tutorialInsetScale)
-	insetOp.GeoM.Translate(tutorialInsetX, tutorialInsetY)
-	screen.DrawImage(scene, insetOp)
-
-	if box != nil {
-		b := tutorialInset(box)
-		vector.StrokeRect(screen, float32(b.x), float32(b.y), float32(b.w), float32(b.h), tutorialBoxBorderWidth, uiColorBoxLine, true)
-	}
-
-	drawText(screen, title, g.FontFace(44), tutorialTitleX, tutorialTitleY, uiColorText)
-}
-
-func tutorialBodyLineSpacing(face text.Face) float64 {
-	return face.Metrics().HAscent + face.Metrics().HDescent + 6
 }
 
 // tutorialBodyOrigin はチュートリアル本文の描画開始位置を、ハイライト枠と
@@ -334,80 +301,44 @@ func tutorialBodyOrigin(box *tapRect, lines []string, face text.Face, lineSpacin
 }
 
 func (s *BattleScene) drawBattleTutorial(screen *ebiten.Image) {
-	scene := reuseImage(&s.tutorialSceneImg, gameWidth, gameHeight)
+	pages := battleTutorialBodies[s.tutorialKind]
+	hint := ""
+	if math.Mod(s.gaugeColorAnimTimer, 1.0) < 0.6 {
+		hint = "▼ 決定で次へ"
+		if s.tutorialPage >= len(pages)-1 {
+			hint = "▼ 決定ではじめる"
+		}
+	}
+	s.game.drawTutorialPage(screen, tutorialPage{
+		title:       battleTutorialTitles[s.tutorialKind],
+		body:        pages[s.tutorialPage],
+		drawScene:   s.drawBattleTutorialScene,
+		box:         s.battleTutorialBox(s.tutorialKind, s.tutorialPage),
+		belowBox:    s.tutorialKind == battleTutorialKindGauge, // いつもゲージの説明なので、ページごとに動かさない
+		alignLabels: s.onTutorialCommandsPage(),
+		hint:        hint,
+	})
+}
+
+// onTutorialCommandsPage は、コマンドの説明(アイテムもまとめて説明する)のページか。
+func (s *BattleScene) onTutorialCommandsPage() bool {
+	return s.tutorialKind == battleTutorialKindBasics && s.tutorialPage == battleTutorialPageCommands
+}
+
+func (s *BattleScene) drawBattleTutorialScene(scene *ebiten.Image) {
 	s.drawBackground(scene)
 	s.drawEnemyHeader(scene)
 	s.drawPartySprites(scene)
 
+	gauge, stage, command := s.gaugePoint, s.gaugeStage, s.commandIndex
 	if s.tutorialKind == battleTutorialKindGauge && s.tutorialPage == battleTutorialGaugePageRewindUnlock {
-		// This page introduces the rewind ability, which only unlocks once
-		// the gauge is full, so the gauge is drawn maxed out here (including
-		// its max-stage rainbow color) rather than at its real, empty,
-		// pre-battle value.
-		origPoint, origStage := s.gaugePoint, s.gaugeStage
-		s.gaugePoint = gaugePoolMax
-		s.gaugeStage = gaugeMaxStage - 1
-		s.drawUI(scene)
-		s.gaugePoint, s.gaugeStage = origPoint, origStage
-	} else {
-		s.drawUI(scene)
+		// 巻き戻しは満タンで使えるので、満タンのゲージを見せる。
+		s.gaugePoint, s.gaugeStage = gaugePoolMax, gaugeMaxStage-1
 	}
-
-	isCommandsPage := s.tutorialKind == battleTutorialKindBasics && s.tutorialPage == battleTutorialPageCommands
-	if isCommandsPage {
-		// コマンドの枠を見せる(アイテムもこのページでまとめて説明する)。
-		origCmd := s.commandIndex
+	s.drawUI(scene)
+	if s.onTutorialCommandsPage() {
 		s.commandIndex = cmdNormalAttack
 		s.drawCommandPanel(scene)
-		s.commandIndex = origCmd
 	}
-
-	box := s.battleTutorialBox(s.tutorialKind, s.tutorialPage)
-	dimImageExceptBox(scene, reuseImage(&s.tutorialOverlayImg, gameWidth, gameHeight), s.game.MenuBgImg, box)
-
-	drawTutorialFrame(s.game, screen, scene, box, battleTutorialHeadline(s.tutorialKind))
-
-	bodyFace := s.game.FontFace(24)
-	lineSpacing := tutorialBodyLineSpacing(bodyFace)
-	lines := strings.Split(battleTutorialBody(s.tutorialKind, s.tutorialPage), "\n")
-
-	bodyX, bodyY := tutorialBodyOrigin(box, lines, bodyFace, lineSpacing)
-	if box != nil && s.tutorialKind == battleTutorialKindGauge {
-		// The rest of the gauge tutorial always explains the same on-screen
-		// element, so its text stays anchored below the gauge on every page
-		// instead of jumping around with the generic box placement rules.
-		gauge := tutorialInset(box)
-		bodyX, bodyY = tutorialBodyDefaultX, gauge.y+gauge.h+tutorialBodyGap
-	}
-
-	// The command list's "ラベル：説明" lines get their labels measured
-	// so every line's "：" lands in the same column, instead of drifting
-	// with each label's own character count.
-	labelW := 0.0
-	if isCommandsPage {
-		for _, line := range lines {
-			if label, _, ok := strings.Cut(line, "："); ok {
-				labelW = max(labelW, text.Advance(label, bodyFace))
-			}
-		}
-	}
-
-	for i, line := range lines {
-		y := bodyY + float64(i)*lineSpacing
-		if label, desc, ok := strings.Cut(line, "："); ok && isCommandsPage {
-			drawText(screen, label, bodyFace, bodyX, y, uiColorText)
-			drawText(screen, "："+desc, bodyFace, bodyX+labelW, y, uiColorText)
-			continue
-		}
-		drawText(screen, line, bodyFace, bodyX, y, uiColorText)
-	}
-
-	if math.Mod(s.gaugeColorAnimTimer, 1.0) < 0.6 {
-		hint := "▼ 決定で次へ"
-		if s.tutorialPage >= battleTutorialPageCountFor(s.tutorialKind)-1 {
-			hint = "▼ 決定ではじめる"
-		}
-		hintFace := s.game.FontFace(18)
-		drawTextAligned(screen, hint, hintFace, float64(gameWidth)-24, float64(gameHeight)-32, uiColorText, text.AlignEnd, text.AlignStart)
-	}
+	s.gaugePoint, s.gaugeStage, s.commandIndex = gauge, stage, command
 }
