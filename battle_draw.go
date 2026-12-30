@@ -375,7 +375,7 @@ func (s *BattleScene) enemyImageScale() int {
 	if _, ok := bossIndexFromEnemyType(s.enemyType); ok {
 		return bossImageScale
 	}
-	return pixelArtScale
+	return mobImageScale
 }
 
 func (s *BattleScene) enemyDrawRect(slot int) (x, y, w, h float64) {
@@ -394,7 +394,8 @@ func (s *BattleScene) enemyDrawRect(slot int) (x, y, w, h float64) {
 	}
 	// Vertical position still follows the party's diagonal spacing reference.
 	offsetY := float64(slot) - float64(n-1)/2.0
-	y = enemyCenterRefY + offsetY*partyStepY - h
+	// 等倍の絵は、置く位置に端数があるとドットが欠けたり重なったりするので、整数にそろえる。
+	y = math.Round(enemyCenterRefY + offsetY*partyStepY - h)
 
 	// Horizontal position alternates right/left to form a zigzag row; a lone
 	// enemy stands in the middle.
@@ -404,7 +405,7 @@ func (s *BattleScene) enemyDrawRect(slot int) (x, y, w, h float64) {
 	} else if slot%2 == 1 {
 		xOffset = -xOffset
 	}
-	x = enemyCenterRefX + xOffset - w/2
+	x = math.Round(enemyCenterRefX + xOffset - w/2)
 
 	return x, y, w, h
 }
