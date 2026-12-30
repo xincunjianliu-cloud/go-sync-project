@@ -56,10 +56,9 @@ func enemyInkBounds(img *ebiten.Image) image.Rectangle {
 func (s *BattleScene) enemyInkRect(slot int) tapRect {
 	x, y, _, _ := s.enemyDrawRect(slot)
 	ink := enemyInkBounds(s.enemies[slot].Image)
-	scale := s.enemyImageScale()
 	return tapRect{
-		x: x + float64(ink.Min.X*scale), y: y + float64(ink.Min.Y*scale),
-		w: float64(ink.Dx() * scale), h: float64(ink.Dy() * scale),
+		x: x + float64(ink.Min.X*pixelArtScale), y: y + float64(ink.Min.Y*pixelArtScale),
+		w: float64(ink.Dx() * pixelArtScale), h: float64(ink.Dy() * pixelArtScale),
 	}
 }
 

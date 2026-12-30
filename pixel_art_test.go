@@ -157,9 +157,10 @@ func isDoubledPNG(t *testing.T, name string, data []byte) bool {
 	return true
 }
 
-// 雑魚は2倍、ボスは3倍で描き、能力の上げ下げのアイコンは拡大した絵の下の真ん中に出す。
+// 雑魚もボスも2倍で描き、能力の上げ下げのアイコンは拡大した絵の下の真ん中に出す。
 func TestEnemyImageScale(t *testing.T) {
-	for evType, scale := range map[string]float64{"enemy": 2, "boss_1": 3, "boss_4": 3} {
+	const scale = pixelArtScale
+	for _, evType := range []string{"enemy", "boss_1", "boss_4"} {
 		img := ebiten.NewImage(20, 30)
 		// テスト中は画像のピクセルを読めないので、見えている範囲(絵の全体)を先に入れておく。
 		enemyInkCache[img] = img.Bounds()
@@ -243,6 +244,22 @@ func TestEnemySizeGuideFits(t *testing.T) {
 	}
 }
 
+// ボスの絵は、行動順のアイコンにかからず、攻撃で前に出ても味方にかからない大きさにする。
+// 手順書に書いた大きさ(144×144)も確かめる。
+func TestBossImagesFitBattleLayout(t *testing.T) {
+	sizes := map[string]image.Config{"手順書の大きさ": {Width: 144, Height: 144}}
+	for _, n := range []string{"boss_1", "boss_2", "boss_3", "boss_4"} {
+		sizes[n+".png"] = pngConfig(t, "assets/images/battle/bosses/"+n+".png")
+	}
+	for name, cfg := range sizes {
+		s := &BattleScene{enemyType: "boss_1", enemies: []EnemyUnit{{Image: ebiten.NewImage(cfg.Width, cfg.Height)}}}
+		x, y, w, _ := s.enemyDrawRect(0)
+		if x < 0 || y < trackCenterY+iconSize/2 || x+w+actionStepX > partyBaseX {
+			t.Errorf("%s(%d×%d)は大きすぎます(大きさの目安は docs/作業の手順.md)", name, cfg.Width, cfg.Height)
+		}
+	}
+}
+
 // enemySizeProblem は、w×hの雑魚を1〜maxCount体並べたとき、最初に収まらなくなる数と
 // 困ること。収まるなら空。
 func enemySizeProblem(w, h, maxCount int) (count int, problem string) {
@@ -258,8 +275,7 @@ func enemySizeProblem(w, h, maxCount int) (count int, problem string) {
 			if y < trackCenterY+iconSize/2 {
 				return n, "行動順のアイコンにかかります"
 			}
-			// 味方は、番が来ると100だけ左に出る。
-			if n > 1 && x+ew+allTargetGapX+allTargetRowW > partyBaseX-100 {
+			if n > 1 && x+ew+allTargetGapX+allTargetRowW > partyBaseX-actionStepX {
 				return n, "「全体」の箱が味方にかかります"
 			}
 			iconW := float64(statKindCount) * statIconW

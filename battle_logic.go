@@ -265,7 +265,7 @@ func (s *BattleScene) step(dt float64) Scene {
 	for i := range s.enemies {
 		targetOffset := 0.0
 		if s.enemyIsActing && i == s.actingEnemySlot {
-			targetOffset = 100.0
+			targetOffset = actionStepX
 		}
 		s.enemies[i].AttackOffsetX += (targetOffset - s.enemies[i].AttackOffsetX) * (1.0 - math.Pow(0.001, dt))
 	}
@@ -496,7 +496,7 @@ func (s *BattleScene) step(dt float64) Scene {
 			}
 		}
 		if s.activeAttacker == i || s.inCommandPose(i) {
-			s.readySlideX[i] += (-100.0 - s.readySlideX[i]) * (1.0 - math.Pow(0.001, dt))
+			s.readySlideX[i] += (-actionStepX - s.readySlideX[i]) * (1.0 - math.Pow(0.001, dt))
 			s.returnDelayTimer[i] = returnDelayDuration
 		} else if s.returnDelayTimer[i] > 0 {
 			s.returnDelayTimer[i] -= dt

@@ -2185,15 +2185,11 @@
         }, 
         {
          "firstgid":1045,
-         "source":"..\/tilesets\/desk.tsx"
-        }, 
-        {
-         "firstgid":1046,
-         "source":"..\/tilesets\/mirror.tsx"
-        }, 
-        {
-         "firstgid":2166,
          "source":"..\/tilesets\/water.tsx"
+        }, 
+        {
+         "firstgid":1051,
+         "source":"..\/tilesets\/mirror.tsx"
         }],
  "tilewidth":16,
  "type":"map",

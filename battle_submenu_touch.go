@@ -593,7 +593,7 @@ func (s *BattleScene) enemyPortraitPixelHit(slot int, p touchPoint) bool {
 		return false
 	}
 	x, y, _, _ := s.enemyDrawRect(slot)
-	return silhouetteHit(img, img.Bounds(), x, y, float64(s.enemyImageScale()), p)
+	return silhouetteHit(img, img.Bounds(), x, y, pixelArtScale, p)
 }
 
 // hitTestEnemyTarget resolves a tap/click against the enemies, using the same

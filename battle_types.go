@@ -480,7 +480,7 @@ type EnemyUnit struct {
 	// ScanShowTimer は、みやぶるを使った直後にHPと弱点を出しておく残り秒数。
 	ScanShowTimer float64
 
-	// Image は等倍で保存した絵。描くときの倍率はenemyImageScale。
+	// Image は等倍で保存した絵。描くときの倍率はpixelArtScale。
 	Image *ebiten.Image
 
 	Alpha         float64

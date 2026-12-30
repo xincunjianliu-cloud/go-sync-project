@@ -58,8 +58,7 @@ func (s *BattleScene) drawEnemyHeader(screen *ebiten.Image) {
 		x, y, _, _ := s.enemyDrawRect(i)
 
 		var g ebiten.GeoM
-		scale := float64(s.enemyImageScale())
-		g.Scale(scale, scale)
+		g.Scale(pixelArtScale, pixelArtScale)
 		g.Translate(x+e.AttackOffsetX+s.shakeX, y+s.shakeY)
 		if e.DeathPhase == 1 {
 			op := &ebiten.DrawImageOptions{GeoM: g}
@@ -365,22 +364,17 @@ const (
 	// ほうへ出てしまう)。敵が1体(ボスも雑魚も)のときはenemyCenterRefX、2体からは、ここから
 	// enemyZigzagSpacingXずつ右(1・3体目)と左(2・4体目)にずらした2列に並ぶ。
 	// 左右の列の間(110)は、いちばん幅の広い雑魚(オーク、116)どうしの端が触れるくらいの幅。
-	// 画面の左端からここまでは、味方の並びの真ん中から右端までとほぼ同じ(左右のつり合い)。
-	enemyCenterRefX     = 218.0
+	// 画面の左端からここまでは、味方の並びの真ん中(740)から右端までと同じ(左右のつり合い)。
+	enemyCenterRefX     = 220.0
 	enemyZigzagSpacingX = 55.0
+
+	// actionStepX は、番が来た味方と、攻撃や技を出す敵が、相手のほうへ出る幅。
+	actionStepX = 125.0
 
 	// 敵の縦の並びは味方と同じ間隔(partyStepY)。4体なら足元が味方4人の足元と
 	// それぞれ同じ高さになり、3体以下はその4段の真ん中に寄せる。
 	enemyCenterRefY = partyBaseY + float64(maxEnemies-1)/2.0*partyStepY + spriteFrameH
 )
-
-// enemyImageScale は、この戦闘の敵の絵を描くときの倍率。ボス戦の敵はボス1体だけ。
-func (s *BattleScene) enemyImageScale() int {
-	if _, ok := bossIndexFromEnemyType(s.enemyType); ok {
-		return bossImageScale
-	}
-	return pixelArtScale
-}
 
 func (s *BattleScene) enemyDrawRect(slot int) (x, y, w, h float64) {
 	n := len(s.enemies)
@@ -388,8 +382,8 @@ func (s *BattleScene) enemyDrawRect(slot int) (x, y, w, h float64) {
 		return enemyCenterRefX, enemyCenterRefY, 0, 0
 	}
 	img := s.enemies[slot].Image
-	w = float64(img.Bounds().Dx() * s.enemyImageScale())
-	h = float64(img.Bounds().Dy() * s.enemyImageScale())
+	w = float64(img.Bounds().Dx() * pixelArtScale)
+	h = float64(img.Bounds().Dy() * pixelArtScale)
 
 	if _, ok := bossIndexFromEnemyType(s.enemyType); ok {
 		// ボス(いつも1体)は縦位置を一番下の味方の足元に合わせる。
