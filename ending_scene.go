@@ -202,10 +202,10 @@ func (s *EndingScene) updateCredits(dt float64) {
 }
 
 // followMusic は、elapsedまで流れたクレジットを、曲の再生位置targetに合わせて進める。
-// 戻らず、進むのもふつうの倍の速さまで。ブラウザのタブを離れて音が止まっていた
-// 間も再生位置は時計で進んで見えるので、そのまま使うと戻ってきたときに最後まで飛ぶ。
+// 進む速さは、ふつうの半分から倍まで。iPhoneで電話が来たときなど、音だけが止まる
+// ことがあるので、曲の位置をそのまま使うと、クレジットが終わらなくなる。
 func followMusic(elapsed, target, dt float64) float64 {
-	return max(elapsed, min(target, elapsed+2*dt))
+	return max(elapsed+dt/2, min(target, elapsed+2*dt))
 }
 
 func endingCreditRollDuration(musicDuration, musicOffset float64) float64 {

@@ -5,7 +5,6 @@ import (
 	"image"
 	"image/color"
 	"log"
-	"math"
 	"slices"
 	"strconv"
 
@@ -43,6 +42,8 @@ var BossNames = [bossCount]string{
 type Game struct {
 	fontSource   *text.GoTextFaceSource
 	currentScene Scene
+	// drawn は、今の状態をもう描いたか(Draw)。
+	drawn bool
 
 	PlayerHP            [partySize]int
 	PlayerMaxHP         [partySize]int
@@ -149,7 +150,7 @@ type Game struct {
 	BlockSpotImg *ebiten.Image
 	BlockDoorImg *ebiten.Image
 
-	LightMaskImg *ebiten.Image
+	DarknessImg *ebiten.Image
 
 	Audio                  *AudioManager
 	mouseLastX, mouseLastY int
@@ -196,6 +197,7 @@ type Game struct {
 	pendingPrep scenePrep
 	// loadingWaitTicks は暗転したまま待っているフレーム数(ロード地点の最短表示用)。
 	loadingWaitTicks int
+	warmedUp         bool // warmUpShadersを済ませたか
 
 	// screenScratchImg はscreenScratchが使い回す画面サイズの画像。
 	screenScratchImg    *ebiten.Image
@@ -203,6 +205,7 @@ type Game struct {
 	brightnessSourceImg *ebiten.Image
 	tutorialSceneImg    *ebiten.Image
 	tutorialOverlayImg  *ebiten.Image
+	tileSheetImages     []tileSheetImage
 
 	bootDecoded     chan bootResult
 	bootReady       bool
@@ -226,27 +229,6 @@ const (
 	// 終わるまで真っ暗なままLoading表示を出して待っている状態。
 	FadeLoading
 )
-
-func generateLightMaskImage(size int) *ebiten.Image {
-	img := image.NewRGBA(image.Rect(0, 0, size, size))
-	cx, cy := float64(size)/2, float64(size)/2
-	maxR := float64(size) / 2
-
-	for y := range size {
-		for x := range size {
-			dx := float64(x) + 0.5 - cx
-			dy := float64(y) + 0.5 - cy
-			t := math.Sqrt(dx*dx+dy*dy) / maxR
-
-			var a float64
-			if t < 1 {
-				a = 1 - t*t*(3-2*t)
-			}
-			img.Set(x, y, color.RGBA{255, 255, 255, uint8(a * 255)})
-		}
-	}
-	return ebiten.NewImageFromImage(img)
-}
 
 func (g *Game) rememberedIndex(v int) int {
 	if !g.RememberCursor {
@@ -318,9 +300,9 @@ func NewGame() *Game {
 	g.AutoSaveEnabled = settings.AutoSaveEnabled
 	g.ScreenBrightness = settings.ScreenBrightness
 
-	g.LightMaskImg = generateLightMaskImage(darknessRadius * 2)
+	g.DarknessImg = newDarknessImage()
 
-	g.Audio = NewAudioManager()
+	g.Audio = NewAudioManager(newSoundOutput())
 	g.Audio.SetVolume(settings.BGMVolume)
 	g.Audio.SetSEVolume(settings.SEVolume)
 	g.Audio.SetMasterVolume(settings.MasterVolume)
@@ -400,7 +382,7 @@ func (g *Game) pumpBootAssets() {
 		}
 		// 曲がまだ届いていなければ、届いてデコードでき次第フェードインする。
 		g.Audio.PlayBGM(bgmTitle, 2.0)
-		g.prewarmSE()
+		g.Audio.Prewarm(prioSoon, allSEPaths()...)
 
 		// フィールド・戦闘・メニューなどタイトル画面自体には不要な画像と
 		// データは、タイトル画面を即座に表示できるよう段階的にバックグラウンドで
@@ -416,6 +398,7 @@ func (g *Game) pumpBootAssets() {
 
 func (g *Game) Update() error {
 	dt := 1.0 / 60.0
+	g.drawn = false
 
 	g.loadingAnimTime += dt
 	g.pumpBootAssets()
@@ -561,7 +544,7 @@ func (g *Game) fadeOutBGMForLoadPoint(mapPath string, durationSeconds float64) {
 	if g.Audio == nil {
 		return
 	}
-	if tmap, ok := peekTiledMap(mapPath); ok && mapBGMPath(tmap) == g.Audio.bgmName {
+	if tmap, ok := peekTiledMap(mapPath); ok && mapBGMPath(tmap) == g.Audio.playing.path {
 		return
 	}
 	g.Audio.FadeOutBGM(durationSeconds)
@@ -578,7 +561,13 @@ func (g *Game) updateSceneLoading() {
 		}
 		build := g.pendingBuild
 		g.pendingBuild = nil
-		next := build()
+		var next Scene
+		if g.heavyAssetsErr == nil {
+			next = build()
+		} else if load, ok := g.currentScene.(*LoadSlotScene); ok {
+			// 画像が足りないまま進むと描くところで落ちるので、案内の出るタイトル画面に戻す。
+			next = load.backScene
+		}
 		if next == nil {
 			next = g.currentScene
 		}
@@ -601,6 +590,9 @@ func (g *Game) updateSceneLoading() {
 	}
 	if gate, ok := g.pendingScene.(sceneRevealGate); ok && !gate.readyToReveal() {
 		return
+	}
+	if g.pendingPrep.loadPoint {
+		g.settleLoading()
 	}
 	g.loadingWaitTicks = 0
 	g.currentScene = g.pendingScene
@@ -647,7 +639,14 @@ func (g *Game) loadProgress() (progress float64, ok bool) {
 	return min(float64(done)/float64(total), 1), true
 }
 
+// Draw は、Updateで進んだ分を描く。Updateは1秒に60回だが、Drawは画面の更新のたび(120Hzの
+// スマホなら120回)呼ばれるので、進んでいなければ前の絵を残して何もしない。
 func (g *Game) Draw(screen *ebiten.Image) {
+	if g.drawn {
+		return
+	}
+	g.drawn = true
+	screen.Clear()
 	if !g.bootReady {
 		screen.Fill(uiColorBlack) // 直前のWebページの読み込み画面(web/index.html)と同じ黒
 		drawLoadingIndicator(screen, g.loadingAnimTime, 0, false)

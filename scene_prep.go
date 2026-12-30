@@ -10,9 +10,9 @@ package main
 //   - はじめから／つづきから(セーブデータのロード)
 //   - 別のマップ(.tmj)へ移るとき
 //
-// ロード地点では、そのマップで遊び終えるまでに使うもの(戦闘段階までの画像、
-// タイルセット、戦闘背景、マップ・戦闘・勝利・ボス戦のBGM)をすべてそろえてから画面を
-// 明ける。準備が済んでいても毎回Loadingを出し、loadPointMinTicksは表示して
+// ロード地点では、そのマップで遊び終えるまでに使うもの(段階読み込みの画像の全部、
+// タイルセット、戦闘背景、マップ・戦闘・勝利・ボス戦のBGM、全部の効果音)をすべて
+// そろえてから画面を明ける。準備が済んでいても毎回Loadingを出し、loadPointMinTicksは表示して
 // 区切りとして見せる。それ以外の切り替え(同じマップ内の移動、戦闘、メニュー
 // など)ではLoadingを出さない。ロード地点でそろえてあるので、ふつうは待ちも
 // 起きない。万一待ちが起きたら、暗転のまま黙って待つ。
@@ -72,9 +72,11 @@ func (g *Game) scenePrepReady(prep scenePrep) bool {
 	if prep.loadPoint {
 		bgm := g.loadPointBGM(tmap)
 		g.Audio.PinBGM(bgm)
-		if !g.prepareBGM(bgm) {
+		if !g.prepareSounds(bgm) || !g.prepareSounds(allSEPaths()) {
 			ready = false
 		}
+		// 先読みの途中の画像も終わらせて、遊んでいる間にデコードが走らないようにする。
+		ready = ready && len(gameImages.pending) == 0
 	}
 	return ready
 }
@@ -86,19 +88,18 @@ func (g *Game) loadPointBGM(tmap TiledMap) []string {
 	return append(paths, g.mapBossBGMs(tmap)...)
 }
 
-// prepareBGM はpathsの曲のうちデコードがまだのものを始め、全部終わって
+// prepareSounds はpathsの曲・効果音のうちまだのものを用意し始め、全部終わって
 // (成功・失敗どちらでも)いるかを返す。
-func (g *Game) prepareBGM(paths []string) bool {
+func (g *Game) prepareSounds(paths []string) bool {
 	if g.Audio == nil {
 		return true
 	}
 	ready := true
 	for _, p := range paths {
-		if g.Audio.pcmSettled(p) {
-			continue
+		if !g.Audio.settled(p) {
+			g.Audio.Prewarm(prioUrgent, p)
+			ready = false
 		}
-		g.Audio.Prewarm(prioUrgent, p)
-		ready = false
 	}
 	return ready
 }
@@ -114,7 +115,7 @@ func (g *Game) ChangeSceneToMap(mapPath string, build func() Scene, durationSeco
 // 移動)としてマップ(mapPath)のフィールド画面へ切り替える。Loadingを出し、
 // そのマップで使う画像と曲をすべてそろえてから画面を明ける。
 func (g *Game) ChangeSceneAtLoadPoint(mapPath string, build func() Scene, durationSeconds float64) {
-	g.ChangeScenePrepared(scenePrep{tier: assetTierBattle, mapPath: mapPath, loadPoint: true}, build, durationSeconds)
+	g.ChangeScenePrepared(scenePrep{tier: assetTierRest, mapPath: mapPath, loadPoint: true}, build, durationSeconds)
 }
 
 // prepareMap はマップに行きそうだと分かった時点(ドアに近づいたなど)で呼び、

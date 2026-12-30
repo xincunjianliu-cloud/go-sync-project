@@ -101,7 +101,7 @@ func areaName(m TiledMap, mapPath string) string {
 func (m TiledMap) mapAutoHeal() bool { return hasFlag(m.Properties, "autoheal") }
 
 type TiledLayer struct {
-	Data       []int           `json:"data"`
+	Data       tileIDs         `json:"data"`
 	Name       string          `json:"name"`
 	Type       string          `json:"type"`
 	Objects    []TiledObject   `json:"objects"`
@@ -337,7 +337,8 @@ type CollisionPolygon struct {
 type FieldScene struct {
 	game      *Game
 	tileMap   TiledMap
-	tiles     []mapTile // GID(反転フラグを除く)ごとのタイルの絵
+	tiles     []mapTile   // GID(反転フラグを除く)ごとのタイルの絵
+	world     []worldStep // マップを描く順番。はじめて描くときに作る
 	tileBatch tileBatch
 	// tileAnimMs はタイルアニメーションの時計(ミリ秒)。
 	tileAnimMs        float64
@@ -419,7 +420,6 @@ type FieldScene struct {
 	wallAnimTick   int
 
 	isDarknessActive bool
-	darknessOverlay  *ebiten.Image
 
 	nearExamineEvent bool
 	nearDoorEvent    bool

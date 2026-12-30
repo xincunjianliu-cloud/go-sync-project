@@ -194,7 +194,7 @@ func (s *ScenarioScene) hint() (string, color.Color) {
 	tab := s.tabs[s.tab]
 	switch {
 	case s.game.heavyAssetsErr != nil:
-		return "画像を読み込めませんでした。ページを開き直してください", uiColorDanger
+		return loadFailedMessage, uiColorDanger
 	case !s.canPlay():
 		return "画像を読み込み中...", uiColorText
 	case tab.missing:

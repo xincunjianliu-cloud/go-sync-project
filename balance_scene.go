@@ -264,7 +264,7 @@ func (s *BalanceScene) fight() {
 		return
 	}
 	if s.game.heavyAssetsErr != nil {
-		s.notice = "画像を読み込めませんでした。ページを開き直してください"
+		s.notice = loadFailedMessage
 		return
 	}
 	s.notice = ""

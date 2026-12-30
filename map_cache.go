@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"sync"
@@ -59,6 +60,32 @@ func loadTiledMap(path string) (TiledMap, error) {
 	tiledMapCache[path] = tmap
 	tiledMapCacheMu.Unlock()
 	return tmap, nil
+}
+
+// tileIDs はタイルレイヤーの、マスごとのタイル番号。全部のマップを合わせると百万個以上あり、
+// jsonの普通の読み方だとスマホで何秒もかかるので、自分で読む。
+type tileIDs []int
+
+func (t *tileIDs) UnmarshalJSON(data []byte) error {
+	ids := make([]int, 0, bytes.Count(data, []byte(","))+1)
+	id, inNumber := 0, false
+	for _, c := range data {
+		if c >= '0' && c <= '9' {
+			id, inNumber = id*10+int(c-'0'), true
+			continue
+		}
+		if inNumber {
+			ids = append(ids, id)
+		}
+		id, inNumber = 0, false
+		switch c {
+		case '[', ']', ',', ' ', '\t', '\r', '\n':
+		default:
+			return fmt.Errorf("タイル番号に使えない文字 %q", c)
+		}
+	}
+	*t = ids
+	return nil
 }
 
 // 1マスの大きさ。マップを作る道具(tools/newmap)の tileSize も mapFileTileSize と同じにする。

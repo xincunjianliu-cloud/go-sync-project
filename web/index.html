@@ -160,6 +160,7 @@
   <div>一時停止中</div>
   <div class="hint">クリックまたはタップで再開</div>
 </div>
+<script src="audio.js?v=__AUDIO_HASH__"></script>
 <script>
   // 同じゲームを2つ開いたとき(投稿サイトの「大画面で遊ぶ」など、元のページを
   // 残したまま別ウィンドウで開く場合)に、動くのを1つだけにする。両方動くと
@@ -169,19 +170,14 @@
   //     別ウィンドウに移ったときも止める(埋め込みではブラウザの制限で
   //     BroadcastChannelが届かないことがあるため)。まだ一度も触っていない間は
   //     blurが起きないので、読み込みは止まらない。
-  // タブを切り替えたり、スマホでホーム画面に戻ったり画面を消したりして、ページが
-  // 見えなくなっている間も音を止める(ゲームの進行はブラウザが止めるので、
-  // そのままだと曲だけが鳴り続ける)。
-  // Ebitengineは起動時にrequestAnimationFrameとAudioContextを取り出すので、
-  // wasmを動かす前に差し替えておく。
+  // Ebitengineは起動時にrequestAnimationFrameを取り出すので、wasmを動かす前に
+  // 差し替えておく。音はaudio.jsに止めさせる。
   (() => {
     const embedded = window.top !== window;
     const channel = "BroadcastChannel" in window ? new BroadcastChannel("break-reflection-active") : null;
     const overlay = document.getElementById("paused-overlay");
-    const contexts = [];
     let active = true;
     let heldFrames = [];
-    const audible = () => active && !document.hidden;
 
     const nativeRAF = window.requestAnimationFrame.bind(window);
     window.requestAnimationFrame = (callback) => nativeRAF((time) => {
@@ -192,37 +188,10 @@
       }
     });
 
-    const ctxName = window.AudioContext ? "AudioContext" : "webkitAudioContext";
-    const NativeContext = window[ctxName];
-    if (NativeContext) {
-      window[ctxName] = class extends NativeContext {
-        constructor(...args) {
-          super(...args);
-          contexts.push(this);
-          if (!audible()) {
-            this.suspend();
-          }
-        }
-        resume() {
-          return audible() ? super.resume() : Promise.resolve();
-        }
-      };
-    }
-
-    function syncAudio() {
-      for (const c of contexts) {
-        Promise.resolve(audible() ? c.resume() : c.suspend()).catch(() => {});
+    function holdAudio(on) {
+      if (window.gameAudio) {
+        window.gameAudio.hold(on);
       }
-    }
-    document.addEventListener("visibilitychange", syncAudio);
-    // iPhoneでは、電話や別のアプリに音を取られた後、画面に触るまで音を戻せない
-    // ことがある。触ったときに止まったままなら鳴らし直す。
-    for (const type of ["touchend", "mouseup", "keyup"]) {
-      document.addEventListener(type, () => {
-        if (contexts.some((c) => c.state !== "running")) {
-          syncAudio();
-        }
-      }, true);
     }
 
     function pause() {
@@ -231,7 +200,7 @@
       }
       active = false;
       overlay.style.display = "flex";
-      syncAudio();
+      holdAudio(true);
     }
 
     function activate() {
@@ -240,7 +209,7 @@
       }
       active = true;
       overlay.style.display = "none";
-      syncAudio();
+      holdAudio(false);
       const frames = heldFrames;
       heldFrames = [];
       frames.forEach((callback) => window.requestAnimationFrame(callback));
@@ -422,13 +391,29 @@
     navigator.serviceWorker.register("sw.js").catch((err) => console.warn("[load] Service Worker登録失敗", err));
   }
 
+  const loading = document.getElementById("loading");
+  function showError(message) {
+    loading.textContent = "";
+    const status = document.createElement("div");
+    status.id = "loading-status";
+    status.textContent = message;
+    loading.appendChild(status);
+    document.body.appendChild(loading);
+  }
+
   const go = new Go();
   instantiateGame(go.importObject).then((result) => {
     console.log("[load] game.wasm ready in " + ((performance.now() - loadStartedAt) / 1000).toFixed(2) + "s");
-    document.getElementById("loading").remove();
-    go.run(result.instance);
+    loading.remove();
+    // ブラウザ版のゲームは自分からは終わらない。ここが終わるのは、エラーで止まったとき。
+    go.run(result.instance).then(() => {
+      if (window.gameAudio) {
+        window.gameAudio.hold(true);
+      }
+      showError("エラーで止まりました。ページを開き直してください");
+    });
   }).catch((err) => {
-    document.getElementById("loading-status").textContent = "読み込みに失敗しました: " + err;
+    showError("読み込みに失敗しました: " + err);
     console.error(err);
   });
 </script>

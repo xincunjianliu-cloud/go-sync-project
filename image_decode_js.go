@@ -78,9 +78,9 @@ func decodeImageInBrowser(data []byte) (img image.Image, err error) {
 	ctx.Call("drawImage", bmp, 0, 0)
 	pix := ctx.Call("getImageData", 0, 0, w, h).Get("data")
 
-	// getImageDataはアルファを乗算していないRGBAを返す。
-	out := image.NewNRGBA(image.Rect(0, 0, w, h))
+	out := image.NewRGBA(image.Rect(0, 0, w, h))
 	js.CopyBytesToGo(out.Pix, pix)
+	premultiplyAlpha(out.Pix)
 
 	// キャンバスのメモリを早めに手放す。
 	canvas.Set("width", 0)
@@ -102,7 +102,7 @@ func awaitPromise(p js.Value) (js.Value, error) {
 	})
 	defer onResolve.Release()
 	onReject := js.FuncOf(func(this js.Value, args []js.Value) any {
-		err = fmt.Errorf("ブラウザでの画像デコード失敗: %s", jsErrorText(args))
+		err = errors.New(jsErrorText(args))
 		close(done)
 		return nil
 	})
@@ -118,4 +118,20 @@ func jsErrorText(args []js.Value) string {
 		return args[0].Call("toString").String()
 	}
 	return "unknown error"
+}
+
+// premultiplyAlpha は、R・G・B・A の順に並んだ色に、アルファをかける(計算はimage/drawと同じ)。
+// ドット絵はほとんどが透明か不透明なので、そこを先に片づける。
+func premultiplyAlpha(pix []byte) {
+	for i := 0; i+3 < len(pix); i += 4 {
+		switch a := uint32(pix[i+3]); a {
+		case 255:
+		case 0:
+			pix[i], pix[i+1], pix[i+2] = 0, 0, 0
+		default:
+			for k := i; k < i+3; k++ {
+				pix[k] = uint8(uint32(pix[k]) * a * 0x101 / 0xff >> 8)
+			}
+		}
+	}
 }

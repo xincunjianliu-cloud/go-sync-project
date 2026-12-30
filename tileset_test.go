@@ -117,7 +117,7 @@ func TestTileAnimation(t *testing.T) {
 		t.Fatalf("コマ = %+v", frames)
 	}
 	for ms, want := range map[int64]int{0: 10, 199: 10, 200: 11, 499: 11, 500: 10, 700: 11} {
-		if got := animFrameGID(frames, ms); got != want {
+		if got := frames[animFrameIndex(frames, ms)].GID; got != want {
 			t.Errorf("%dミリ秒のコマ = %d, want %d", ms, got, want)
 		}
 	}

@@ -22,7 +22,7 @@ type imageCache struct {
 type decodedImage struct {
 	img    image.Image
 	err    error
-	settle func(*ebiten.Image) // 読めなければnilで呼ぶ
+	settle func(image.Image) // 読めなければnilで呼ぶ
 }
 
 var gameImages = newImageCache()
@@ -42,7 +42,7 @@ func (c *imageCache) get(path string) *ebiten.Image { return c.images[path] }
 // put は画像を置く。もうあれば、使っている所があるので入れ替えない。
 func (c *imageCache) put(path string, img image.Image) {
 	if c.images[path] == nil {
-		c.images[path] = ebiten.NewImageFromImage(img)
+		c.images[path] = newAssetImage(path, img)
 	}
 }
 
@@ -87,16 +87,15 @@ func (c *imageCache) prepareOr(path string, prio int, onFail func()) bool {
 		return false
 	}
 	c.pending[path] = true
-	c.decode(func() (image.Image, error) { return decodeAssetImage(path) }, func(img *ebiten.Image) {
+	c.decode(func() (image.Image, error) { return decodeAssetImage(path) }, func(img image.Image) {
 		delete(c.pending, path)
-		switch {
-		case img == nil:
-			c.failed[path] = true
-			if onFail != nil {
-				onFail()
-			}
-		case c.images[path] == nil:
-			c.images[path] = img
+		if img != nil {
+			c.put(path, img)
+			return
+		}
+		c.failed[path] = true
+		if onFail != nil {
+			onFail()
 		}
 	})
 	return false
@@ -118,7 +117,7 @@ func (c *imageCache) show(path string) (img *ebiten.Image, settled bool) {
 }
 
 // decode は、裏でdecodeを実行し、終わったらメインゴルーチンでsettleを呼ぶ。
-func (c *imageCache) decode(decode func() (image.Image, error), settle func(*ebiten.Image)) {
+func (c *imageCache) decode(decode func() (image.Image, error), settle func(image.Image)) {
 	go func() {
 		img, err := decode()
 		c.done <- decodedImage{img: img, err: err, settle: settle}
@@ -136,10 +135,9 @@ func (c *imageCache) pump() {
 		select {
 		case r := <-c.done:
 			if r.err != nil {
-				r.settle(nil)
-			} else {
-				r.settle(ebiten.NewImageFromImage(r.img))
+				r.img = nil
 			}
+			r.settle(r.img)
 		default:
 			return
 		}

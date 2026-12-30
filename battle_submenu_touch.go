@@ -471,15 +471,7 @@ func silhouetteHit(img *ebiten.Image, src image.Rectangle, x, y, scale float64, 
 	if !pt.In(src) {
 		return false
 	}
-	inked := func(fromX, toX int) bool {
-		for px := fromX; px < toX; px++ {
-			if _, _, _, a := img.At(px, pt.Y).RGBA(); a > 0 {
-				return true
-			}
-		}
-		return false
-	}
-	return inked(src.Min.X, pt.X+1) && inked(pt.X, src.Max.X)
+	return inked(img, src.Min.X, pt.X+1, pt.Y) && inked(img, pt.X, src.Max.X, pt.Y)
 }
 
 // partyPortraitPixelHit reports whether tap point p lands on party member i's

@@ -50,7 +50,7 @@ func behindDepthRow(feetY float64, baseRow, tileH int) bool {
 // 奥にいるかたまり(主人公の上に描く分)、false なら手前にいる分を描く。
 func (s *FieldScene) drawDepthLayer(screen *ebiten.Image, layer TiledLayer, behind bool, camX, camY float64) {
 	feetY, tileH := s.playerFeetY(), s.tileMap.TileHeight
-	s.drawTileLayer(screen, layer, camX, camY, func(i int) bool {
+	s.drawTileLayer(screen, layer, pixelArtScale, camX, camY, func(i int) bool {
 		return behindDepthRow(feetY, layer.depthBase[i], tileH) == behind
 	})
 }

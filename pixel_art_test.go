@@ -162,9 +162,6 @@ func TestEnemyImageScale(t *testing.T) {
 	const scale = pixelArtScale
 	for _, evType := range []string{"enemy", "boss_1", "boss_4"} {
 		img := ebiten.NewImage(20, 30)
-		// テスト中は画像のピクセルを読めないので、見えている範囲(絵の全体)を先に入れておく。
-		enemyInkCache[img] = img.Bounds()
-		t.Cleanup(func() { delete(enemyInkCache, img) })
 		s := &BattleScene{enemyType: evType, enemies: []EnemyUnit{{Image: img}}}
 		x, y, w, h := s.enemyDrawRect(0)
 		if w != 20*scale || h != 30*scale {

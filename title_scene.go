@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"image"
+	"image/color"
 	"os"
 	"slices"
 
@@ -158,10 +159,10 @@ func (s *TitleScene) hitTestMainMenu() (int, bool) {
 	return hitTestTapRects(rects)
 }
 
-// タイトル画面下部の「ホーム画面に追加」案内（showInstallHint参照）。
+// タイトル画面の下に出す案内(TitleScene.note)と、見出しの位置。
 const (
-	titleInstallHintY        = 498.0
-	titleInstallHintFontSize = 16.0
+	titleNoteY               = 498.0
+	titleNoteFontSize        = 16.0
 	titleMenuHeadingX        = 8.0
 	titleMenuHeadingY        = 8.0
 	titleMenuHeadingFontSize = 30.0
@@ -173,6 +174,9 @@ const titleLogoOffsetY = -120.0
 // drawTitleLogo は背景が透明なロゴ画像を画面中央に描く。offsetYで縦にだけずらせる。
 // エンディングの最後でも使う。
 func drawTitleLogo(screen, logo *ebiten.Image, offsetY, alpha float64) {
+	if logo == nil { // 読み込めなかった
+		return
+	}
 	op := &ebiten.DrawImageOptions{}
 	op.GeoM.Translate(
 		float64((gameWidth-logo.Bounds().Dx())/2),
@@ -180,6 +184,17 @@ func drawTitleLogo(screen, logo *ebiten.Image, offsetY, alpha float64) {
 	)
 	op.ColorScale.ScaleAlpha(float32(alpha))
 	screen.DrawImage(logo, op)
+}
+
+// note は、画面の下に出す案内。
+func (s *TitleScene) note() (string, color.Color) {
+	switch {
+	case s.game.heavyAssetsErr != nil:
+		return loadFailedMessage, uiColorDanger
+	case s.game.showInstallHint():
+		return "ホーム画面に追加すると全画面で遊べます", uiColorText
+	}
+	return "", nil
 }
 
 func (s *TitleScene) Draw(screen *ebiten.Image) {
@@ -197,8 +212,8 @@ func (s *TitleScene) Draw(screen *ebiten.Image) {
 		drawTextAligned(screen, label, face, gameWidth/2, y, col, text.AlignCenter, text.AlignStart)
 	}
 
-	if s.game.showInstallHint() {
-		drawTextAligned(screen, "ホーム画面に追加すると全画面で遊べます", s.game.FontFace(titleInstallHintFontSize), gameWidth/2, titleInstallHintY, uiColorText, text.AlignCenter, text.AlignStart)
+	if note, col := s.note(); note != "" {
+		drawTextAligned(screen, note, s.game.FontFace(titleNoteFontSize), gameWidth/2, titleNoteY, col, text.AlignCenter, text.AlignStart)
 	}
 
 	if s.confirmExit {
@@ -428,16 +443,19 @@ func loadGameFile(path string) (*SaveData, error) {
 // loadThumb はセーブ枠の画像を読んで、assignに渡す(無ければnil)。
 func loadThumb(slot int, assign func(*ebiten.Image)) {
 	decode := func() (image.Image, error) { return decodeRuntimeImage(thumbFilePath(slot)) }
+	show := func(img image.Image) {
+		if img == nil {
+			assign(nil)
+		} else {
+			assign(ebiten.NewImageFromImage(img))
+		}
+	}
 	if isWebBuild {
-		gameImages.decode(decode, assign)
+		gameImages.decode(decode, show)
 		return
 	}
-	img, err := decode()
-	if err != nil {
-		assign(nil)
-		return
-	}
-	assign(ebiten.NewImageFromImage(img))
+	img, _ := decode()
+	show(img)
 }
 
 // resumeFrom は、セーブデータdの続きから始める。

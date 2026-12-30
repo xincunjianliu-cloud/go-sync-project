@@ -1,24 +1,13 @@
 package main
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
-	"io"
 	"slices"
 	"strings"
 	"sync"
 	"time"
-
-	"github.com/hajimehoshi/ebiten/v2/audio"
 )
-
-const sampleRate = 44100
-
-// bgmBufferSize はBGM再生バッファの長さ。スマホ(特にCPUが遅い端末)ではデフォルトの
-// バッファが短く、mp3デコードが間に合わずノイズ(音割れ・ブツブツ音)が発生するため、
-// BGMのようにレイテンシを気にしない用途では長めに確保して耐性を持たせる。
-const bgmBufferSize = 500 * time.Millisecond
 
 const (
 	bgmTitle          = "assets/bgm/title.mp3"
@@ -118,231 +107,243 @@ var seByKey = map[string]string{
 	"debuff":          "assets/se/se_debuff.mp3",     // 味方に弱体がかかった
 }
 
+// titleSEKeys はタイトル画面で使う効果音。最初の操作から鳴るよう、先に用意する。
+var titleSEKeys = []string{"cursor", "decide", "game_start", "menu_open", "cancel", "error"}
+
+// allSEPaths は全部の効果音のファイルを、先に使う順で返す。
+func allSEPaths() []string {
+	var paths []string
+	for _, key := range titleSEKeys {
+		paths = append(paths, seByKey[key])
+	}
+	for key, path := range seByKey {
+		if !slices.Contains(titleSEKeys, key) {
+			paths = append(paths, path)
+		}
+	}
+	return paths
+}
+
+// soundOutput は音を実際に鳴らす所。Web版はブラウザに任せ(sound_js.go)、PC版は
+// Ebitengineで鳴らす(sound_native.go)。音はファイルの場所(path)で呼び、曲(music)は
+// 同時に1つだけ流せる。decodeとforgetは裏のgoroutineからも呼ぶ。
+type soundOutput interface {
+	// decode はmp3をほどいて鳴らせるように取っておき、使うメモリの大きさを返す。
+	// 流しながらほどくと、非力なスマホでは間に合わずに途切れるので、先に全部ほどく。
+	decode(path string, mp3 []byte) (size int, err error)
+	// forget はほどいた音を手放す(流している曲は、最後まで流れる)。
+	forget(path string)
+
+	playEffect(path string, times int)
+	setEffectVolume(volume float64)
+
+	// startMusic は曲を流す。introが空でなければ、それを1回だけ流してからpathへ続ける。
+	startMusic(intro, path string, loop bool, volume float64)
+	stopMusic()
+	pauseMusic()
+	resumeMusic()
+	setMusicVolume(volume float64)
+	musicPlaying() bool
+	musicPosition() (position, length time.Duration)
+}
+
+// bgmRequest は流したい曲。pathが空なら何も無い。
+type bgmRequest struct {
+	intro  string // 先に1回だけ流す出だし(無ければ空)
+	path   string
+	fadeIn float64 // 何秒かけて音を上げるか
+}
+
+func (r bgmRequest) uses(path string) bool { return path == r.path || path == r.intro }
+
+// bgmFade は、流している曲の音量を少しずつ変えている途中か。
+type bgmFade int
+
+const (
+	bgmSteady bgmFade = iota
+	bgmFadingIn
+	bgmFadingOut
+)
+
 type AudioManager struct {
-	context *audio.Context
+	out soundOutput
 
-	bgmPlayer *audio.Player
-	bgmName   string
-	volume    float64
-
+	volume       float64 // BGMの音量
 	seVolume     float64
 	masterVolume float64
-	sePlayers    []*audio.Player
+
 	// seStarted はこのフレームで鳴らし始めた効果音。
 	seStarted []string
 
-	waitingLoopSwitch bool
-	pendingLoopPath   string
-	fadeInActive      bool
-	fadeInTarget      float64
-	fadeInSpeed       float64
+	// playing は流している曲、level はその今の音量、fadeSpeed は1秒あたりに変える音量。
+	playing   bgmRequest
+	level     float64
+	fade      bgmFade
+	fadeSpeed float64
+	// next は今の曲が消えた後に流す曲。
+	next bgmRequest
+	// pending はデコードが終わり次第流す曲。待てるのは1つだけで、後から頼んだものが
+	// 優先される。
+	pending bgmRequest
 
-	fadeOutActive     bool
-	fadeOutSpeed      float64
-	fadeOutNextPath   string
-	fadeOutNextFadeIn float64
-	// pcmCache/pcmLoading/pcmFailedはバックグラウンドのデコードgoroutineと
-	// メインゴルーチンの両方から触るためpcmMuで保護する。
-	pcmMu      sync.Mutex
-	pcmCache   map[string][]byte
-	pcmLoading map[string]bool
-	// pcmFailed は用意できなかった曲・効果音と、次に取り直してよい時刻。
+	// decoded(ほどき終わった音の、メモリ上の大きさ)・loading・failedは、裏の
+	// デコードとメインゴルーチンの両方から触るのでmuで守る。
+	mu      sync.Mutex
+	decoded map[string]int
+	loading map[string]bool
+	// failed は用意できなかった曲・効果音と、次に取り直してよい時刻。
 	// 中身が壊れているなど、取り直しても同じものはゼロ値。
-	pcmFailed map[string]time.Time
-	// bgmLRU は最近再生(または先読み)したBGMのパス(古い順)。BGMのPCMは
-	// 1曲あたり数十MBになるため、合計がmaxCachedBGMBytesを超えたら古い曲から
-	// キャッシュを外す。
-	bgmLRU []string
-	// pinnedBGM は容量を超えてもキャッシュから外さない曲(今いるマップの
-	// ロード地点でそろえた曲)。外すのはそれ以外(先読みした隣のマップの曲や
-	// 会話の曲など)から。
-	pinnedBGM map[string]bool
+	failed map[string]time.Time
 
-	// pendingStart は再生したいBGMのデコード待ち中に、デコード完了後に
-	// 実行する再生開始処理。pendingPathsが全てデコード済み(または失敗)に
-	// なった時点でUpdateから呼ばれる。pendingBGMはその待機中の曲名。
-	pendingStart func()
-	pendingPaths []string
-	pendingBGM   string
+	// bgmLRU は最近再生(または先読み)したBGMのパス(古い順)。合計が
+	// maxCachedBGMBytesを超えたら、古い曲から手放す。
+	bgmLRU []string
+	// pinnedBGM は容量を超えても手放さない曲(今いるマップのロード地点でそろえた曲)。
+	// 手放すのはそれ以外(先読みした隣のマップの曲や会話の曲など)から。
+	pinnedBGM []string
 }
 
-// maxCachedBGMBytes はPCMをメモリに保持しておくBGMの合計サイズの上限。
-// PCMは44.1kHz・16bitステレオで1分あたり約10MBになる。曲数ではなく容量で
-// 決めるのは、曲の長さがまちまちでも、スマホのメモリ使用量を一定に抑えるため。
-const maxCachedBGMBytes = 96 << 20
+// maxCachedBGMBytes は、ほどいたまま取っておくBGMの合計の上限。1分あたりPC版で約10MB、
+// Web版で約22MBになる。曲数ではなく容量で決めるのは、曲の長さがまちまちでも、スマホの
+// メモリ使用量を一定に抑えるため。
+const maxCachedBGMBytes = 64 << 20
 
 // minCachedBGM は容量を超えていても残しておく直近の曲数（イントロ＋ループの
 // ように、2曲を続けて使う場合に備える）。
 const minCachedBGM = 2
 
-// pcmRetryWait は、通信の失敗で用意できなかった曲・効果音を、次に鳴らすときに
+// soundRetryWait は、通信の失敗で用意できなかった曲・効果音を、次に鳴らすときに
 // 取り直してよくなるまでの時間。電波が切れている間、鳴らすたびに待たされるのを防ぐ。
-const pcmRetryWait = 10 * time.Second
+const soundRetryWait = 10 * time.Second
 
 var (
-	errPCMFailed = errors.New("pcm decode failed")
-	errPCMFetch  = errors.New("pcm fetch failed")
+	errSoundEmpty = errors.New("中身の無い音")
+	errSoundFetch = errors.New("音を取得できない")
 )
 
-func NewAudioManager() *AudioManager {
+func NewAudioManager(out soundOutput) *AudioManager {
 	return &AudioManager{
-		context:      audio.NewContext(sampleRate),
+		out:          out,
 		volume:       defaultBGMVolume,
 		seVolume:     defaultSEVolume,
 		masterVolume: defaultMasterVolume,
-		pcmCache:     make(map[string][]byte),
-		pcmLoading:   make(map[string]bool),
-		pcmFailed:    make(map[string]time.Time),
+		decoded:      map[string]int{},
+		loading:      map[string]bool{},
+		failed:       map[string]time.Time{},
 	}
 }
 
-// effectiveBGMVolume はBGMスライダーと全体音量スライダーを掛け合わせた、
-// 実際にプレイヤーへ渡す再生音量。
-func (a *AudioManager) effectiveBGMVolume() float64 {
-	return a.volume * a.masterVolume
-}
+// ---- 音の準備 ----
 
-// effectiveSEVolume はSEスライダーと全体音量スライダーを掛け合わせた、
-// 実際にプレイヤーへ渡す再生音量。
-func (a *AudioManager) effectiveSEVolume() float64 {
-	return a.seVolume * a.masterVolume
-}
-
-// cachedPCM はデコード済みのPCMを返す(まだ・失敗ならnil)。
-func (a *AudioManager) cachedPCM(path string) []byte {
-	a.pcmMu.Lock()
-	defer a.pcmMu.Unlock()
-	return a.pcmCache[path]
-}
-
-// storePCM はデコードの結果を記録する。中身が空のプレースホルダーSEなどを毎回
-// デコードし直さないよう、失敗も記録しておく。
-func (a *AudioManager) storePCM(path string, pcm []byte, err error) {
-	a.pcmMu.Lock()
-	defer a.pcmMu.Unlock()
-	delete(a.pcmLoading, path)
-	switch {
-	case err == nil:
-		a.pcmCache[path] = pcm
-	case errors.Is(err, errPCMFetch):
-		a.pcmFailed[path] = time.Now().Add(pcmRetryWait)
-	default:
-		a.pcmFailed[path] = time.Time{}
-	}
-}
-
-// decodePCMData はmp3を最後まで読み切り、PCMデータを丸ごとメモリに展開する。
-// ストリーミングデコード(Playerが再生しながら少しずつmp3をデコードする方式)は、
-// スマホの非力なCPUだとデコードが再生に間に合わずバッファが枯渇し、
-// ブツブツ音の原因になる。事前に全部デコードしておけば再生中は
-// メモリからコピーするだけになり、デコード負荷による音切れがなくなる。
-// Web版はブラウザ組み込みのデコーダを使う(pcm_decode_js.go)。
-//
-// prioはmp3がまだ届いていないときの取得の優先度。デコードが終わったらmp3の
-// バイト列は手放す（PCMをキャッシュから外した後にまた必要になったら、取得し
-// 直す。その場合もブラウザのHTTPキャッシュから返ることが多い）。
-func decodePCMData(path string, prio int) ([]byte, error) {
-	data, err := assetStore.getAt(path, prio)
-	if err != nil {
-		return nil, fmt.Errorf("%w: %w", errPCMFetch, err)
-	}
-	defer assetStore.release(path)
-	if len(data) == 0 {
-		// assets/se/の未差し替えプレースホルダー(0バイト)。
-		return nil, errPCMFailed
-	}
-	pcm, err := decodeMP3ToPCM(data)
-	if err != nil {
-		return nil, err
-	}
-	if len(pcm) == 0 {
-		return nil, errPCMFailed
-	}
-	return trimTrailingSilence(pcm), nil
-}
-
-// requestPCM はpathのPCMがまだ無ければバックグラウンドでデコードを始める。
-// 既にキャッシュ済み・失敗済みなら何もしない。今まさに再生を待っている
-// 曲に使うので、mp3の取得は最優先にする。
-func (a *AudioManager) requestPCM(path string) {
-	a.requestPCMAt(path, prioUrgent)
-}
-
-// requestPCMAt はrequestPCMと同じだが、mp3の取得の優先度をprioにする。
-// 低い優先度で先読み中の曲を、後から高い優先度で頼み直すと、取得の順番が
-// 繰り上がる。通信の失敗で用意できなかったものは、時間をおいて取り直す。
-// BGMはここで必ず容量上限(maxCachedBGMBytes)の管理対象に入れる(頼んだ後に
-// 流すのをやめた曲が、数えられないままメモリに残らないように)。
-func (a *AudioManager) requestPCMAt(path string, prio int) {
-	if path == "" {
-		return
-	}
-	a.touchBGM(path)
-	a.pcmMu.Lock()
-	_, cached := a.pcmCache[path]
-	retryAt, failed := a.pcmFailed[path]
-	if failed && !retryAt.IsZero() && time.Now().After(retryAt) {
-		delete(a.pcmFailed, path)
-		failed = false
-	}
-	loading := a.pcmLoading[path]
-	if !cached && !failed && !loading {
-		a.pcmLoading[path] = true
-	}
-	a.pcmMu.Unlock()
-	if cached || failed {
-		return
-	}
-	if loading {
-		// まだ取得待ちなら順番だけ繰り上げる(取得済みなら何も起きない)。
-		assetStore.request(path, prio)
-		return
-	}
-
-	go func() {
-		pcm, err := decodePCMData(path, prio)
-		a.storePCM(path, pcm, err)
-	}()
-}
-
-// Prewarm は次に使いそうな曲・効果音を、取得の優先度prioでバックグラウンドで
-// 先にデコードしておく。
+// Prewarm は曲・効果音を、mp3の取得の優先度prioで、裏で鳴らせるようにしておく。
+// もうできているものは何もしない。低い優先度で先読み中のものを高い優先度で頼み直すと、
+// 取得の順番が繰り上がる。通信の失敗で用意できなかったものは、時間をおいて取り直す。
 func (a *AudioManager) Prewarm(prio int, paths ...string) {
 	if a == nil {
 		return
 	}
 	for _, p := range paths {
-		a.requestPCMAt(p, prio)
+		a.prepare(p, prio)
 	}
 }
 
-// PrefetchBGM は曲のmp3を取得だけしておく(デコードはしない)。圧縮された
-// mp3はPCMの約10分の1の大きさなので、使うかもしれない曲を手元に置いても
-// メモリをあまり使わない。実際に流すときはデコードだけで済む。
+func (a *AudioManager) prepare(path string, prio int) {
+	if path == "" {
+		return
+	}
+	// BGMはここで必ず容量上限の管理対象に入れる(頼んだ後に流すのをやめた曲が、
+	// 数えられないままメモリに残らないように)。
+	a.touchBGM(path)
+	a.mu.Lock()
+	if retryAt, failed := a.failed[path]; failed && !retryAt.IsZero() && time.Now().After(retryAt) {
+		delete(a.failed, path)
+	}
+	settled, loading := a.settledLocked(path), a.loading[path]
+	if !settled {
+		a.loading[path] = true
+	}
+	a.mu.Unlock()
+	switch {
+	case settled:
+	case loading:
+		// まだ取得待ちなら順番だけ繰り上げる(取得済みなら何も起きない)。
+		assetStore.request(path, prio)
+	default:
+		go func() {
+			size, err := a.decode(path, prio)
+			a.store(path, size, err)
+		}()
+	}
+}
+
+// decode はmp3を取得してほどく。mp3のバイト列は、終わったら手放す（また必要に
+// なったら取得し直す。その場合もブラウザのキャッシュから返ることが多い）。
+func (a *AudioManager) decode(path string, prio int) (int, error) {
+	data, err := assetStore.getAt(path, prio)
+	if err != nil {
+		return 0, fmt.Errorf("%w: %w", errSoundFetch, err)
+	}
+	defer assetStore.release(path)
+	if len(data) == 0 {
+		return 0, errSoundEmpty
+	}
+	size, err := a.out.decode(path, data)
+	if err == nil && size == 0 {
+		err = errSoundEmpty
+	}
+	return size, err
+}
+
+// store はデコードの結果を記録する。壊れた音を鳴らすたびにほどき直さないよう、失敗も
+// 記録しておく。
+func (a *AudioManager) store(path string, size int, err error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	delete(a.loading, path)
+	switch {
+	case err == nil:
+		a.decoded[path] = size
+	case errors.Is(err, errSoundFetch):
+		a.failed[path] = time.Now().Add(soundRetryWait)
+	default:
+		a.failed[path] = time.Time{}
+	}
+}
+
+// PrefetchBGM は曲のmp3を取得だけしておく(ほどかない)。圧縮されたmp3はずっと小さい
+// ので、使うかもしれない曲を手元に置いてもメモリをあまり使わない。
 func (a *AudioManager) PrefetchBGM(paths ...string) {
 	if a == nil {
 		return
 	}
 	for _, p := range paths {
-		if p == "" || a.pcmSettled(p) {
-			continue
+		if p != "" && !a.settled(p) {
+			assetStore.request(p, prioAudioPrefetch)
 		}
-		assetStore.request(p, prioAudioPrefetch)
 	}
 }
 
-// pcmSettled はpathのデコードが終わっている(成功・失敗どちらでも)かを返す。
-func (a *AudioManager) pcmSettled(path string) bool {
-	a.pcmMu.Lock()
-	defer a.pcmMu.Unlock()
-	_, ok := a.pcmCache[path]
-	_, failed := a.pcmFailed[path]
-	return ok || failed
+// ready はpathの音が鳴らせるかを返す。
+func (a *AudioManager) ready(path string) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.decoded[path] > 0
 }
 
-// touchBGM はBGMのPCMキャッシュの使用順を更新し、容量の上限を超えた古い曲を
-// キャッシュから外す(再生中のPlayerは自前のReaderでPCMを参照し続けるので、
-// キャッシュから外しても再生は途切れない)。メインゴルーチン専用。
+// settled はpathの準備が終わっている(成功・失敗どちらでも)かを返す。
+func (a *AudioManager) settled(path string) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.settledLocked(path)
+}
+
+func (a *AudioManager) settledLocked(path string) bool {
+	_, failed := a.failed[path]
+	return failed || a.decoded[path] > 0
+}
+
+// touchBGM はBGMの使用順を更新し、容量の上限を超えた古い曲を手放す。
+// メインゴルーチン専用。
 func (a *AudioManager) touchBGM(path string) {
 	if !strings.HasPrefix(path, "assets/bgm/") {
 		return
@@ -352,167 +353,122 @@ func (a *AudioManager) touchBGM(path string) {
 	a.enforceBGMCacheLimit()
 }
 
-// enforceBGMCacheLimit はBGMのPCMの合計がmaxCachedBGMBytesを超えていれば、
-// 古い曲からキャッシュを外す。直近minCachedBGM曲と、使っている最中の曲
-// (isBGMInUse)・デコード中の曲は外さない。
-// ロード地点で固定した曲(pinnedBGM)も外さないので、古くても先読みした曲の
-// 方が先に外れる。
-// デコードはバックグラウンドで終わるので、Updateからも毎フレーム呼ぶ。
+// enforceBGMCacheLimit は、ほどいたBGMの合計がmaxCachedBGMBytesを超えていれば、古い
+// 曲から手放す。直近minCachedBGM曲と、ロード地点で固定した曲、使っている最中の曲
+// (手放しても、流し終わるまでメモリは空かない)、デコード中の曲は残す。
+// デコードは裏で終わるので、Updateからも毎フレーム呼ぶ。
 func (a *AudioManager) enforceBGMCacheLimit() {
-	a.pcmMu.Lock()
-	defer a.pcmMu.Unlock()
+	a.mu.Lock()
+	defer a.mu.Unlock()
 	total := 0
 	for _, p := range a.bgmLRU {
-		total += len(a.pcmCache[p])
+		total += a.decoded[p]
 	}
 	for i := 0; total > maxCachedBGMBytes && i < len(a.bgmLRU)-minCachedBGM; {
 		p := a.bgmLRU[i]
-		if a.pcmLoading[p] || a.isBGMInUse(p) || a.pinnedBGM[p] {
+		if a.loading[p] || a.isBGMInUse(p) || slices.Contains(a.pinnedBGM, p) {
 			i++
 			continue
 		}
-		total -= len(a.pcmCache[p])
-		delete(a.pcmCache, p)
-		a.bgmLRU = append(a.bgmLRU[:i], a.bgmLRU[i+1:]...)
+		total -= a.decoded[p]
+		delete(a.decoded, p)
+		a.out.forget(p)
+		a.bgmLRU = slices.Delete(a.bgmLRU, i, i+1)
 	}
 }
 
-// PinBGM はpathsを、容量を超えてもキャッシュから外さない曲にする(前に固定
-// していた曲の固定はやめる)。ロード地点で、そのマップで遊び終えるまでに使う
-// 曲を固定し、ロード地点以外の切り替え(戦闘の開始など)で待ちが出ないようにする。
+// isBGMInUse は、流しているか、これから流すと決まっている曲かを返す。
+func (a *AudioManager) isBGMInUse(path string) bool {
+	return a.playing.uses(path) || a.pending.uses(path) || a.next.uses(path)
+}
+
+// PinBGM はpathsを、容量を超えても手放さない曲にする(前に固定していた曲の固定は
+// やめる)。ロード地点で、そのマップで遊び終えるまでに使う曲を固定し、ロード地点
+// 以外の切り替え(戦闘の開始など)で待ちが出ないようにする。
 func (a *AudioManager) PinBGM(paths []string) {
+	if a != nil {
+		a.pinnedBGM = paths
+	}
+}
+
+// ---- 曲 ----
+
+// PlayBGM はpathをループ再生する(fadeIn>0ならその秒数かけてフェードイン)。
+// まだ用意できていなければ裏でほどき、終わり次第Updateから流す(その間は無音)。
+func (a *AudioManager) PlayBGM(path string, fadeIn float64) {
+	if a == nil || a.keepPlaying(path, fadeIn) || a.pending.path == path {
+		return
+	}
+	a.play(bgmRequest{path: path, fadeIn: fadeIn})
+}
+
+// PlayBGMWithIntro はintroPathを1回流し、続けてloopPathを繰り返す。
+func (a *AudioManager) PlayBGMWithIntro(introPath, loopPath string) {
 	if a == nil {
 		return
 	}
-	pinned := make(map[string]bool, len(paths))
-	for _, p := range paths {
-		pinned[p] = true
-	}
-	a.pcmMu.Lock()
-	a.pinnedBGM = pinned
-	a.pcmMu.Unlock()
+	a.play(bgmRequest{intro: introPath, path: loopPath})
 }
 
-// isBGMInUse は、流しているか、これから流すと決まっている曲かを返す。流している
-// 曲は、キャッシュから外してもPlayerがPCMを持ち続けるのでメモリは空かない。
-func (a *AudioManager) isBGMInUse(path string) bool {
-	return path == a.bgmName || path == a.pendingLoopPath ||
-		slices.Contains(a.pendingPaths, path) ||
-		(a.fadeOutActive && a.fadeOutNextPath == path)
+func (a *AudioManager) play(req bgmRequest) {
+	a.StopBGM()
+	a.Prewarm(prioUrgent, req.intro, req.path)
+	a.pending = req
+	a.startPending()
 }
 
-// startWhenDecoded はpathsのPCMが揃った時点でstartを実行する。揃っていれば
-// その場で実行し、まだならバックグラウンドデコードを始めてUpdateに任せる。
-// 待機できるのは1件だけで、後から呼んだものが優先される。
-func (a *AudioManager) startWhenDecoded(start func(), paths ...string) {
-	for _, p := range paths {
-		a.requestPCM(p)
-	}
-	a.pendingStart = start
-	a.pendingPaths = paths
-	a.tryPendingStart()
-}
-
-func (a *AudioManager) tryPendingStart() {
-	if a.pendingStart == nil {
+// startPending は、待っている曲の準備ができていれば流す。
+func (a *AudioManager) startPending() {
+	req := a.pending
+	if req.path == "" || !a.settled(req.path) || req.intro != "" && !a.settled(req.intro) {
 		return
 	}
-	for _, p := range a.pendingPaths {
-		if !a.pcmSettled(p) {
-			return
-		}
+	a.pending = bgmRequest{}
+	if !a.ready(req.path) {
+		return // 用意できなかった曲は、黙って流さない
 	}
-	start := a.pendingStart
-	a.cancelPendingStart()
-	start()
-}
-
-func (a *AudioManager) cancelPendingStart() {
-	a.pendingStart = nil
-	a.pendingPaths = nil
-	a.pendingBGM = ""
+	if !a.ready(req.intro) {
+		req.intro = ""
+	}
+	a.touchBGM(req.path)
+	a.playing = req
+	a.level = a.effectiveBGMVolume()
+	if req.fadeIn > 0 {
+		a.level = 0
+		a.startFadeIn(req.fadeIn)
+	}
+	a.out.startMusic(req.intro, req.path, req.path != bgmEnding, a.level)
 }
 
 // IsLoading は次に鳴らすBGMのデコード待ちがあるかを返す。Game側は
 // シーン切り替えの暗転中にこれを見て、曲の準備ができるまでLoading表示で
 // 待つ(画面が明けてから遅れて曲が鳴り始める、を防ぐ)。
 func (a *AudioManager) IsLoading() bool {
-	if a == nil {
-		return false
-	}
-	if a.pendingStart != nil {
-		return true
-	}
-	return a.fadeOutActive && a.fadeOutNextPath != "" && !a.pcmSettled(a.fadeOutNextPath)
+	return a != nil && (a.pending.path != "" || a.next.path != "" && !a.settled(a.next.path))
 }
 
 // IsSwitching は前の曲をフェードアウトして次の曲へ切り替えている途中かを返す。
 func (a *AudioManager) IsSwitching() bool {
-	if a == nil {
-		return false
-	}
-	return a.pendingStart != nil || (a.fadeOutActive && a.fadeOutNextPath != "")
+	return a != nil && (a.pending.path != "" || a.next.path != "")
 }
 
-// BGMPlaybackInfo returns the monotonic playback position and decoded duration
-// for path while it is the active BGM.
-func (a *AudioManager) BGMPlaybackInfo(path string) (time.Duration, time.Duration, bool) {
+// BGMPlaybackInfo は、pathの曲が流れていれば、再生位置と長さを返す。
+func (a *AudioManager) BGMPlaybackInfo(path string) (position, length time.Duration, ok bool) {
 	if a == nil || !a.isPlayingBGM(path) {
 		return 0, 0, false
 	}
-	pcm := a.cachedPCM(path)
-	if len(pcm) == 0 {
-		return 0, 0, false
-	}
-	duration := time.Duration(int64(len(pcm)) * int64(time.Second) / int64(sampleRate*4))
-	return a.bgmPlayer.Position(), duration, true
-}
-
-// trimTrailingSilence はmp3→PCM変換後の完全な無音区間(エンコーダーが
-// ファイル末尾に付与するパディング)を取り除く。これを残したまま
-// NewInfiniteLoopで無限ループさせると、曲が実質的に終わった後も
-// 無音のまま再生され続けてから先頭に戻るため、ループが即座に
-// 繋がらず体感で大きな空白ができてしまう。
-func trimTrailingSilence(pcm []byte) []byte {
-	const bytesPerFrame = 4 // 16bit stereo
-	i := len(pcm)
-	for i >= bytesPerFrame {
-		frame := pcm[i-bytesPerFrame : i]
-		silent := frame[0] == 0 && frame[1] == 0 && frame[2] == 0 && frame[3] == 0
-		if !silent {
-			break
-		}
-		i -= bytesPerFrame
-	}
-	if i == 0 {
-		return pcm
-	}
-	return pcm[:i]
-}
-
-// loadBGMPlayer はBGMのPlayerを作る(loopなら繰り返し、そうでなければ1回だけ流す)。
-func (a *AudioManager) loadBGMPlayer(path string, loop bool) (*audio.Player, error) {
-	a.touchBGM(path)
-	pcm := a.cachedPCM(path)
-	if len(pcm) == 0 {
-		return nil, errPCMFailed
-	}
-	var r io.Reader = bytes.NewReader(pcm)
-	if loop {
-		r = audio.NewInfiniteLoop(bytes.NewReader(pcm), int64(len(pcm)))
-	}
-	p, err := a.context.NewPlayer(r)
-	if err != nil {
-		return nil, err
-	}
-	p.SetBufferSize(bgmBufferSize)
-	p.SetVolume(a.effectiveBGMVolume())
-	return p, nil
+	position, length = a.out.musicPosition()
+	return position, length, true
 }
 
 // isPlayingBGM はpathが今流れている曲かを返す(フェードアウト中も含む)。
 func (a *AudioManager) isPlayingBGM(path string) bool {
-	return a.bgmName == path && a.bgmPlayer != nil && a.bgmPlayer.IsPlaying()
+	return a.playing.path == path && a.bgmSounding()
+}
+
+// bgmSounding は曲が流れているかを返す(一時停止中や、流れ終わった後はfalse)。
+func (a *AudioManager) bgmSounding() bool {
+	return a.playing.path != "" && a.out.musicPlaying()
 }
 
 // keepPlaying はpathが今流れている曲なら、頭に戻さず流し続けてtrueを返す。
@@ -521,9 +477,8 @@ func (a *AudioManager) keepPlaying(path string, fadeIn float64) bool {
 	if !a.isPlayingBGM(path) {
 		return false
 	}
-	if a.fadeOutActive {
-		a.fadeOutActive = false
-		a.fadeOutNextPath = ""
+	if a.fade == bgmFadingOut {
+		a.next = bgmRequest{}
 		a.startFadeIn(fadeIn)
 	}
 	return true
@@ -532,66 +487,23 @@ func (a *AudioManager) keepPlaying(path string, fadeIn float64) bool {
 // startFadeIn は流れている曲を、今の音量から設定の音量まで上げていく
 // (無音からならduration秒。0以下ならすぐに上げる)。
 func (a *AudioManager) startFadeIn(duration float64) {
-	target := a.effectiveBGMVolume()
 	if duration <= 0 {
-		a.fadeInActive = false
-		a.bgmPlayer.SetVolume(target)
+		a.fade = bgmSteady
+		a.setBGMLevel(a.effectiveBGMVolume())
 		return
 	}
-	a.fadeInActive = true
-	a.fadeInTarget = target
-	a.fadeInSpeed = target / duration
+	a.fade = bgmFadingIn
+	a.fadeSpeed = a.effectiveBGMVolume() / duration
 }
 
-// PlayBGM はpathをループ再生する(fadeIn>0ならその秒数かけてフェードイン)。
-// PCMがまだ無ければバックグラウンドでデコードし、終わり次第Updateから
-// 再生を開始する(その間は無音)。ここでデコードすると画面が固まる。
-func (a *AudioManager) PlayBGM(path string, fadeIn float64) {
-	if a == nil || a.keepPlaying(path, fadeIn) {
-		return
-	}
-	if a.pendingStart != nil && a.pendingBGM == path {
-		return
-	}
-	a.stopCurrent()
-
-	a.pendingBGM = path
-	a.startWhenDecoded(func() {
-		p, err := a.loadBGMPlayer(path, path != bgmEnding)
-		if err != nil {
-			return
-		}
-		a.bgmPlayer = p
-		a.bgmName = path
-		if fadeIn > 0 {
-			p.SetVolume(0)
-			a.startFadeIn(fadeIn)
-		}
-		p.Play()
-	}, path)
+func (a *AudioManager) startFadeOut(duration float64) {
+	a.fade = bgmFadingOut
+	a.fadeSpeed = a.level / duration
 }
 
-func (a *AudioManager) PlayBGMWithIntro(introPath, loopPath string) {
-	if a == nil {
-		return
-	}
-	a.stopCurrent()
-
-	a.pendingBGM = introPath
-	// ループ部分もイントロと一緒に先にデコードしておき、イントロ終了時の
-	// PlayBGMで待ちが発生しないようにする。
-	a.startWhenDecoded(func() {
-		p, err := a.loadBGMPlayer(introPath, false)
-		if err != nil {
-			a.PlayBGM(loopPath, 0)
-			return
-		}
-		p.Play()
-		a.bgmPlayer = p
-		a.bgmName = introPath
-		a.waitingLoopSwitch = true
-		a.pendingLoopPath = loopPath
-	}, introPath, loopPath)
+func (a *AudioManager) setBGMLevel(level float64) {
+	a.level = level
+	a.out.setMusicVolume(level)
 }
 
 // FadeOutThenPlay は現在のBGMを fadeOutDuration 秒かけてフェードアウトし、
@@ -604,24 +516,17 @@ func (a *AudioManager) FadeOutThenPlay(nextPath string, fadeOutDuration, fadeInD
 	if a == nil {
 		return
 	}
-	a.cancelPendingLoopSwitch()
 	// フェードアウトしている間に次の曲のデコードを進めておく。
-	a.requestPCM(nextPath)
-	if a.pendingStart != nil && a.pendingBGM == nextPath {
+	a.Prewarm(prioUrgent, nextPath)
+	if a.pending.path == nextPath || a.keepPlaying(nextPath, fadeInDuration) {
 		return
 	}
-	if a.keepPlaying(nextPath, fadeInDuration) {
-		return
-	}
-	if fadeOutDuration <= 0 || a.bgmPlayer == nil || !a.bgmPlayer.IsPlaying() {
+	if fadeOutDuration <= 0 || !a.bgmSounding() {
 		a.PlayBGM(nextPath, fadeInDuration)
 		return
 	}
-	a.fadeInActive = false
-	a.fadeOutActive = true
-	a.fadeOutSpeed = a.bgmPlayer.Volume() / fadeOutDuration
-	a.fadeOutNextPath = nextPath
-	a.fadeOutNextFadeIn = fadeInDuration
+	a.next = bgmRequest{path: nextPath, fadeIn: fadeInDuration}
+	a.startFadeOut(fadeOutDuration)
 }
 
 // FadeOutBGM は現在のBGMを duration 秒かけてフェードアウトし、無音になったら
@@ -630,69 +535,52 @@ func (a *AudioManager) FadeOutBGM(duration float64) {
 	if a == nil {
 		return
 	}
-	a.cancelPendingLoopSwitch()
-	a.cancelPendingStart()
-	a.fadeOutNextPath = ""
-	if a.bgmPlayer == nil || !a.bgmPlayer.IsPlaying() {
-		a.fadeOutActive = false
-		a.fadeInActive = false
-		return
+	a.pending, a.next = bgmRequest{}, bgmRequest{}
+	a.fade = bgmSteady
+	if a.bgmSounding() {
+		a.startFadeOut(duration)
 	}
-	a.fadeInActive = false
-	a.fadeOutActive = true
-	a.fadeOutSpeed = a.bgmPlayer.Volume() / duration
 }
 
-func (a *AudioManager) cancelPendingLoopSwitch() {
-	a.waitingLoopSwitch = false
-	a.pendingLoopPath = ""
-}
-
+// StopBGM は曲をすぐに止める。流す予定だった曲も取りやめる。
 func (a *AudioManager) StopBGM() {
 	if a == nil {
 		return
 	}
-	a.stopCurrent()
+	if a.playing.path != "" {
+		a.out.stopMusic()
+	}
+	a.playing, a.pending, a.next = bgmRequest{}, bgmRequest{}, bgmRequest{}
+	a.fade = bgmSteady
 }
 
 func (a *AudioManager) PauseBGM() {
-	if a == nil || a.bgmPlayer == nil || !a.bgmPlayer.IsPlaying() {
-		return
+	if a != nil && a.bgmSounding() {
+		a.out.pauseMusic()
 	}
-	a.bgmPlayer.Pause()
 }
 
 func (a *AudioManager) ResumeBGM() {
-	if a == nil || a.bgmPlayer == nil || a.bgmPlayer.IsPlaying() {
-		return
+	if a != nil && a.playing.path != "" && !a.bgmSounding() {
+		a.out.resumeMusic()
 	}
-	a.bgmPlayer.Play()
 }
 
-func (a *AudioManager) stopCurrent() {
-	if a.bgmPlayer != nil {
-		a.bgmPlayer.Close()
-		a.bgmPlayer = nil
-	}
-	a.bgmName = ""
-	a.cancelPendingLoopSwitch()
-	// フェード中に直接PlayBGM系が呼ばれてプレイヤーが差し替わった場合、
-	// 古いフェード情報(fadeOutActive等)が残っていると、次のUpdateで
-	// 新しく再生し始めたばかりの曲に対して古いフェードアウトが適用され、
-	// 突然無音になって別の曲に切り替わってしまう(意図しないBGM停止の原因)。
-	// プレイヤー差し替え時は必ず両方のフェード状態を破棄する。
-	a.fadeOutActive = false
-	a.fadeOutNextPath = ""
-	a.fadeInActive = false
-	a.cancelPendingStart()
-}
+// ---- 音量 ----
+
+// effectiveBGMVolume はBGMスライダーと全体音量スライダーを掛け合わせた、
+// 実際に鳴らす音量。
+func (a *AudioManager) effectiveBGMVolume() float64 { return a.volume * a.masterVolume }
+
+// effectiveSEVolume は効果音の、実際に鳴らす音量。
+func (a *AudioManager) effectiveSEVolume() float64 { return a.seVolume * a.masterVolume }
 
 func (a *AudioManager) SetVolume(v float64) {
 	if a == nil {
 		return
 	}
 	a.volume = clampVolume(v)
-	a.updateBGMPlayerVolume()
+	a.applyBGMVolume()
 }
 
 func (a *AudioManager) SetSEVolume(v float64) {
@@ -700,7 +588,7 @@ func (a *AudioManager) SetSEVolume(v float64) {
 		return
 	}
 	a.seVolume = clampVolume(v)
-	a.updateSEPlayerVolumes()
+	a.applySEVolume()
 }
 
 // SetMasterVolume はゲーム全体の音量を設定する。BGM/SEそれぞれのスライダー値に
@@ -710,28 +598,51 @@ func (a *AudioManager) SetMasterVolume(v float64) {
 		return
 	}
 	a.masterVolume = clampVolume(v)
-	a.updateBGMPlayerVolume()
-	a.updateSEPlayerVolumes()
+	a.applyBGMVolume()
+	a.applySEVolume()
 }
 
-// updateBGMPlayerVolume は流れている曲を設定の音量にする。消えていく途中の曲は
+// applyBGMVolume は流れている曲を設定の音量にする。消えていく途中の曲は
 // そのまま消す(音量を戻すと、いったん大きく鳴ってしまう)。
-func (a *AudioManager) updateBGMPlayerVolume() {
-	a.fadeInActive = false
-	if a.bgmPlayer != nil && !a.fadeOutActive {
-		a.bgmPlayer.SetVolume(a.effectiveBGMVolume())
+func (a *AudioManager) applyBGMVolume() {
+	if a.playing.path != "" && a.fade != bgmFadingOut {
+		a.fade = bgmSteady
+		a.setBGMLevel(a.effectiveBGMVolume())
 	}
 }
 
-func (a *AudioManager) updateSEPlayerVolumes() {
-	volume := a.effectiveSEVolume()
-	for _, p := range a.sePlayers {
-		p.SetVolume(volume)
-	}
-}
+func (a *AudioManager) applySEVolume() { a.out.setEffectVolume(a.effectiveSEVolume()) }
 
 func clampVolume(v float64) float64 {
 	return max(0, min(v, 1))
+}
+
+// ---- 効果音 ----
+
+// PlaySEByKey はseByKeyに登録した効果音を1回鳴らす。未登録のキーは何もしない。
+func (a *AudioManager) PlaySEByKey(key string) {
+	a.playSE(seByKey[key], 1)
+}
+
+// PlaySEByKeyRepeated は効果音をtimes回続けて鳴らす。
+func (a *AudioManager) PlaySEByKeyRepeated(key string, times int) {
+	a.playSE(seByKey[key], times)
+}
+
+// playSE はpathの効果音を鳴らす。用意できなかった音は、警告せずに黙って鳴らさない。
+func (a *AudioManager) playSE(path string, times int) {
+	if a == nil || path == "" || times <= 0 || a.effectiveSEVolume() <= 0 {
+		return
+	}
+	if !a.ready(path) {
+		// まだほどけていない音をその場で待つと画面が固まる。今回は鳴らさずに準備だけ
+		// 始める(ロード地点で全部そろえるので、起きるのはタイトル画面が出た直後だけ)。
+		a.prepare(path, prioSoon)
+		return
+	}
+	if a.claimSE(path) {
+		a.out.playEffect(path, times)
+	}
 }
 
 // claimSE は、このフレームでpathの効果音を鳴らしてよいかを返す。同じフレームに
@@ -745,98 +656,32 @@ func (a *AudioManager) claimSE(path string) bool {
 	return true
 }
 
-// playSE はpathの効果音をrepetitions回続けて鳴らす(BGMとは別の、1回限りの
-// Playerを使う)。用意できなかった音は、警告せずに黙って鳴らさない。
-func (a *AudioManager) playSE(path string, repetitions int) {
-	if a == nil || path == "" || repetitions <= 0 || a.effectiveSEVolume() <= 0 {
-		return
-	}
-	pcm := a.cachedPCM(path)
-	if len(pcm) == 0 {
-		// まだデコードできていない効果音をその場で待つと画面が固まる。今回は
-		// 鳴らさずにデコードだけ始める(通常はタイトル画面が出た直後に全効果音を
-		// 先読みし終えている)。
-		a.requestPCMAt(path, prioSoon)
-		return
-	}
-	if !a.claimSE(path) {
-		return
-	}
-	var r io.Reader = bytes.NewReader(pcm)
-	if repetitions > 1 {
-		r = repeatedPCMReader(bytes.NewReader(pcm), int64(len(pcm)), repetitions)
-	}
-	p, err := a.context.NewPlayer(r)
-	if err != nil {
-		return
-	}
-	p.SetVolume(a.effectiveSEVolume())
-	p.Play()
-	a.sePlayers = append(a.sePlayers, p)
-}
-
-// PlaySEByKey はseByKeyに登録した効果音を1回鳴らす。未登録のキーは何もしない。
-func (a *AudioManager) PlaySEByKey(key string) {
-	a.playSE(seByKey[key], 1)
-}
-
-func (a *AudioManager) PlaySEByKeyRepeated(key string, repetitions int) {
-	a.playSE(seByKey[key], repetitions)
-}
-
-func repeatedPCMReader(r io.ReaderAt, length int64, repetitions int) io.Reader {
-	if length <= 0 || repetitions <= 0 {
-		return bytes.NewReader(nil)
-	}
-	readers := make([]io.Reader, repetitions)
-	for i := range readers {
-		readers[i] = io.NewSectionReader(r, 0, length)
-	}
-	return io.MultiReader(readers...)
-}
-
+// Update は毎フレーム呼ぶ。待っていた曲を流し、音量を少しずつ変える。
 func (a *AudioManager) Update(dt float64) {
 	if a == nil {
 		return
 	}
 	a.seStarted = a.seStarted[:0]
-	a.tryPendingStart()
+	a.startPending()
 	a.enforceBGMCacheLimit()
-	if len(a.sePlayers) > 0 {
-		alive := a.sePlayers[:0]
-		for _, p := range a.sePlayers {
-			if p.IsPlaying() {
-				alive = append(alive, p)
-			} else {
-				p.Close()
-			}
+	switch a.fade {
+	case bgmFadingIn:
+		target := a.effectiveBGMVolume()
+		level := a.level + a.fadeSpeed*dt
+		if level >= target {
+			level = target
+			a.fade = bgmSteady
 		}
-		a.sePlayers = alive
-	}
-	if a.waitingLoopSwitch && a.bgmPlayer != nil && !a.bgmPlayer.IsPlaying() {
-		a.PlayBGM(a.pendingLoopPath, 0)
-	}
-	if a.fadeOutActive && a.bgmPlayer != nil {
-		cur := a.bgmPlayer.Volume()
-		cur -= a.fadeOutSpeed * dt
-		if cur <= 0 {
-			nextPath := a.fadeOutNextPath
-			a.stopCurrent()
-			if nextPath == "" {
-				return
-			}
-			a.PlayBGM(nextPath, a.fadeOutNextFadeIn)
-		} else {
-			a.bgmPlayer.SetVolume(cur)
+		a.setBGMLevel(level)
+	case bgmFadingOut:
+		if level := a.level - a.fadeSpeed*dt; level > 0 {
+			a.setBGMLevel(level)
+			return
 		}
-	}
-	if a.fadeInActive && a.bgmPlayer != nil {
-		cur := a.bgmPlayer.Volume()
-		cur += a.fadeInSpeed * dt
-		if cur >= a.fadeInTarget {
-			cur = a.fadeInTarget
-			a.fadeInActive = false
+		next := a.next
+		a.StopBGM()
+		if next.path != "" {
+			a.PlayBGM(next.path, next.fadeIn)
 		}
-		a.bgmPlayer.SetVolume(cur)
 	}
 }

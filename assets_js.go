@@ -39,20 +39,23 @@ func assetURL(path string) (url string, ok bool) {
 	return path + "?v=" + v.String(), true
 }
 
-// assetRetryWait は、取得に失敗した素材をもう一度取りに行くまでの時間。
-const assetRetryWait = time.Second
+// assetRetryWaits は、取得に失敗した素材をもう一度取りに行くまでの時間。
+var assetRetryWaits = [...]time.Duration{time.Second, 2 * time.Second, 4 * time.Second}
 
-// loadAssetBytes は素材を取得する。電波が一瞬切れただけで、その画像や曲が遊び
-// 終わるまで出なくなるのを防ぐため、失敗したら1回だけやり直す(ファイルが無いなど、
-// サーバーが断ったものはやり直さない)。
+// loadAssetBytes は素材を取得する。電波が少しの間切れただけで、先へ進めなく
+// なったり、曲が出なくなったりするのを防ぐため、失敗したら何回かやり直す(ファイルが
+// 無いなど、サーバーが断ったものはやり直さない)。
 func loadAssetBytes(path string) ([]byte, error) {
 	url, ok := assetURL(path)
 	if !ok {
 		return nil, fmt.Errorf("asset読み込み失敗 %s: 公開したファイルの一覧にありません", path)
 	}
 	data, err := fetchBytes(url, nil)
-	if status := httpStatusError(0); err != nil && !(errors.As(err, &status) && status < 500) {
-		time.Sleep(assetRetryWait)
+	for _, wait := range assetRetryWaits {
+		if status := httpStatusError(0); err == nil || errors.As(err, &status) && status < 500 {
+			break
+		}
+		time.Sleep(wait)
 		data, err = fetchBytes(url, nil)
 	}
 	if err != nil {

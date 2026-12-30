@@ -40,6 +40,9 @@ type deferredAsset struct {
 	optional bool
 }
 
+// loadFailedMessage は、必要な画像を読み込めなかったときに出す案内。
+const loadFailedMessage = "画像を読み込めませんでした。ページを開き直してください"
+
 type heavyMsgKind int
 
 const (
@@ -188,7 +191,7 @@ func (g *Game) applyHeavyMsg(item decodedHeavyAsset) {
 		switch {
 		case item.img == nil:
 		case item.asset.slot != nil:
-			*item.asset.slot = ebiten.NewImageFromImage(item.img)
+			*item.asset.slot = newAssetImage(item.asset.path, item.img)
 		default:
 			gameImages.put(item.asset.path, item.img)
 		}
@@ -262,16 +265,6 @@ func prepareBossImages(bosses []int, prio int) bool {
 		ready = gameImages.prepare(prio, bossImagePaths(idx)...) && ready
 	}
 	return ready
-}
-
-// prewarmSE は全効果音をバックグラウンドで先にデコードしておく。
-// タイトル画面が出た直後に呼ぶ（カーソル移動や決定の音が最初から鳴るように）。
-func (g *Game) prewarmSE() {
-	paths := make([]string, 0, len(seByKey))
-	for _, p := range seByKey {
-		paths = append(paths, p)
-	}
-	g.Audio.Prewarm(prioSoon, paths...)
 }
 
 // deferredAssets はバックグラウンドで読み込む画像の一覧(タイルセットのほか)を返す。

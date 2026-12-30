@@ -2,7 +2,6 @@ package main
 
 import (
 	"fmt"
-	"image"
 	"image/color"
 	"math"
 	"strconv"
@@ -26,36 +25,10 @@ const (
 	enemyScanCursorGap = 4.0
 )
 
-// enemyInkCache は敵の絵ごとの、透明でない部分の範囲(絵の左上が原点)。
-var enemyInkCache = map[*ebiten.Image]image.Rectangle{}
-
-// enemyInkBounds は敵の絵の、透明でない部分の範囲を返す。絵ごとに1回だけ調べる。
-func enemyInkBounds(img *ebiten.Image) image.Rectangle {
-	if r, ok := enemyInkCache[img]; ok {
-		return r
-	}
-	b := img.Bounds()
-	pix := make([]byte, 4*b.Dx()*b.Dy())
-	img.ReadPixels(pix)
-	ink := image.Rectangle{}
-	for y := range b.Dy() {
-		for x := range b.Dx() {
-			if pix[4*(y*b.Dx()+x)+3] != 0 {
-				ink = ink.Union(image.Rect(x, y, x+1, y+1))
-			}
-		}
-	}
-	if ink.Empty() {
-		ink = image.Rect(0, 0, b.Dx(), b.Dy())
-	}
-	enemyInkCache[img] = ink
-	return ink
-}
-
 // enemyInkRect は敵の絵の見えている部分が、画面のどこに描かれるか(揺れは含まない)。
 func (s *BattleScene) enemyInkRect(slot int) tapRect {
 	x, y, _, _ := s.enemyDrawRect(slot)
-	ink := enemyInkBounds(s.enemies[slot].Image)
+	ink := inkBounds(s.enemies[slot].Image)
 	return tapRect{
 		x: x + float64(ink.Min.X*pixelArtScale), y: y + float64(ink.Min.Y*pixelArtScale),
 		w: float64(ink.Dx() * pixelArtScale), h: float64(ink.Dy() * pixelArtScale),

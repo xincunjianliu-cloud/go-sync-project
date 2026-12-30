@@ -52,6 +52,9 @@ func drawPixelBackground(screen, bg *ebiten.Image) {
 
 // drawImageCentered は、画像の真ん中を(cx, cy)に合わせて、そのままの大きさで描く。
 func drawImageCentered(dst, img *ebiten.Image, cx, cy float64) {
+	if img == nil { // 読み込めなかったボスのアイコンなど
+		return
+	}
 	b := img.Bounds()
 	op := &ebiten.DrawImageOptions{}
 	op.GeoM.Translate(cx-float64(b.Dx())/2, cy-float64(b.Dy())/2)

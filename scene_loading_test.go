@@ -1,7 +1,9 @@
 package main
 
 import (
+	"os"
 	"testing"
+	"time"
 
 	"github.com/hajimehoshi/ebiten/v2"
 )
@@ -28,7 +30,7 @@ func newLoadingTestGame(current Scene) *Game {
 	return &Game{
 		currentScene:     current,
 		bootReady:        true,
-		Audio:            &AudioManager{},
+		Audio:            NewAudioManager(&fakeSound{}),
 		WindowWidth:      defaultWindowWidth,
 		WindowHeight:     defaultWindowHeight,
 		AutoSaveEnabled:  defaultAutoSaveEnabled,
@@ -98,6 +100,29 @@ func TestChangeSceneWhenTierReadyFallsBackOnBuildFailure(t *testing.T) {
 	}
 }
 
+// 必要な画像を読めなかったら、組み立てずに、案内の出るタイトル画面へ戻ること。
+func TestLoadFailureReturnsToTitle(t *testing.T) {
+	g := newLoadingTestGame(nil)
+	title := &TitleScene{game: g}
+	for _, from := range []Scene{title, &LoadSlotScene{game: g, backScene: title}} {
+		g.currentScene, g.heavyAssetsReady, g.heavyAssetsErr = from, false, nil
+		built := false
+		g.ChangeSceneWhenTierReady(assetTierRest, func() Scene { built = true; return &stubScene{"field"} }, 0.1)
+		runFrames(g, 30)
+		g.heavyAssetsReady, g.heavyAssetsErr = true, os.ErrNotExist
+		for start := time.Now(); g.fadeMode != FadeNone && time.Since(start) < 5*time.Second; { // タイトルの曲のデコードを待つ
+			runFrames(g, 1)
+			time.Sleep(time.Millisecond)
+		}
+		if built || g.currentScene != title || g.fadeMode != FadeNone {
+			t.Errorf("%T: built=%v scene=%T fadeMode=%d", from, built, g.currentScene, g.fadeMode)
+		}
+	}
+	if note, _ := title.note(); note != loadFailedMessage {
+		t.Errorf("タイトル画面の案内 = %q", note)
+	}
+}
+
 // 読み込み済みなら通常のフェード遷移と同じく即座に組み立てること。
 func TestChangeSceneWhenTierReadyBuildsImmediatelyWhenReady(t *testing.T) {
 	field := &stubScene{"field"}
@@ -110,25 +135,5 @@ func TestChangeSceneWhenTierReadyBuildsImmediatelyWhenReady(t *testing.T) {
 	runFrames(g, 10)
 	if g.currentScene != field {
 		t.Fatalf("currentScene=%v, want field", g.currentScene)
-	}
-}
-
-// BGMの再生開始はデコード完了まで保留され、その間IsLoadingがtrueになること。
-func TestAudioStartWaitsForDecode(t *testing.T) {
-	a := newCapTestAudio()
-	a.pcmLoading["x.mp3"] = true // デコード中扱い
-	started := false
-	a.startWhenDecoded(func() { started = true }, "x.mp3")
-	if started || !a.IsLoading() {
-		t.Fatalf("started=%v IsLoading=%v, want pending", started, a.IsLoading())
-	}
-
-	a.pcmMu.Lock()
-	delete(a.pcmLoading, "x.mp3")
-	a.pcmCache["x.mp3"] = []byte{1, 2, 3, 4}
-	a.pcmMu.Unlock()
-	a.tryPendingStart()
-	if !started || a.IsLoading() {
-		t.Fatalf("started=%v IsLoading=%v after decode finished", started, a.IsLoading())
 	}
 }

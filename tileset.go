@@ -308,9 +308,9 @@ func tilesetAnimations(tilesets []mapTileset) map[int][]animFrame {
 	return anims
 }
 
-// animFrameGID は経過時間(ミリ秒)のときに見せるコマのGIDを返す。
+// animFrameIndex は経過時間(ミリ秒)のときに見せるコマの番号を返す。
 // マップ全体で同じ時計を使うので、同じアニメーションのタイルはそろって動く。
-func animFrameGID(frames []animFrame, elapsedMs int64) int {
+func animFrameIndex(frames []animFrame, elapsedMs int64) int {
 	total := 0
 	for _, f := range frames {
 		total += f.Duration
@@ -320,7 +320,7 @@ func animFrameGID(frames []animFrame, elapsedMs int64) int {
 	for ; t >= frames[i].Duration; i++ {
 		t -= frames[i].Duration
 	}
-	return frames[i].GID
+	return i
 }
 
 // tilesetWallGIDs はカスタムプロパティ wall=true が付いたタイルのGIDを集める。

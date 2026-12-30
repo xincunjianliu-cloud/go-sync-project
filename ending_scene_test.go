@@ -102,7 +102,7 @@ func TestEndingCreditRollLeavesTimeForPauseAndLogo(t *testing.T) {
 	}
 }
 
-// クレジットは曲の位置に合わせて進むが、位置が急に進んでも飛ばず、戻りもしない。
+// クレジットは曲の位置に合わせて進むが、位置が急に進んでも飛ばず、音が止まっても進む。
 func TestFollowMusicDoesNotJump(t *testing.T) {
 	const dt = 1.0 / 60
 	if got := followMusic(10, 10+dt, dt); got != 10+dt {
@@ -111,8 +111,8 @@ func TestFollowMusicDoesNotJump(t *testing.T) {
 	if got := followMusic(10, 300, dt); got != 10+2*dt {
 		t.Errorf("位置が飛んだとき = %v, want %v", got, 10+2*dt)
 	}
-	if got := followMusic(10, 9, dt); got != 10 {
-		t.Errorf("位置が戻ったとき = %v, want 10", got)
+	if got := followMusic(10, 9, dt); got != 10+dt/2 {
+		t.Errorf("音が止まったとき = %v, want %v", got, 10+dt/2)
 	}
 }
 

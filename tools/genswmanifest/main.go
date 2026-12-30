@@ -8,7 +8,8 @@
 //   - sw.js / index.html の "__ASSET_MANIFEST__" → {"相対パス": "ハッシュ", ...}
 //     (ゲーム本体はindex.htmlの一覧を見て、ファイルを「パス?v=ハッシュ」で頼む)
 //   - sw.js / index.html の __BUILD_ID__ → 一覧全体のハッシュ
-//   - index.html の __WASM_EXEC_HASH__ → wasm_exec.js のハッシュ
+//   - index.html の __WASM_EXEC_HASH__・__AUDIO_HASH__ → wasm_exec.js・audio.js の
+//     ハッシュ
 package main
 
 import (
@@ -41,7 +42,7 @@ func run(dir string) error {
 	if err != nil {
 		return err
 	}
-	for _, required := range []string{"game.wasm", "wasm_exec.js"} {
+	for _, required := range []string{"game.wasm", "wasm_exec.js", "audio.js"} {
 		if _, ok := manifest[required]; !ok {
 			return fmt.Errorf("%s が %s にありません(wasmのビルド後に実行すること)", required, dir)
 		}
@@ -62,6 +63,7 @@ func run(dir string) error {
 		`"__ASSET_MANIFEST__"`: string(manifestJSON),
 		"__BUILD_ID__":         buildID,
 		"__WASM_EXEC_HASH__":   manifest["wasm_exec.js"],
+		"__AUDIO_HASH__":       manifest["audio.js"],
 	}); err != nil {
 		return err
 	}
