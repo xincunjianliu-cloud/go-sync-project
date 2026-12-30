@@ -339,7 +339,7 @@ func (s *BattleScene) enemyScanAlpha(slot int) float64 {
 }
 
 // drawEnemyScanInfo は、HPと弱点を敵の絵の見えている部分の下のほうに重ねて描く。
-// 顔と、横の真ん中に出る選ぶ手(drawTargetSelectUI)にかかりにくい高さにしてある。
+// 顔にかかりにくい高さにしてある。選ぶ手は、この文字をよけて出す(drawTargetSelectUI)。
 func (s *BattleScene) drawEnemyScanInfo(screen *ebiten.Image, slot int, alpha float64) {
 	ink := s.enemyInkRect(slot)
 	face := s.game.FontFace(enemyScanFontSize)
@@ -355,16 +355,20 @@ const (
 	// 1人ごとにpartyStepX・partyStepYずつずらす。いちばん下の人の足元(400)は、
 	// 右下のコマンドの箱の上端(battleCommandGrid、400)と同じ高さ(かからない)。
 	// それより下には下げられないので、全体を下げるときは縦の間隔を詰める。
-	partyBaseX = 640.0
+	// 横は、いちばん下の人の枠の右端(820)がオートのボタンの左端(838)の
+	// 少し手前に来る所。678より右にすると、枠がボタンにかかる。
+	partyBaseX = 660.0
 	partyStepX = 32.0
 	partyStepY = 63.0
 
-	enemyZigzagSpacingX = 60.0
-
 	// 敵の横の位置は、絵の真ん中で決める(左端で決めると、絵が大きいほど味方の
-	// ほうへ出てしまう)。敵が1体(ボスも雑魚も)のときはここ、2体からは、
-	// ここから左右にenemyZigzagSpacingXずらした2列に並ぶ。
-	enemyCenterRefX = 218.0
+	// ほうへ出てしまう)。敵が1体(ボスも雑魚も)のときはenemyCenterRefX、2体からは、ここから
+	// enemyZigzagSpacingXずつ右(1・3体目)と左(2・4体目)にずらした2列に並ぶ。
+	// 左右の列の間(110)は、いちばん幅の広い雑魚(オーク、116)どうしの端が触れるくらいの幅。
+	// 画面の左端からここまでは、味方の並びの真ん中から右端までとほぼ同じ(左右のつり合い)。
+	enemyCenterRefX     = 218.0
+	enemyZigzagSpacingX = 55.0
+
 	// 敵の縦の並びは味方と同じ間隔(partyStepY)。4体なら足元が味方4人の足元と
 	// それぞれ同じ高さになり、3体以下はその4段の真ん中に寄せる。
 	enemyCenterRefY = partyBaseY + float64(maxEnemies-1)/2.0*partyStepY + spriteFrameH
@@ -396,17 +400,14 @@ func (s *BattleScene) enemyDrawRect(slot int) (x, y, w, h float64) {
 	offsetY := float64(slot) - float64(n-1)/2.0
 	y = enemyCenterRefY + offsetY*partyStepY - h
 
-	// Horizontal position alternates right/left to form a zigzag row; a lone
-	// enemy stands in the middle.
-	xOffset := enemyZigzagSpacingX
+	// Horizontal position alternates right/left to form a zigzag row.
+	centerX := enemyCenterRefX + enemyZigzagSpacingX
 	if n == 1 {
-		xOffset = 0
+		centerX = enemyCenterRefX
 	} else if slot%2 == 1 {
-		xOffset = -xOffset
+		centerX = enemyCenterRefX - enemyZigzagSpacingX
 	}
-	x = enemyCenterRefX + xOffset - w/2
-
-	return x, y, w, h
+	return centerX - w/2, y, w, h
 }
 
 func (s *BattleScene) enemyCenter(slot int) (float64, float64) {

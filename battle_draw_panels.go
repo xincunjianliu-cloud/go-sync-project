@@ -22,6 +22,8 @@ const (
 	// enemyTargetCursorOverlap は、敵を選ぶとき、敵の絵の左端(透明な余白は除く)
 	// より指先をどれだけ右に入れるか。
 	enemyTargetCursorOverlap = 8.0
+	// enemyScanCursorGap は、指先からHPと弱点の文字(縁取りを含まない)の左端まで。
+	enemyScanCursorGap = 4.0
 )
 
 // enemyInkCache は敵の絵ごとの、透明でない部分の範囲(絵の左上が原点)。
@@ -92,6 +94,11 @@ func (s *BattleScene) drawTargetSelectUI(screen *ebiten.Image) {
 		// 指先を敵の見えている部分の左端に少し入れ、縦は見えている部分の真ん中に合わせる。
 		ink := s.enemyInkRect(i)
 		tipX := ink.x + enemyTargetCursorOverlap
+		if s.enemyScanAlpha(i) > 0 {
+			// 小さい敵ではHPと弱点の文字が絵より広いので、文字の左によける。
+			w, _ := text.Measure(enemyScanText(&s.enemies[i]), s.game.FontFace(enemyScanFontSize), enemyScanLineH)
+			tipX = min(tipX, ink.x+ink.w/2-w/2-enemyScanCursorGap)
+		}
 		centerY := ink.y + ink.h/2
 		drawSelectCursorHand(screen, tipX, centerY, battleTargetCursorHeight, uiColorSelect)
 	}

@@ -208,3 +208,69 @@ func TestEnemiesAreCenteredHorizontally(t *testing.T) {
 		}
 	}
 }
+
+// 雑魚の絵は、マップで一度に出る数だけ並べても、行動順のアイコンにかからず、上の敵の
+// 足元のアイコンが下の敵にかからず、「全体」の箱が前に出た味方にかからない大きさにする。
+// まだマップに出していない敵は、1体のときだけ確かめる。
+func TestEnemyImagesFitBattleLayout(t *testing.T) {
+	loadAllMaps(t)
+	most := map[string]int{}
+	for _, e := range EnemyDatabase {
+		most[e.Name] = 1
+	}
+	for _, z := range findBalanceZones() {
+		for _, name := range z.Names {
+			most[name] = max(most[name], z.Max)
+		}
+	}
+	for name, count := range most {
+		cfg := pngConfig(t, "assets/images/battle/enemies/"+name+".png")
+		if n, problem := enemySizeProblem(cfg.Width, cfg.Height, count); problem != "" {
+			t.Errorf("%s.png(%d×%d)は大きすぎます。%d体出ると、%s(大きさの目安は docs/作業の手順.md)", name, cfg.Width, cfg.Height, n, problem)
+		}
+	}
+}
+
+// 手順書に書いた大きさの目安は、並べて確かめても収まる。
+func TestEnemySizeGuideFits(t *testing.T) {
+	for _, c := range []struct{ w, h, count int }{{80, 100, 1}, {60, 90, 2}, {60, 52, maxEnemies}} {
+		if n, problem := enemySizeProblem(c.w, c.h, c.count); problem != "" {
+			t.Errorf("%d×%dの敵が%d体出ると、%s", c.w, c.h, n, problem)
+		}
+	}
+	if _, problem := enemySizeProblem(60, 53, maxEnemies); problem == "" {
+		t.Error("高さ53の敵が4体でも収まる(手順書の目安が古い)")
+	}
+}
+
+// enemySizeProblem は、w×hの雑魚を1〜maxCount体並べたとき、最初に収まらなくなる数と
+// 困ること。収まるなら空。
+func enemySizeProblem(w, h, maxCount int) (count int, problem string) {
+	img := ebiten.NewImage(w, h)
+	defer img.Deallocate()
+	for n := 1; n <= maxCount; n++ {
+		s := &BattleScene{enemyType: "enemy"}
+		for range n {
+			s.enemies = append(s.enemies, EnemyUnit{Image: img})
+		}
+		for i := range n {
+			x, y, ew, eh := s.enemyDrawRect(i)
+			if y < trackCenterY+iconSize/2 {
+				return n, "行動順のアイコンにかかります"
+			}
+			// 味方は、番が来ると100だけ左に出る。
+			if n > 1 && x+ew+allTargetGapX+allTargetRowW > partyBaseX-100 {
+				return n, "「全体」の箱が味方にかかります"
+			}
+			iconW := float64(statKindCount) * statIconW
+			icons := tapRect{x: x + ew/2 - iconW/2, y: y + eh + enemyStatIconGap, w: iconW, h: statIconH}
+			for j := range n {
+				ox, oy, ow, oh := s.enemyDrawRect(j)
+				if j != i && tapRectsOverlap(icons, tapRect{x: ox, y: oy, w: ow, h: oh}) {
+					return n, "上の敵の能力アイコンが下の敵にかかります"
+				}
+			}
+		}
+	}
+	return 0, ""
+}
