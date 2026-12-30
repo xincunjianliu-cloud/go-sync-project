@@ -58,38 +58,29 @@ func TestMenuItemScrollTargetTracksSelection(t *testing.T) {
 	}
 }
 
-func TestMenuItemPointHitTestMatchesFractionalScroll(t *testing.T) {
+func TestMenuItemHitTestMatchesFractionalScroll(t *testing.T) {
 	scene := &MenuScene{itemListScroll: scrollView{offset: 1.5}}
-	viewport := scene.menuItemListViewport(100)
 	point := touchPoint{
-		x: viewport.x + 10,
+		x: scene.itemListScrollArea(100).wheel.x + 10,
 		y: itemRowStartY + 2*itemRowGapY - 1.5*itemRowGapY,
 	}
-	if got, ok := scene.hitTestItemListPoint(100, point); !ok || got != 2 {
+	if got, ok := scene.hitTestItemList(100, point); !ok || got != 2 {
 		t.Fatalf("fractional-scroll hit = (%d, %t), want (2, true)", got, ok)
 	}
 }
 
 func TestMenuItemScrollBarGeometry(t *testing.T) {
+	scene := &MenuScene{}
 	visibleRows := menuItemVisibleRowCount(100)
-	if _, _, _, _, _, ok := menuItemScrollBarGeometryAtOffset(visibleRows, 0, visibleRows, 0); ok {
+	if scene.itemListScrollArea(visibleRows).bar != (scrollBar{}) {
 		t.Fatal("scrollbar shown when every item fits")
 	}
 
-	itemCount := visibleRows + 3
-	_, trackY, trackHeight, topThumbY, thumbH, ok := menuItemScrollBarGeometryAtOffset(itemCount, 0, visibleRows, 0)
-	if !ok {
-		t.Fatal("scrollbar hidden when items overflow")
-	}
-	_, _, _, bottomThumbY, _, _ := menuItemScrollBarGeometryAtOffset(itemCount, 3, itemCount, 3)
-	if trackHeight <= 0 || thumbH <= 0 || topThumbY >= bottomThumbY || topThumbY != trackY {
-		t.Errorf("scrollbar geometry = track y %.1f h %.1f; thumb y %.1f..%.1f h %.1f",
-			trackY, trackHeight, topThumbY, bottomThumbY, thumbH)
-	}
-	if trackHeight != itemScrollBarTrackH ||
-		trackY+trackHeight/2 != (menuFrameTop+menuFrameBottom)/2 {
-		t.Errorf("menu scrollbar track = y %.1f h %.1f, want height %.1f centered at y %.1f",
-			trackY, trackHeight, itemScrollBarTrackH, (menuFrameTop+menuFrameBottom)/2)
+	bar := scene.itemListScrollArea(visibleRows + 3).bar
+	if bar.h != menuScrollBarH || bar.thumbH <= 0 || bar.thumbH >= bar.h ||
+		bar.y+bar.h/2 != (menuFrameTop+menuFrameBottom)/2 {
+		t.Errorf("menu scrollbar = %+v, want height %.1f centered at y %.1f",
+			bar, menuScrollBarH, (menuFrameTop+menuFrameBottom)/2)
 	}
 }
 
@@ -99,23 +90,22 @@ func TestMenuAllTargetRowOnlyWhenChoosingAll(t *testing.T) {
 	saved := ItemDatabase
 	t.Cleanup(func() { ItemDatabase = saved })
 	ItemDatabase = append(slices.Clone(saved),
-		ItemDef{ID: "zz_both", Target: TargetBoth},
-		ItemDef{ID: "zz_single", Target: TargetSingle})
+		ItemDef{ID: "zz_both", UsableInField: true, Target: TargetBoth},
+		ItemDef{ID: "zz_single", UsableInField: true, Target: TargetSingle})
 
-	g := &Game{}
+	g := &Game{Inventory: []InventorySlot{{ItemID: "zz_both", Count: 1}, {ItemID: "zz_single", Count: 1}}}
 	g.PlayerHP = [partySize]int{10, 10, 10, 10}
 	for _, c := range []struct {
-		name         string
-		m            MenuScene
-		allowed, sel bool
+		name    string
+		m       MenuScene
+		allowed bool
 	}{
-		{"スキルを選んでいる", MenuScene{game: g, menuState: menuStateSkillSub}, false, false},
-		{"全体も選べるアイテムの対象", MenuScene{game: g, menuState: menuStateItemTarget, pendingItemID: "zz_both"}, true, false},
-		{"全体を選んでいる", MenuScene{game: g, menuState: menuStateItemTarget, pendingItemID: "zz_both", itemTargetIndex: partySize}, true, true},
-		{"1人だけのアイテムの対象", MenuScene{game: g, menuState: menuStateItemTarget, pendingItemID: "zz_single"}, false, false},
+		{"スキルを選んでいる", MenuScene{game: g, menuState: menuStateSkillSub}, false},
+		{"全体も選べるアイテムの対象", MenuScene{game: g, menuState: menuStateItemTarget, itemListIndex: 0}, true},
+		{"1人だけのアイテムの対象", MenuScene{game: g, menuState: menuStateItemTarget, itemListIndex: 1}, false},
 	} {
-		if allowed, sel := c.m.allTargetRowState(); allowed != c.allowed || sel != c.sel {
-			t.Errorf("%s: 「全体」の箱 出す=%v 選ばれている=%v, want %v %v", c.name, allowed, sel, c.allowed, c.sel)
+		if allowed := slices.Contains(c.m.menuTargetOptions(), partySize); allowed != c.allowed {
+			t.Errorf("%s: 「全体」の箱を出す=%v, want %v", c.name, allowed, c.allowed)
 		}
 	}
 }

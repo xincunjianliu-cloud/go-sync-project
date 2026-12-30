@@ -8,10 +8,8 @@ import (
 	"unicode/utf8"
 )
 
-// アイテムのシートにIDの列は無い(前の形のシートにあっても読まない)。
-var (
-	itemColumns = cols("名前", "対象", "HP回復", "MP回復", "ゲージ", "CT", "使える場所", "効果", "説明")
-)
+// アイテムのシートにIDの列は無い(IDはゲームの中だけのもの。assignItemIDs)。
+var itemColumns = cols("名前", "対象", "HP回復", "MP回復", "ゲージ", "CT", "使える場所", "効果", "説明")
 
 // ItemNameMaxLen はアイテムの名前の文字数の上限。戦闘の画面は、全角でこの文字数が
 // 縮めずに入るように作ってある。
@@ -89,11 +87,16 @@ func (p *parser) items(s *sheet, gameItems []GameItem) []Item {
 		it.Target = p.itemTarget(s, r, label)
 		it.HealHP, it.HealHPPercent = p.heal(s, r, "HP回復", label)
 		it.HealMP, it.HealMPPercent = p.heal(s, r, "MP回復", label)
-		it.TP = p.optNum(s, r, "ゲージ", label)
+		if s.get(r, "ゲージ") != "" {
+			it.TP = p.num(s, r, "ゲージ", label)
+		}
 		it.CT = p.num(s, r, "CT", label)
 		p.checkCT(s, r, label, it.CT)
 		it.Field, it.Battle = p.itemPlace(s, r, label)
-		effects(p, s, r, label, "効果", itemEffectRules, &it)
+		p.itemEffects(s, r, label, &it)
+		if it.Target == TargetNone && (it.HealHP+it.HealHPPercent+it.HealMP+it.HealMPPercent+it.CTHalf > 0 || it.Revive || it.CureDebuff) {
+			p.add("%s %d行目(%s): 味方に効くアイテムの対象は、「選ばない」にできません", s.name, r.line, label)
+		}
 		out = append(out, it)
 	}
 	if namesOK {
@@ -146,6 +149,7 @@ func (p *parser) assignItemIDs(sheetName string, items []Item, gameItems []GameI
 			sheetName, strings.Join(gone, "」「"), strings.Join(addedNames, "」「"))
 	}
 }
+
 func (p *parser) itemTarget(s *sheet, r row, label string) string {
 	cell := s.get(r, "対象")
 	var names []string
@@ -190,21 +194,36 @@ func (p *parser) heal(s *sheet, r row, key, label string) (amount, percent int) 
 	return v, 0
 }
 
-var itemEffectRules = []effectRule[Item]{
-	rule(`戦闘不能から復活(?:させる)?`, func(w []string, n []int, it *Item) { it.Revive = true }),
-	rule(`(?:弱体|下がった能力)を(?:治す|なおす)`, func(w []string, n []int, it *Item) { it.CureDebuff = true }),
-	rule(`(?:この戦闘の)?経験値が2倍`, func(w []string, n []int, it *Item) { it.DoubleEXP = true }),
-	rule(`確実に(?:戦闘から)?逃げる`, func(w []string, n []int, it *Item) { it.Escape = true }),
-	rule(`次の行動のCTが(?:半分|1/2)\((\d+)回\)`, func(w []string, n []int, it *Item) { it.CTHalf = n[1] }),
+// itemEffectRules は効果の列に書ける言い方。num は ( ) の中の数字(無ければ0)。
+var itemEffectRules = []struct {
+	re    *regexp.Regexp
+	apply func(it *Item, num int)
+}{
+	{regexp.MustCompile(`戦闘不能から復活(?:させる)?`), func(it *Item, num int) { it.Revive = true }},
+	{regexp.MustCompile(`(?:弱体|下がった能力)を(?:治す|なおす)`), func(it *Item, num int) { it.CureDebuff = true }},
+	{regexp.MustCompile(`(?:この戦闘の)?経験値が2倍`), func(it *Item, num int) { it.DoubleEXP = true }},
+	{regexp.MustCompile(`確実に(?:戦闘から)?逃げる`), func(it *Item, num int) { it.Escape = true }},
+	{regexp.MustCompile(`次の行動のCTが(?:半分|1/2)\((\d+)回\)`), func(it *Item, num int) { it.CTHalf = num }},
 }
 
-// ItemEffectExamples はアイテムの効果の列の書き方(説明用)。
-var ItemEffectExamples = []string{
-	"戦闘不能から復活",
-	"弱体を治す",
-	"この戦闘の経験値が2倍  ※ボス戦では使えない",
-	"確実に逃げる  ※ボス戦など逃げられない戦いでは使えない",
-	"次の行動のCTが半分(2回)",
+// itemEffects は、文で書いた効果の列を読む。いくつか書くときは「、」か改行で
+// 区切る。itemEffectRules に無い言い方は、ゲームがまだできないものとして
+// p.unsupported に入れる(その効果は無いものとして読み進める)。
+func (p *parser) itemEffects(s *sheet, r row, label string, it *Item) {
+	text := halfWidth.Replace(s.get(r, "効果"))
+	for _, rule := range itemEffectRules {
+		text = rule.re.ReplaceAllStringFunc(text, func(match string) string {
+			w := rule.re.FindStringSubmatch(match)
+			num, _ := strconv.Atoi(w[len(w)-1])
+			rule.apply(it, num)
+			return "、"
+		})
+	}
+	for _, rest := range strings.FieldsFunc(text, func(c rune) bool {
+		return strings.ContainsRune("、。,. 　\t\r\n・", c)
+	}) {
+		p.unsupported = append(p.unsupported, fmt.Sprintf("%s %d行目(%s): 効果の「%s」はゲームがまだできません", s.name, r.line, label, rest))
+	}
 }
 
 // enemyDrops は敵・ボスの行のドロップの列を読む。ドロップの列に書いた
@@ -218,7 +237,7 @@ func (p *parser) enemyDrops(s *sheet, r row, label string) []Drop {
 		p.add("%s: 1行目に「ドロップ確率」の列がありません(ドロップの列といっしょに要ります)", s.name)
 		return nil
 	}
-	percent := p.percent(s, r, "ドロップ確率", label)
+	percent := p.dropPercent(s, r, label)
 	lo, hi := p.count(s, r, label)
 	var out []Drop
 	for _, name := range names {
@@ -265,6 +284,17 @@ func splitItemNames(cell string) []string {
 		}
 	}
 	return out
+}
+
+// dropPercent は「70%」のような確率(0〜100)を読む。%は付けなくてもよい。
+func (p *parser) dropPercent(s *sheet, r row, label string) int {
+	cell := halfWidth.Replace(s.get(r, "ドロップ確率"))
+	v, err := strconv.Atoi(strings.TrimSpace(strings.TrimSuffix(cell, "%")))
+	if err != nil || v < 0 || v > 100 {
+		p.add("%s %d行目(%s): ドロップ確率の「%s」は 70%% のように0〜100%%で書いてください", s.name, r.line, label, s.get(r, "ドロップ確率"))
+		return 0
+	}
+	return v
 }
 
 var countRangeRe = regexp.MustCompile(`^(\d+)\s*[~〜～-]\s*(\d+)$`)

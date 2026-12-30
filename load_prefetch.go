@@ -26,9 +26,7 @@ func (g *Game) prefetchAroundMap(mapPath string, tmap TiledMap) {
 		if err != nil {
 			continue
 		}
-		if p, ok := mapBGMPath(next); ok {
-			paths = append(paths, p)
-		}
+		paths = append(paths, mapBGMPath(next))
 	}
 	paths = append(paths, g.mapBossBGMs(tmap)...)
 	g.Audio.PrefetchBGM(paths...)
@@ -46,32 +44,30 @@ func (g *Game) mapBossBGMs(tmap TiledMap) []string {
 // mapBossIndices はマップにいる、まだ倒していないボスを(BossImgs等の添字で)返す。
 func (g *Game) mapBossIndices(tmap TiledMap) []int {
 	var out []int
-	for obj, p := range eventObjects(tmap.Layers) {
-		bossID, hasBossID := objPropInt(obj, "bossid")
-		if p["type"] != "boss" || !hasBossID || isBossDefeated(g, bossID) {
-			continue
+	for _, p := range eventObjects(tmap.Layers) {
+		if bossID, ok := g.standingBoss(p); ok {
+			out = append(out, bossID-1)
 		}
-		out = append(out, bossID-1)
 	}
 	return out
 }
 
 // mapBGMPath はマップで流すBGMのパスを返す(NewRoomSceneと同じ決め方)。
-func mapBGMPath(tmap TiledMap) (string, bool) {
-	if key, ok := tmap.mapBGMKey(); ok {
-		if p, found := resolveBGMKey(key); found {
-			return p, true
-		}
+func mapBGMPath(tmap TiledMap) string {
+	key, _ := tmap.mapBGMKey()
+	if p, ok := bgmByKey[key]; ok {
+		return p
 	}
-	return bgmField1, true
+	return bgmField1
 }
 
 // prefetchDialogueAssets は会話が始まるときに呼ばれ、登場する話者の立ち絵・
 // 背景画像と、会話中に切り替えるBGMを裏でデコードしておく(BGMはPLAY_BGMの
 // 瞬間にデコードを始めると、終わるまで無音の間が空く)。会話の最後にボス戦が
 // 始まる場合は、ボス戦の曲とボスの画像も用意しておく(戦闘開始の暗転が延びない
-// ように)。立ち絵は会話中に初めて表示する瞬間に必要になる(GetCharaImage)ので、
-// 先に用意できていればその瞬間の引っかかりがなくなる。
+// ように)。エンディングの曲とスタッフロールも同じ。立ち絵は会話中に初めて表示
+// する瞬間に必要になる(GetCharaImage)ので、先に用意できていればその瞬間の
+// 引っかかりがなくなる。
 func (g *Game) prefetchDialogueAssets(bd BossDialogue) {
 	seen := map[string]bool{}
 	var bgm []string
@@ -79,7 +75,7 @@ func (g *Game) prefetchDialogueAssets(bd BossDialogue) {
 		if cmd.Speaker == systemSpeaker {
 			switch {
 			case strings.HasPrefix(cmd.Text, cmdPlayBGMPrefix):
-				if p, ok := resolveBGMKey(strings.TrimPrefix(cmd.Text, cmdPlayBGMPrefix)); ok {
+				if p, ok := bgmByKey[strings.TrimPrefix(cmd.Text, cmdPlayBGMPrefix)]; ok {
 					bgm = append(bgm, p)
 				}
 			case strings.HasPrefix(cmd.Text, cmdSetBackgroundPrefix):
@@ -90,6 +86,9 @@ func (g *Game) prefetchDialogueAssets(bd BossDialogue) {
 				if idx, ok := bossIndexFromEnemyType(evType); ok {
 					g.prepareBossImages([]int{idx}, prioSoon)
 				}
+			case cmd.Text == cmdStartEnding:
+				g.Audio.Prewarm(prioSoon, bgmEnding)
+				assetStore.request(creditsPath, prioSoon)
 			}
 			continue
 		}

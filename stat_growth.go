@@ -1,33 +1,15 @@
 package main
 
+// ApplyLevelUpGrowth は、actorの能力を今のレベルの値にする。最大HP・MPが増えた分は、
+// 今のHP・MPも増える。
 func (g *Game) ApplyLevelUpGrowth(actor int) {
-	if actor < 0 || actor >= partySize {
-		return
-	}
-	lv := min(max(g.PlayerLv[actor], 1), maxPlayerLevel)
 	// Skill upgrades raise stats on top of the level table, so re-add them.
-	st := PlayerStatsByLevel[lv-1][actor].add(g.SkillStatBonus(actor))
+	st := PlayerStatsByLevel[g.PlayerLv[actor]-1][actor].add(g.SkillStatBonus(actor))
 
-	hpGain := st.HP - g.PlayerMaxHP[actor]
+	g.PlayerHP[actor] = max(1, min(g.PlayerHP[actor]+st.HP-g.PlayerMaxHP[actor], st.HP))
+	g.PlayerMP[actor] = max(0, min(g.PlayerMP[actor]+st.MP-g.PlayerMaxMP[actor], st.MP))
 	g.PlayerMaxHP[actor] = st.HP
-	g.PlayerHP[actor] += hpGain
-	if g.PlayerHP[actor] > g.PlayerMaxHP[actor] {
-		g.PlayerHP[actor] = g.PlayerMaxHP[actor]
-	}
-	if g.PlayerHP[actor] < 1 {
-		g.PlayerHP[actor] = 1
-	}
-
-	mpGain := st.MP - g.PlayerMaxMP[actor]
 	g.PlayerMaxMP[actor] = st.MP
-	g.PlayerMP[actor] += mpGain
-	if g.PlayerMP[actor] > g.PlayerMaxMP[actor] {
-		g.PlayerMP[actor] = g.PlayerMaxMP[actor]
-	}
-	if g.PlayerMP[actor] < 0 {
-		g.PlayerMP[actor] = 0
-	}
-
 	g.PlayerAtk[actor] = st.PhysAtk
 	g.PlayerMagicAtk[actor] = st.MagicAtk
 	g.PlayerDef[actor] = st.PhysDef
@@ -36,25 +18,8 @@ func (g *Game) ApplyLevelUpGrowth(actor int) {
 	g.PlayerLuck[actor] = st.Luck
 }
 
-const (
-	critChanceBase     = 5
-	critChancePerLuck5 = 1
-	critDamageMultiply = 1.5
+const critDamageMultiply = 1.5
 
-	evadeChanceBase     = 1
-	evadeChancePerLuck5 = 1
-)
-
-func critChancePercent(luck int) int {
-	if luck < 0 {
-		luck = 0
-	}
-	return critChanceBase + (luck/5)*critChancePerLuck5
-}
-
-func evadeChancePercent(luck int) int {
-	if luck < 0 {
-		luck = 0
-	}
-	return evadeChanceBase + (luck/5)*evadeChancePerLuck5
-}
+// critChancePercent は会心、evadeChancePercent は回避の確率(%)。運5ごとに1上がる。
+func critChancePercent(luck int) int  { return 5 + luck/5 }
+func evadeChancePercent(luck int) int { return 1 + luck/5 }

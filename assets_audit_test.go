@@ -3,8 +3,9 @@
 package main
 
 import (
-	"encoding/json"
 	"io/fs"
+	"maps"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -12,6 +13,11 @@ import (
 
 // 素材の登録のチェック。素材を追加・差し替えるたびにgo testで確かめられる
 // ように、ファイル名ではなく「どこから読む決まりか」から確かめる。
+
+// String は、チェックに引っかかった段階を日本語で出すためのもの。
+func (t assetTier) String() string {
+	return [assetTierCount]string{"フィールド", "戦闘", "その他"}[t]
+}
 
 // 段階読み込みの一覧の画像は、すべて存在し、二重に登録されていないこと。
 func TestDeferredAssetsExistAndAreUnique(t *testing.T) {
@@ -39,24 +45,9 @@ func TestBossImageAssetsExist(t *testing.T) {
 	}
 }
 
-// マップの"battlebg"とbossBattleBgで指定した戦闘背景が、すべて存在すること
-// (無いとbattle_bg.pngで代わりに描かれ、指定の間違いに気づきにくい)。
-func TestBattleBgsExist(t *testing.T) {
-	if err := BuildObjectiveAndMapIndex(); err != nil {
-		t.Fatal(err)
-	}
-	for _, mapPath := range allMapPaths {
-		tmap, err := loadTiledMap(mapPath)
-		if err != nil {
-			t.Errorf("%s: %v", mapPath, err)
-			continue
-		}
-		if key, ok := tmap.mapBattleBgKey(); ok {
-			if _, err := embeddedAssets.ReadFile(battleBgImagePath(key)); err != nil {
-				t.Errorf("%s: マップ設定の「戦闘背景」%q の画像がありません: %s", mapPath, key, battleBgImagePath(key))
-			}
-		}
-	}
+// bossBattleBgで指定した、ボスの専用の戦闘背景が、すべて存在すること
+// (マップの戦闘背景はmap_check.goが確かめる)。
+func TestBossBattleBgsExist(t *testing.T) {
 	for n, key := range bossBattleBg {
 		if _, err := embeddedAssets.ReadFile(battleBgImagePath(key)); err != nil {
 			t.Errorf("ボス%dの専用背景がありません: %s", n, battleBgImagePath(key))
@@ -64,28 +55,39 @@ func TestBattleBgsExist(t *testing.T) {
 	}
 }
 
-// field_player.jsonのスプライトは、フィールド段階で先にデコードしておく画像と
-// 同じであること(違うと、最初にマップへ入る瞬間に同期デコードで画面が止まる)。
-func TestPlayerSpriteIsPreloaded(t *testing.T) {
-	data, err := embeddedAssets.ReadFile(fieldPlayerConfigPath)
-	if err != nil {
-		t.Fatal(err)
+// 画像を先に読んでおくタイルセットが、マップに描くタイル(動くタイルのコマも)の
+// ものとちょうど同じこと。足りないとマップに入った瞬間に画面が止まり、余ると遅くなる。
+func TestMapTilesetImagesAreOnlyUsedOnes(t *testing.T) {
+	paths, err := fs.Glob(embeddedAssets, "assets/maps/*.tmj")
+	if err != nil || len(paths) == 0 {
+		t.Fatal("マップがありません", err)
 	}
-	var cfg struct {
-		Sprite string `json:"sprite"`
-	}
-	if err := json.Unmarshal(data, &cfg); err != nil {
-		t.Fatal(err)
-	}
-	for _, a := range deferredAssetAssignments() {
-		if a.path == cfg.Sprite {
-			if a.tier != assetTierField {
-				t.Errorf("%s はフィールド段階で読み込むこと(今は%s段階)", cfg.Sprite, a.tier)
+	for _, p := range paths {
+		tmap, err := loadTiledMap(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		drawn := map[string]bool{}
+		draw := func(gid int) {
+			if ts, ok := findTileset(tmap.tilesets, gid); ok {
+				drawn[ts.imagePath] = true
 			}
-			return
+		}
+		for _, layer := range tmap.Layers {
+			for _, v := range layer.Data {
+				gid := v &^ gidFlagMask
+				draw(gid)
+				for _, f := range tmap.tileAnims[gid] {
+					draw(f.GID)
+				}
+			}
+		}
+		got := mapTilesetImagePaths(tmap)
+		slices.Sort(got)
+		if want := slices.Sorted(maps.Keys(drawn)); !slices.Equal(got, want) {
+			t.Errorf("%s: 先に読む画像 %v, 描く画像 %v", p, got, want)
 		}
 	}
-	t.Errorf("%s (field_player.jsonのsprite)が段階読み込みの一覧にありません", cfg.Sprite)
 }
 
 // どこからも読まれない画像を一覧する(失敗にはしない。go test -v で見える)。

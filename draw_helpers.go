@@ -4,11 +4,24 @@ import (
 	"bytes"
 	"image"
 	"image/color"
+	"math"
 
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/text/v2"
 	"github.com/hajimehoshi/ebiten/v2/vector"
 )
+
+// pixelArtScale はドット絵を画面に描くときの倍率。味方の戦闘画像・立ち絵・
+// ステータス画面の顔・敵(戦闘のボスだけはbossImageScale)・歩き画像・レバー・
+// 宝箱・ブロック類・フィールドのボス・戦闘背景・会話の背景・マップのタイル(1マス16×16)は、画像を等倍(1ドット=1ピクセル)で保存し、描くときにこの倍率で
+// 拡大する。2倍にして保存すると、見た目は同じままメモリを4倍使う。
+// 対象は、世界の中のドット絵(キャラ・敵・背景・フィールドの物・タイル)だけ。アイコンや枠など
+// 画面に重ねる部品と、ドット絵ではない絵は、画面に出す大きさで保存してそのまま描く。
+// 絵ごとの大きさの一覧は docs/作業の手順.md の「絵を保存するとき」。
+const pixelArtScale = 2
+
+// bossImageScale は戦闘のボスの絵の倍率。大きく、ドットもほかより粗く見せる。
+const bossImageScale = 3
 
 // fillRect は非推奨になった ebitenutil.DrawRect の置き換え。
 // float64座標のまま呼べるようにし、アンチエイリアス無しで塗りつぶす
@@ -23,6 +36,39 @@ func strokeRectInside(dst *ebiten.Image, r tapRect, width float64, clr color.Col
 	fillRect(dst, r.x, r.y+r.h-width, r.w, width, clr)
 	fillRect(dst, r.x, r.y, width, r.h, clr)
 	fillRect(dst, r.x+r.w-width, r.y, width, r.h, clr)
+}
+
+// fillPath はpathの中をclrで塗る(ふちはなめらか)。
+func fillPath(dst *ebiten.Image, path *vector.Path, clr color.Color) {
+	op := &vector.DrawPathOptions{AntiAlias: true}
+	op.ColorScale.ScaleWithColor(clr)
+	vector.FillPath(dst, path, nil, op)
+}
+
+// drawPixelBackground は、等倍(480×270)で保存した背景をpixelArtScale倍で画面全体に描く。
+func drawPixelBackground(screen, bg *ebiten.Image) {
+	op := &ebiten.DrawImageOptions{}
+	op.GeoM.Scale(pixelArtScale, pixelArtScale)
+	screen.DrawImage(bg, op)
+}
+
+// drawImageCentered は、画像の真ん中を(cx, cy)に合わせて、そのままの大きさで描く。
+func drawImageCentered(dst, img *ebiten.Image, cx, cy float64) {
+	b := img.Bounds()
+	op := &ebiten.DrawImageOptions{}
+	op.GeoM.Translate(cx-float64(b.Dx())/2, cy-float64(b.Dy())/2)
+	dst.DrawImage(img, op)
+}
+
+// drawUIBox は、共通の色の箱(地と、内側に太さ2の線)を描く。選んでいるときは
+// 線を黄色にする。
+func drawUIBox(dst *ebiten.Image, r tapRect, selected bool) {
+	line := uiColorBoxLine
+	if selected {
+		line = uiColorSelect
+	}
+	fillRect(dst, r.x, r.y, r.w, r.h, uiColorBoxFill)
+	strokeRectInside(dst, r, 2, line)
 }
 
 // drawText は文字列の左上を(x, y)に合わせ、clrの色で描く。
@@ -83,27 +129,16 @@ func glyphsInkY(glyphs []text.Glyph) (top, bottom float64, ok bool) {
 	return top, bottom, ok
 }
 
-// glyphInkCenter は drawText(dst, str, face, 0, 0, ...) で描いたときの、
-// 文字の見えている部分の真ん中の位置を返す。
+// glyphInkCenter は drawText(dst, str, face, 0, 0, ...) で1文字strを描いたときの、
+// 見えている部分の真ん中の位置を返す。
 func glyphInkCenter(str string, face text.Face) (x, y float64) {
-	glyphs := text.AppendGlyphs(nil, str, face, nil)
-	first := true
-	var minX, minY, maxX, maxY float64
-	for i := range glyphs {
-		g := &glyphs[i]
-		if g.Image == nil {
-			continue
+	for _, g := range text.AppendGlyphs(nil, str, face, nil) {
+		if g.Image != nil {
+			b := g.Image.Bounds()
+			return g.X + float64(b.Dx())/2, g.Y + float64(b.Dy())/2
 		}
-		b := g.Image.Bounds()
-		x0, y0 := g.X, g.Y
-		x1, y1 := x0+float64(b.Dx()), y0+float64(b.Dy())
-		if first {
-			minX, minY, maxX, maxY, first = x0, y0, x1, y1, false
-			continue
-		}
-		minX, minY, maxX, maxY = min(minX, x0), min(minY, y0), max(maxX, x1), max(maxY, y1)
 	}
-	return (minX + maxX) / 2, (minY + maxY) / 2
+	return 0, 0
 }
 
 // clipRows は、スクロールする一覧を描くための切り抜き。上端topから下端bottomの
@@ -112,6 +147,42 @@ func glyphInkCenter(str string, face text.Face) (x, y float64) {
 func clipRows(screen *ebiten.Image, top, bottom float64) *ebiten.Image {
 	b := screen.Bounds()
 	return screen.SubImage(image.Rect(b.Min.X, int(top), b.Max.X, int(bottom))).(*ebiten.Image)
+}
+
+// drawSlot は、drawCachedで描く部分の名前。同じ物が並ぶときは番号iで分ける。
+type drawSlot struct {
+	name string
+	i    int
+}
+
+// cachedDrawing は、drawCachedが使い回す絵と、それを描いたときの中身。
+type cachedDrawing struct {
+	img   *ebiten.Image
+	state any
+}
+
+var cachedDrawings = map[drawSlot]cachedDrawing{}
+
+// drawCached は、めったに変わらない部分を、stateが変わったときだけdrawで描き、あとは
+// その絵を使い回す。縁取りの付いた数字やvector.FillPathの図形は、毎フレーム描くと
+// スマホで重い。areaは画面の中の範囲で、drawには画面と同じ座標で描ける絵を渡す。
+// 見た目を変えるものは、全部stateに入れること。
+func drawCached(screen *ebiten.Image, slot drawSlot, area tapRect, state any, draw func(dst *ebiten.Image)) {
+	r := image.Rect(int(math.Floor(area.x)), int(math.Floor(area.y)), int(math.Ceil(area.x+area.w)), int(math.Ceil(area.y+area.h)))
+	c, ok := cachedDrawings[slot]
+	if !ok || c.state != state || c.img.Bounds() != r {
+		if ok && c.img.Bounds() == r {
+			c.img.Clear()
+		} else {
+			c.img = ebiten.NewImageWithOptions(r, nil)
+		}
+		c.state = state
+		draw(c.img)
+		cachedDrawings[slot] = c
+	}
+	op := &ebiten.DrawImageOptions{}
+	op.GeoM.Translate(float64(r.Min.X), float64(r.Min.Y))
+	screen.DrawImage(c.img, op)
 }
 
 // whitePixel は図形を塗るための白い1ピクセル(にじまないよう周りも白)。
@@ -124,17 +195,49 @@ var whitePixel = func() *ebiten.Image {
 // fillQuad は4つの角で囲んだ四角形を塗る(アンチエイリアス無し)。vector.FillPathと
 // 違って描画先を切り替えないので、文字や画像とまとめて描ける。
 func fillQuad(dst *ebiten.Image, corners [4][2]float64, clr color.Color) {
-	r, g, b, a := clr.RGBA()
 	var vs [4]ebiten.Vertex
 	for i, c := range corners {
-		vs[i] = ebiten.Vertex{
-			DstX: float32(c[0]), DstY: float32(c[1]), SrcX: 1, SrcY: 1,
-			ColorR: float32(r) / 0xffff, ColorG: float32(g) / 0xffff, ColorB: float32(b) / 0xffff, ColorA: float32(a) / 0xffff,
-		}
+		vs[i] = colorVertex(c[0], c[1], clr, 1)
 	}
-	dst.DrawTriangles(vs[:], quadIndices, whitePixel, &ebiten.DrawTrianglesOptions{
-		ColorScaleMode: ebiten.ColorScaleModePremultipliedAlpha,
-	})
+	drawColorTriangles(dst, vs[:], quadIndices)
 }
 
 var quadIndices = []uint16{0, 1, 2, 0, 2, 3}
+
+// fillSlantedBar は、左右の辺が右上へ傾いた横長の平行四辺形を塗る。xは左下の角、
+// wは横幅、slopeは1ピクセル上がるごとに右へずれる量。左右の辺は、横にslope+1
+// ピクセルの幅で少しずつ薄くして、なめらかに見せる(fillQuadと同じくまとめて描ける)。
+// 上下の辺はぼかさないので、yとhは整数にする。
+func fillSlantedBar(dst *ebiten.Image, x, y, w, h, slope float64, clr color.Color) {
+	soft := slope + 1
+	inner1, inner2 := x+soft/2, x+w-soft/2
+	// 幅がぼかす幅より細いときは、その分だけ全体を薄くする。
+	if inner1 > inner2 {
+		inner1, inner2 = inner2, inner1
+	}
+	peak := min(w/soft, 1)
+	var vs [8]ebiten.Vertex
+	for i, v := range [4]struct{ x, strength float64 }{{x - soft/2, 0}, {inner1, peak}, {inner2, peak}, {x + w + soft/2, 0}} {
+		vs[i*2] = colorVertex(v.x+slope*h, y, clr, v.strength)
+		vs[i*2+1] = colorVertex(v.x, y+h, clr, v.strength)
+	}
+	drawColorTriangles(dst, vs[:], slantedBarIndices)
+}
+
+var slantedBarIndices = []uint16{0, 1, 2, 1, 2, 3, 2, 3, 4, 3, 4, 5, 4, 5, 6, 5, 6, 7}
+
+// colorVertex は、clrをstrength倍(0〜1)の濃さにした頂点を作る。
+func colorVertex(x, y float64, clr color.Color, strength float64) ebiten.Vertex {
+	r, g, b, a := clr.RGBA()
+	k := float32(strength) / 0xffff
+	return ebiten.Vertex{
+		DstX: float32(x), DstY: float32(y), SrcX: 1, SrcY: 1,
+		ColorR: float32(r) * k, ColorG: float32(g) * k, ColorB: float32(b) * k, ColorA: float32(a) * k,
+	}
+}
+
+func drawColorTriangles(dst *ebiten.Image, vs []ebiten.Vertex, indices []uint16) {
+	dst.DrawTriangles(vs, indices, whitePixel, &ebiten.DrawTrianglesOptions{
+		ColorScaleMode: ebiten.ColorScaleModePremultipliedAlpha,
+	})
+}

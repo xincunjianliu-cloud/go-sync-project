@@ -20,15 +20,10 @@ func loadAssetBytesCached(path string) ([]byte, error) {
 // ため、同時に走らせて待ち時間を重ね合わせる。実際のデコード・エラー処理は
 // 呼び出し元に任せる。
 func prefetchAssetBytes(paths []string) {
-	requestAssets(paths, prioUrgent)
-	assetStore.wait(paths)
-}
-
-// requestAssets はpathsの取得を優先度prioで依頼し、待たずに戻る。
-func requestAssets(paths []string, prio int) {
 	for _, p := range paths {
-		assetStore.request(p, prio)
+		assetStore.request(p, prioUrgent)
 	}
+	assetStore.wait(paths)
 }
 
 func loadAssetImage(path string) (*ebiten.Image, error) {
@@ -58,7 +53,8 @@ func decodeAssetImage(path string) (image.Image, error) {
 	return img, nil
 }
 
-func loadRuntimeImage(path string) (*ebiten.Image, error) {
+// decodeRuntimeImage は、ゲームが保存した画像(セーブ枠の画像)のdecodeAssetImage。
+func decodeRuntimeImage(path string) (image.Image, error) {
 	data, err := readRuntimeFile(path)
 	if err != nil {
 		return nil, err
@@ -67,5 +63,5 @@ func loadRuntimeImage(path string) (*ebiten.Image, error) {
 	if err != nil {
 		return nil, fmt.Errorf("画像デコード失敗 %s: %w", path, err)
 	}
-	return ebiten.NewImageFromImage(img), nil
+	return img, nil
 }

@@ -5,5 +5,3 @@ type mapIssue struct {
 	Path string // マップ(またはタイルセット)のファイル
 	Msg  string
 }
-
-func (i mapIssue) String() string { return i.Path + ": " + i.Msg }

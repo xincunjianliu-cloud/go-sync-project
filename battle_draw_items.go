@@ -9,36 +9,23 @@ import (
 
 func (s *BattleScene) currentItemDescription() string {
 	items := s.battleUsableItems()
-	if s.itemIndex < 0 || s.itemIndex >= len(items) {
+	if s.itemIndex >= len(items) {
 		return ""
 	}
-	def, ok := GetItemDef(items[s.itemIndex].ItemID)
-	if !ok {
-		return ""
-	}
+	def, _ := GetItemDef(items[s.itemIndex].ItemID)
 	return def.Description
 }
 
 func (s *BattleScene) drawItemSubMenu(screen *ebiten.Image) {
 	items := s.battleUsableItems()
-	if len(items) == 0 {
-		return
-	}
-
 	drawBattleSubWindow(screen)
-	itemFace := s.game.FontFace(battleSubItemFontSize)
+	itemFace := s.game.FontFace(battleListFontSize)
 	countFace := s.game.FontFace(battleSubItemCountFontSize)
 	battleSubGrid.draw(screen, len(items), s.itemScroll.offset, func(dst *ebiten.Image, i int, rowRect tapRect) {
 		slot := items[i]
-		def, ok := GetItemDef(slot.ItemID)
-		if !ok {
-			return
-		}
-		labelCol := uiColorText
+		def, _ := GetItemDef(slot.ItemID)
 		selected := i == s.itemIndex
-		if selected {
-			labelCol = uiColorSelect
-		}
+		labelCol := keyHintColor(selected, true)
 
 		// 1マスは2段で、上の段に名前、下の段の右に個数を置く。
 		drawBattleRowBox(dst, rowRect, selected)
@@ -53,26 +40,20 @@ func (s *BattleScene) drawItemSubMenu(screen *ebiten.Image) {
 func (s *BattleScene) drawItemTargetUI(screen *ebiten.Image) {
 	isAll := s.itemTargetIndex == partySize
 
-	def, ok := GetItemDef(s.pendingItemID)
-	allowAll := ok && (def.Target == TargetAll || def.Target == TargetBoth)
-	if allowAll {
-		s.drawAllTargetRow(screen, isAll, def.Target == TargetBoth)
+	def, _ := GetItemDef(s.pendingItemID)
+	if allowSingle, allowAll := itemTargetModes(def); allowAll {
+		s.drawAllTargetRow(screen, isAll, allowSingle)
 	}
 
 	for i := range partySize {
-		showArrow := isAll || s.itemTargetIndex == i
-		if !showArrow {
-			continue
+		// 「全体」のときは、効く味方(復活なら倒れている味方、ほかは生きている味方)にだけ手を出す。
+		if s.itemTargetIndex == i || isAll && itemTargetValid(s.game, def, i) {
+			s.drawAllyTargetCursor(screen, i, -16)
 		}
-
-		s.drawAllyTargetCursor(screen, i, -16)
 	}
 }
 
 func (s *BattleScene) itemTargetDescription() string {
-	def, ok := GetItemDef(s.pendingItemID)
-	if !ok {
-		return ""
-	}
+	def, _ := GetItemDef(s.pendingItemID)
 	return def.Description
 }

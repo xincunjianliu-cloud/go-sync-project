@@ -37,20 +37,56 @@ func loadTiledMap(path string) (TiledMap, error) {
 		return TiledMap{}, fmt.Errorf("マップ解析失敗 %s: %w", path, err)
 	}
 	tmap.Layers = flattenLayerGroups(tmap.Layers)
+	scaleMapToScreen(&tmap)
 	applyTiledClasses(&tmap, path)
 	cacheObjProps(tmap.Layers)
 	tmap.tilesets, err = resolveMapTilesets(path, tmap.Tilesets)
 	if err != nil {
 		return TiledMap{}, fmt.Errorf("マップのタイルセット読み込み失敗 %s: %w", path, err)
 	}
+	renumberTilesets(tmap.tilesets, tmap.Layers)
+	markUsedTilesets(tmap.tilesets, tmap.Layers)
 	tmap.wallGIDs = tilesetWallGIDs(tmap.tilesets)
 	tmap.tileAnims = tilesetAnimations(tmap.tilesets)
 	buildLeverTileIndex(&tmap)
+	for i, layer := range tmap.Layers {
+		if isDepthLayer(layer) {
+			tmap.Layers[i].depthBase = depthBaseRows(layer, tmap.Width, tmap.Height)
+		}
+	}
 
 	tiledMapCacheMu.Lock()
 	tiledMapCache[path] = tmap
 	tiledMapCacheMu.Unlock()
 	return tmap, nil
+}
+
+// 1マスの大きさ。マップを作る道具(tools/newmap)の tileSize も mapFileTileSize と同じにする。
+const (
+	mapFileTileSize = 16                              // マップとタイル画像に保存する大きさ(等倍)
+	screenTileSize  = mapFileTileSize * pixelArtScale // ゲームの画面での大きさ
+)
+
+// scaleMapToScreen はマップの大きさと位置を、画面の大きさ(pixelArtScale倍)に直す。
+// マップは絵と同じ等倍(1マス mapFileTileSize)で保存してある。読み込むときにここで1回だけ
+// 直すので、歩く速さ・当たり判定・カメラなどは全部、画面の大きさで計算してよい。
+func scaleMapToScreen(tmap *TiledMap) {
+	tmap.TileWidth *= pixelArtScale
+	tmap.TileHeight *= pixelArtScale
+	for li := range tmap.Layers {
+		objs := tmap.Layers[li].Objects
+		for oi := range objs {
+			o := &objs[oi]
+			o.X *= pixelArtScale
+			o.Y *= pixelArtScale
+			o.Width *= pixelArtScale
+			o.Height *= pixelArtScale
+			for pi := range o.Polygon {
+				o.Polygon[pi].X *= pixelArtScale
+				o.Polygon[pi].Y *= pixelArtScale
+			}
+		}
+	}
 }
 
 // cacheObjProps は全オブジェクトの名札を先に作っておく。しかけの判定は毎フレーム

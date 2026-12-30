@@ -13,11 +13,11 @@ import "github.com/hajimehoshi/ebiten/v2"
 const depthLayerClass = "前後が入れ替わるレイヤー"
 
 func isDepthLayer(layer TiledLayer) bool {
-	return layer.Type == "tilelayer" && layerFlag(layer, "depthsort")
+	return layer.Type == "tilelayer" && hasFlag(layer.Properties, "depthsort")
 }
 
 // depthBaseRows はマスごとに、そのマスが属する縦のかたまりのすぐ下の行を返す。
-// 何も描いていないマスは使わない。
+// 何も描いていないマスは使わない。マップを読むときに TiledLayer.depthBase に入れておく。
 func depthBaseRows(layer TiledLayer, width, height int) []int {
 	base := make([]int, width*height)
 	for col := range width {
@@ -34,19 +34,6 @@ func depthBaseRows(layer TiledLayer, width, height int) []int {
 	return base
 }
 
-// depthBases は前後が入れ替わるレイヤーの depthBaseRows(レイヤーの番号ごと)。
-func (s *FieldScene) depthBases(layerIdx int) []int {
-	if b, ok := s.depthBaseCache[layerIdx]; ok {
-		return b
-	}
-	if s.depthBaseCache == nil {
-		s.depthBaseCache = map[int][]int{}
-	}
-	b := depthBaseRows(s.tileMap.Layers[layerIdx], s.tileMap.Width, s.tileMap.Height)
-	s.depthBaseCache[layerIdx] = b
-	return b
-}
-
 // playerFeetY は主人公の足もと(当たり判定の下の端)の高さ。
 func (s *FieldScene) playerFeetY() float64 {
 	_, _, _, bottom := s.collisionRectAt(s.px, s.py)
@@ -61,10 +48,9 @@ func behindDepthRow(feetY float64, baseRow, tileH int) bool {
 
 // drawDepthLayer は前後が入れ替わるレイヤーのうち、behind=true なら主人公が
 // 奥にいるかたまり(主人公の上に描く分)、false なら手前にいる分を描く。
-func (s *FieldScene) drawDepthLayer(screen *ebiten.Image, layerIdx int, behind bool, camX, camY float64) {
-	base := s.depthBases(layerIdx)
+func (s *FieldScene) drawDepthLayer(screen *ebiten.Image, layer TiledLayer, behind bool, camX, camY float64) {
 	feetY, tileH := s.playerFeetY(), s.tileMap.TileHeight
-	s.drawTileLayerFiltered(screen, s.tileMap.Layers[layerIdx], camX, camY, func(i int) bool {
-		return behindDepthRow(feetY, base[i], tileH) == behind
+	s.drawTileLayer(screen, layer, camX, camY, func(i int) bool {
+		return behindDepthRow(feetY, layer.depthBase[i], tileH) == behind
 	})
 }

@@ -4,10 +4,6 @@ package main
 
 import "syscall/js"
 
-// PCのWeb版はウィンドウ(ブラウザ内表示)が初期値。スマホはこの設定に関係なく
-// 起動ごとに最初の操作でフルスクリーンにする（initDisplayMode）。
-const defaultFullscreen = false
-
 const isWebBuild = true
 
 // fullscreenSupported はこのブラウザでページのフルスクリーン表示が使えるか。

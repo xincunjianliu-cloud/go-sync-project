@@ -145,7 +145,7 @@ func TestLegacySkillLevelsFollowSkillNames(t *testing.T) {
 	old[0][3] = 3 // 旧並びの4番目＝ヒールウィンド
 	old[1][1] = 2 // 旧並びの2番目＝妖艶の舞
 
-	got := skillLevelsFromNames(skillLevelsByName(old, legacySkillOrderOf))
+	got := skillLevelsFromNames(skillLevelsByName(old, legacySkillOrder))
 	for c := range partySize {
 		for j, sk := range characterSkillSets[c] {
 			want := 1
@@ -162,7 +162,7 @@ func TestLegacySkillLevelsFollowSkillNames(t *testing.T) {
 	}
 
 	// 名前で保存したものは、そのまま同じレベルに戻る。
-	back := skillLevelsFromNames(skillLevelsByName(got, currentSkillOrder))
+	back := skillLevelsFromNames(skillLevelsByName(got, currentSkillOrder()))
 	if back != got {
 		t.Errorf("round trip changed levels: %v -> %v", got, back)
 	}

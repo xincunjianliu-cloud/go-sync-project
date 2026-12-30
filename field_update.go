@@ -1,9 +1,9 @@
 package main
 
 import (
-	"fmt"
 	"math"
 	"math/rand"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -11,29 +11,29 @@ import (
 	"github.com/hajimehoshi/ebiten/v2/inpututil"
 )
 
-const chestTriggerMargin = 32
+// examineMargin は、鍵の壁とブロックに、どれだけ離れた所から手が届くか(1マス)。
+const examineMargin = screenTileSize
+
 const autoSaveIntervalSeconds = 180.0
 const autoSaveRetrySeconds = 30.0
 
 func (s *FieldScene) updateAutoSave(dt float64) {
-	if s.game == nil || !s.game.AutoSaveEnabled {
+	if !s.game.AutoSaveEnabled {
 		s.autoSaveElapsed = 0
 		return
 	}
 	s.autoSaveElapsed += dt
 	if s.autoSaveElapsed < autoSaveIntervalSeconds ||
-		s.isMsgActive || s.isCutscene || s.cseFadeMode != 0 ||
-		s.encounterEffectActive || s.pendingBattleStart != nil ||
-		s.pendingAutoHealMessage != "" || s.isItemGetActive || s.wallFadeActive ||
-		s.isPushingBlock || s.blockStepActive ||
-		// ボスを倒した後の会話と屋上のカギがまだのとき。ここで保存すると、
-		// 読み込んだときに会話を見られず、カギももらえない。
-		s.justDefeatedBoss > 0 || s.pendingRooftopKey {
+		s.isMsgActive || s.inCutscene() ||
+		s.encounterEffectActive || s.pendingAutoHealMessage != "" ||
+		s.isItemGetActive || s.wallFadeActive || s.pushingBlock != nil ||
+		// ボスを倒した後の会話と屋上のカギ・スキル強化の説明がまだのとき。ここで
+		// 保存すると、読み込んだときに会話や説明を見られず、カギももらえない。
+		s.justDefeatedBoss > 0 || s.pendingRooftopKey || s.skillUpgradeTutorialActive {
 		return
 	}
 
-	globalActiveFieldInstanceForSave = s
-	if err := SaveGame(0, s.currentMap, s.px, s.py, s.game.PlayerHP); err != nil {
+	if err := s.save(0); err != nil {
 		s.autoSaveElapsed = autoSaveIntervalSeconds - autoSaveRetrySeconds
 		return
 	}
@@ -41,12 +41,11 @@ func (s *FieldScene) updateAutoSave(dt float64) {
 	s.autoSaveThumbPending = true
 }
 
+// requestAutoSave は、次に保存できるときにすぐオートセーブする。
 func (s *FieldScene) requestAutoSave() {
-	if s.game == nil || !s.game.AutoSaveEnabled {
-		s.autoSaveElapsed = 0
-		return
+	if s.game.AutoSaveEnabled {
+		s.autoSaveElapsed = autoSaveIntervalSeconds
 	}
-	s.autoSaveElapsed = autoSaveIntervalSeconds
 }
 
 func (s *FieldScene) openMessageLog() {
@@ -73,7 +72,8 @@ func (s *FieldScene) moveLogCursor(delta int) bool {
 }
 
 func (s *FieldScene) updateMessageLog(dt float64) {
-	if isConfirmKeyPressed() || isBackPressed() || isLogTogglePressed() {
+	// スクロールバーの下の方は右下の丸いボタンと重なるので、ログの間はボタンを使わない。
+	if isConfirmKeyboardPressed() || isBackPressed() || isLogTogglePressed() {
 		s.isLogActive = false
 		s.game.Audio.PlaySEByKey("menu_close")
 		return
@@ -82,21 +82,18 @@ func (s *FieldScene) updateMessageLog(dt float64) {
 		s.game.Audio.PlaySEByKey("cursor")
 	}
 
-	barX, _, barW, _ := logScrollBarRect(s.game, len(s.msgLog))
-	_, trackY, trackHeight, thumbH := logScrollBarGeometry(s.game, len(s.msgLog))
 	scroll := s.logScroll.update(dt, scrollArea{
 		maxOffset: s.maxLogScroll(),
 		unitPx:    float64(s.game.LogEntryImg.Bounds().Dy()) + logEntryGap,
 		wheel:     messageLogViewport(s.game),
-		drag:      tapRect{w: barX, h: float64(gameHeight)},
-		bar:       tapRect{x: barX, y: trackY, w: barW, h: trackHeight},
-		thumbH:    thumbH,
+		drag:      tapRect{w: logScrollBarX - scrollBarTouchPad, h: gameHeight},
+		bar:       logScrollBar(s.game, len(s.msgLog)),
 	})
 	if scroll.moved {
 		s.logCursorIndex = s.logScroll.visibleRow(s.logCursorIndex, logVisibleCount, len(s.msgLog))
 	}
 	if scroll.tapped {
-		if idx, ok := hitTestLogEntries(s.game, len(s.msgLog), s.logScrollFromBottom(), scroll.tap.x, scroll.tap.y); ok {
+		if idx, ok := hitTestLogEntries(s.game, len(s.msgLog), s.logScrollFromBottom(), scroll.tap); ok {
 			if idx != s.logCursorIndex {
 				s.game.Audio.PlaySEByKey("cursor")
 			}
@@ -108,15 +105,11 @@ func (s *FieldScene) updateMessageLog(dt float64) {
 // applyFieldDebugCheats mirrors BattleScene.applyDebugCheats (Shift+key,
 // gated by debugModeEnabled) for field-scene tutorials and ending checks.
 func (s *FieldScene) applyFieldDebugCheats() bool {
-	if !debugModeEnabled {
-		return false
-	}
-	if !ebiten.IsKeyPressed(ebiten.KeyShift) {
+	if !debugModeEnabled || !ebiten.IsKeyPressed(ebiten.KeyShift) {
 		return false
 	}
 	if inpututil.IsKeyJustPressed(ebiten.KeyE) {
-		s.game.captureFieldThumbnail(s)
-		s.game.ChangeSceneWithFade(NewEndingScene(s.game, s), fadeTimeBossOut)
+		s.startEnding()
 		return true
 	}
 	if inpututil.IsKeyJustPressed(ebiten.KeyU) {
@@ -146,10 +139,8 @@ func (s *FieldScene) updateDashSE(dt float64, dashing bool) {
 }
 
 func (s *FieldScene) Update(dt float64) Scene {
-	if s == nil {
-		return s
-	}
 	s.tileAnimMs += dt * 1000
+	s.updateScreenShake(dt)
 
 	if s.applyFieldDebugCheats() {
 		return s
@@ -165,9 +156,7 @@ func (s *FieldScene) Update(dt float64) Scene {
 
 	if s.encounterEffectActive {
 		s.encounterEffectTimer += dt
-		if s.encounterEffectTimer >= encounterEffectDuration && s.pendingBattleStart != nil {
-			s.encounterEffectTimer = encounterEffectDuration
-			startBattle := s.pendingBattleStart
+		if startBattle := s.pendingBattleStart; startBattle != nil && s.encounterEffectTimer >= encounterEffectDuration {
 			s.pendingBattleStart = nil
 			startBattle()
 		}
@@ -182,14 +171,8 @@ func (s *FieldScene) Update(dt float64) Scene {
 		return s
 	}
 
-	currentSpeaker := ""
-	currentExpression := 0
-	if s.isMsgActive && s.msgIndex < len(s.msgTexts) {
-		currentSpeaker = s.msgTexts[s.msgIndex].Speaker
-		currentExpression = s.msgTexts[s.msgIndex].Expression
-		s.msg.Speed = s.game.MessageSpeedTicks()
-		s.msg.Tick()
-		s.msg.UpdateCharaAnim(currentSpeaker, currentExpression)
+	if s.isMsgActive {
+		s.tickMessage()
 	}
 
 	if s.wallFadeActive {
@@ -198,20 +181,11 @@ func (s *FieldScene) Update(dt float64) Scene {
 	}
 
 	if s.isItemGetActive {
-		dismissed := false
-		if s.itemGetAutoCloseOnly {
+		if s.itemGetAutoCloseTimer > 0 {
 			s.itemGetAutoCloseTimer -= dt
-			dismissed = s.itemGetAutoCloseTimer <= 0
-		} else {
-			dismissed = isConfirmKeyPressed() || isEscapePressed() || len(justPressedTouchPoints()) > 0
-		}
-		if dismissed {
+			s.isItemGetActive = s.itemGetAutoCloseTimer > 0
+		} else if isConfirmKeyPressed() || isEscapePressed() || len(justPressedTouchPoints()) > 0 {
 			s.isItemGetActive = false
-			s.itemGetName = ""
-			s.itemGetSubLabel = ""
-			s.itemGetPlainMessage = false
-			s.itemGetAutoCloseOnly = false
-			s.itemGetAutoCloseTimer = 0
 		}
 		return s
 	}
@@ -230,188 +204,24 @@ func (s *FieldScene) Update(dt float64) Scene {
 
 	if s.justDefeatedBoss > 0 {
 		s.pendingRooftopKey = isRooftopKeyBoss(s.justDefeatedBoss)
-		s.applyDialogue(bossClearDialogues[s.justDefeatedBoss])
-		s.msgIndex = 0
-		s.beginMessage()
+		s.startDialogue(bossClearDialogues[s.justDefeatedBoss])
 		s.justDefeatedBoss = 0
 		return s
 	}
 
 	if s.pendingAutoHealMessage != "" {
-		msg := s.pendingAutoHealMessage
+		s.openCenterMessagePopupTimed(s.pendingAutoHealMessage, autoHealIntroMessageDuration)
 		s.pendingAutoHealMessage = ""
-		s.openCenterMessagePopupTimed(msg, autoHealIntroMessageDuration)
 		return s
 	}
 
-	if s.isCutscene || s.cseFadeMode == 2 || s.cseFadeMode == 3 || s.cseFadeMode == 4 {
-		if s.cseFadeMode == 2 {
-			s.cseFadeAlpha += cseFadeSpeed * dt
-			if s.cseFadeAlpha >= 1.0 {
-				s.cseFadeAlpha = 1.0
-				s.cseFadeMode = 3
-				if s.onDarkCallback != nil {
-					cb := s.onDarkCallback
-					s.onDarkCallback = nil
-					cb()
-				}
-
-			}
-		}
-
-		if s.cseFadeMode == 4 {
-			s.cseFadeAlpha -= cseFadeSpeed * dt
-			if s.cseFadeAlpha <= 0 {
-				s.cseFadeAlpha = 0
-				s.cseFadeMode = 0
-				if !s.isCutscene {
-					if s.onFadeCompleteCallback != nil {
-						cb := s.onFadeCompleteCallback
-						s.onFadeCompleteCallback = nil
-						cb()
-					} else {
-						s.beginMessage()
-					}
-				}
-			}
-			if !s.isCutscene {
-				return s
-			}
-		}
-
-		if s.cseFadeMode == 3 {
-			s.cseDarkElapsed += dt
-			if s.cseDarkElapsed >= cseDarkDuration {
-				s.cseDarkElapsed = 0
-				s.cseFadeMode = 4
-			}
-		}
-
-		if s.isCutscene {
-			cutsceneSpeed := 100.0 * dt
-			movedThisFrame := false
-			s.cseElapsed += dt
-
-			if s.routeIndex < len(s.cutsceneRoute) {
-				step := s.cutsceneRoute[s.routeIndex]
-				moveDist := cutsceneSpeed
-
-				if s.currentStepDist+moveDist > step.Dist {
-					moveDist = step.Dist - s.currentStepDist
-				}
-
-				s.dir = step.Dir
-				switch step.Dir {
-				case 0:
-					s.py += moveDist
-				case 1:
-					s.px -= moveDist
-				case 2:
-					s.px += moveDist
-				case 3:
-					s.py -= moveDist
-				}
-
-				s.currentStepDist += moveDist
-				movedThisFrame = true
-
-				if s.currentStepDist >= step.Dist {
-					s.routeIndex++
-					s.currentStepDist = 0
-				}
-			}
-			if movedThisFrame {
-				s.animCount++
-			} else {
-				s.animCount = 0
-			}
-
-			// 道順が短くて待つ時間より先に歩き終わったら、すぐ暗転を始める
-			// (始めないと、会話に進まないまま終わってしまう)。
-			if s.cseFadeMode == 1 && (s.cseElapsed >= cseFadeOutDelay || s.routeIndex >= len(s.cutsceneRoute)) {
-				s.cseFadeMode = 2
-			}
-
-			if s.routeIndex >= len(s.cutsceneRoute) {
-				s.isCutscene = false
-				s.animCount = 0
-
-				s.px = math.Floor(s.px/16) * 16
-				s.py = math.Floor(s.py/16) * 16
-				if s.cutsceneMessage != "" {
-					s.applyCutsceneMessage()
-					s.msgIndex = 0
-				}
-
-				if s.cseFadeMode == 0 {
-					s.beginMessage()
-				} else if s.cseFadeMode != 4 {
-					s.cseDarkElapsed = 0
-				}
-			}
-		}
+	if s.inCutscene() {
+		s.updateCutscene(dt)
 		return s
 	}
 
 	if s.isMsgActive {
-		// 会話が戦闘などの命令から始まるとき(戦闘後の続きがすぐ次の戦闘など)。
-		if s.runSceneChangeCommand(s.msgTexts[s.msgIndex]) {
-			return s
-		}
-		// タイトルコールの間はボタンを受け付けない(短いので飛ばせない)。
-		if next, ok := s.updateTitleCall(dt); ok {
-			return next
-		}
-		// 会話の「間」も同じく、ボタンでは飛ばせない。
-		if next, ok := s.updateWait(dt); ok {
-			return next
-		}
-
-		if s.msgSkipConfirm {
-			return s.updateMessageSkipConfirm()
-		}
-
-		s.msg.Speed = s.game.MessageSpeedTicks()
-
-		if !s.mapSpeechBubble {
-			if isSkipKeyPressed() || isSkipIconJustPressed(s.game) {
-				s.msgSkipConfirm = true
-				s.msgSkipConfirmIdx = 1 // ほかの確認と同じく「いいえ」から
-				lockDialogInput(&s.msgSkipLockTicks)
-				s.game.Audio.PlaySEByKey("decide")
-				return s
-			}
-			if isAutoTogglePressed() || isAutoIconJustPressed(s.game) {
-				s.autoMode = !s.autoMode
-				s.autoWaitElapsed = 0
-			}
-			if isLogTogglePressed() || isLogIconJustPressed(s.game) {
-				s.openMessageLog()
-				return s
-			}
-		}
-
-		finished := s.msg.IsFinished(s.msgTexts[s.msgIndex])
-
-		advancePressed := isMessageAdvancePressed() || (s.mapSpeechBubble && len(justPressedTouchPoints()) > 0)
-		if advancePressed {
-			if !finished {
-				s.msg.SkipToEnd(s.msgTexts[s.msgIndex])
-				return s
-			}
-			return s.advanceMessage()
-		}
-
-		if !s.mapSpeechBubble && s.autoMode && finished {
-			s.autoWaitElapsed += dt
-			if s.autoWaitElapsed >= autoWaitDuration(s.msgTexts[s.msgIndex]) {
-				s.autoWaitElapsed = 0
-				return s.advanceMessage()
-			}
-		} else {
-			s.autoWaitElapsed = 0
-		}
-
+		s.updateMessage(dt)
 		return s
 	}
 
@@ -422,147 +232,272 @@ func (s *FieldScene) Update(dt float64) Scene {
 		return s
 	}
 
-	playerFootX := s.px
-	playerFootY := s.py
+	if (isConfirmKeyPressed() || s.promptPressed()) && s.confirmAction() {
+		return s
+	}
+	return s.updateWalk(dt)
+}
 
-	if isConfirmKeyPressed() || s.promptPressed() {
-		if s.isPushingBlock {
-			s.endPushingBlock()
-			return s
+// inCutscene はイベントの演出(決まった道を歩く・暗転)の途中か。歩けないし、メニューも
+// 開けない。
+func (s *FieldScene) inCutscene() bool {
+	return s.isCutscene || s.cseFadeMode != cseFadeNone
+}
+
+// updateCutscene はイベントの演出を進める。歩き終わって暗転も明けたら、startTriggerで
+// 決めておいた会話を始める。
+func (s *FieldScene) updateCutscene(dt float64) {
+	if s.cseFadeMode == cseFadeDarken {
+		s.cseFadeAlpha += cseFadeSpeed * dt
+		if s.cseFadeAlpha >= 1 {
+			s.cseFadeAlpha = 1
+			s.cseFadeMode = cseFadeHold
 		}
-
-		if s.nearDoorEvent {
-			if next := s.triggerDoorWarp(); next != nil {
-				return next
+	}
+	if s.cseFadeMode == cseFadeBrighten {
+		s.cseFadeAlpha -= cseFadeSpeed * dt
+		if s.cseFadeAlpha <= 0 {
+			s.cseFadeAlpha = 0
+			s.cseFadeMode = cseFadeNone
+			if !s.isCutscene {
+				s.beginMessage()
 			}
 		}
-		if s.nearLockedRooftopDoor {
-			s.examineLockedRooftopDoor()
-			return s
+	}
+	if s.cseFadeMode == cseFadeHold {
+		s.cseDarkElapsed += dt
+		if s.cseDarkElapsed >= cseDarkDuration {
+			s.cseDarkElapsed = 0
+			s.cseFadeMode = cseFadeBrighten
 		}
+	}
+	if s.isCutscene {
+		s.walkCutsceneRoute(dt)
+	}
+}
 
-		if s.nearBlockID != "" {
-			s.beginPushingBlock(s.nearBlockID)
-			return s
+// walkCutsceneRoute は演出の道順(cutsceneRoute。歩いた分は前から消していく)を歩く。
+func (s *FieldScene) walkCutsceneRoute(dt float64) {
+	s.cseElapsed += dt
+
+	step := s.cutsceneRoute[0]
+	dist := min(cutsceneWalkSpeed*dt, step.Dist-s.currentStepDist)
+	dx, dy := dirVector(step.Dir)
+	s.dir = step.Dir
+	s.px += dx * dist
+	s.py += dy * dist
+	s.animCount++
+	s.currentStepDist += dist
+	if s.currentStepDist >= step.Dist {
+		s.cutsceneRoute = s.cutsceneRoute[1:]
+		s.currentStepDist = 0
+	}
+	arrived := len(s.cutsceneRoute) == 0
+
+	// 道順が短くて待つ時間より先に歩き終わったら、すぐ暗転を始める
+	// (始めないと、会話に進まないまま終わってしまう)。
+	if s.cseFadeMode == cseFadeWait && (arrived || s.cseElapsed >= cseFadeOutDelay) {
+		s.cseFadeMode = cseFadeDarken
+	}
+	if !arrived {
+		return
+	}
+
+	s.isCutscene = false
+	s.animCount = 0
+	s.px = math.Floor(s.px/16) * 16
+	s.py = math.Floor(s.py/16) * 16
+	s.cseDarkElapsed = 0
+	if s.cseFadeMode == cseFadeNone {
+		s.beginMessage()
+	}
+}
+
+// tickMessage は、表示中の会話の字と立ち絵を1フレーム進める。
+func (s *FieldScene) tickMessage() {
+	line := s.msgTexts[s.msgIndex]
+	s.msg.Speed = s.game.MessageSpeedTicks()
+	s.msg.Tick()
+	s.msg.UpdateCharaAnim(line.Speaker, line.Expression)
+}
+
+// updateMessage は表示中の会話を進める。
+func (s *FieldScene) updateMessage(dt float64) {
+	line := s.msgTexts[s.msgIndex]
+	// 会話が戦闘などの命令から始まるとき(戦闘後の続きがすぐ次の戦闘など)。
+	if s.runSceneChangeCommand(line) {
+		return
+	}
+	// タイトルコールと会話の「間」は、ボタンを受け付けない(短いので飛ばせない)。
+	if s.updateTitleCall(dt) || s.updateWait(dt) {
+		return
+	}
+
+	if s.msgSkipConfirm {
+		s.updateMessageSkipConfirm()
+		return
+	}
+
+	if !s.mapSpeechBubble {
+		if isSkipKeyPressed() || msgSkipControl.justPressed(s.game) {
+			s.msgSkipConfirm = true
+			s.msgSkipConfirmIdx = 1 // ほかの確認と同じく「いいえ」から
+			lockDialogInput(&s.msgSkipLockTicks)
+			s.game.Audio.PlaySEByKey("decide")
+			return
 		}
-
-		for obj, p := range eventObjects(s.tileMap.Layers) {
-			evText := p["text"]
-			isKeyChest := isKeyChestObj(p)
-			isItemChest := isItemChestObj(p)
-			isLockedWall := isLockedWallObj(p)
-			isLever := isLeverObj(p)
-
-			if target, reach := s.examineReach(obj, p); !target || !reach {
-				continue
-			}
-
-			if isKeyChest {
-				s.openKeyChest(obj, strings.TrimPrefix(evText, chestKeyTextPrefix))
-				return s
-			} else if isItemChest {
-				s.openChest(obj, strings.TrimPrefix(evText, chestTextPrefix))
-				return s
-			} else if isLockedWall {
-				s.examineWall(obj)
-				return s
-			} else if isLever {
-				s.pullLever(obj)
-				return s
-			} else if evText != "" {
-				key := chestKey(s.currentMap, obj)
-				seen := s.game.SeenEvents[key]
-				s.applyDialogue(resolveEventDialogue(evText, p["repeattext"], seen))
-				s.game.markEventSeen(key)
-				s.requestAutoSave()
-			} else {
-				s.applyDialogue(BossDialogue{Commands: []EventCommand{{Speaker: "", Text: "調べるとなにかあるかもしれない"}}})
-			}
-
-			s.msgIndex = 0
-			s.beginMessage()
-			return s
+		if isAutoTogglePressed() || msgAutoControl.justPressed(s.game) {
+			s.autoMode = !s.autoMode
+			s.autoWaitElapsed = 0
+		}
+		if isLogTogglePressed() || msgLogControl.justPressed(s.game) {
+			s.openMessageLog()
+			return
 		}
 	}
 
+	finished := s.msg.IsFinished(line)
+
+	if isMessageAdvancePressed() || (s.mapSpeechBubble && len(justPressedTouchPoints()) > 0) {
+		if finished {
+			s.advanceMessage()
+		} else {
+			s.msg.SkipToEnd(line)
+		}
+		return
+	}
+
+	if !s.autoMode || !finished {
+		s.autoWaitElapsed = 0
+		return
+	}
+	s.autoWaitElapsed += dt
+	if s.autoWaitElapsed >= autoWaitDuration(line) {
+		s.autoWaitElapsed = 0
+		s.advanceMessage()
+	}
+}
+
+// confirmAction は歩いているときに決定を押した動き(調べる・進むなど)。
+// することが無ければfalse。画面下の文字(promptLabel)と同じ順で選ぶ。
+func (s *FieldScene) confirmAction() bool {
+	switch {
+	case s.pushingBlock != nil:
+		s.endPushingBlock()
+		return true
+	case s.nearDoorEvent && s.triggerDoorWarp():
+		return true
+	case s.nearLockedRooftopDoor:
+		s.examineLockedRooftopDoor()
+		return true
+	case s.nearBlock != nil:
+		s.beginPushingBlock(s.nearBlock)
+		return true
+	}
+	for obj, p := range eventObjects(s.tileMap.Layers) {
+		if _, reach := s.examineReach(obj, p); reach {
+			s.examine(obj, p)
+			return true
+		}
+	}
+	return false
+}
+
+// examine はしかけobjを調べる。
+func (s *FieldScene) examine(obj TiledObject, p map[string]string) {
+	text := p["text"]
+	switch {
+	case isKeyChestObj(p):
+		s.openKeyChest(obj, strings.TrimPrefix(text, chestKeyTextPrefix))
+	case isItemChestObj(p):
+		s.openChest(obj, strings.TrimPrefix(text, chestTextPrefix))
+	case isLockedWallObj(p):
+		s.examineWall(obj)
+	case isLeverObj(p):
+		s.pullLever(obj)
+	case text != "":
+		key := chestKey(s.currentMap, obj)
+		talk := resolveEventDialogue(text, p["repeattext"], s.game.SeenEvents[key])
+		s.game.markEventSeen(key)
+		s.requestAutoSave()
+		s.startDialogue(talk)
+	default:
+		s.startDialogue(BossDialogue{Commands: []EventCommand{{Text: "調べるとなにかあるかもしれない"}}})
+	}
+}
+
+// moveInput はこのフレームに歩く長さを返し、向きを変える。perFrameは1フレームに
+// 歩く長さ。キーはいつも同じ速さで、スティックは倒し方が浅いとゆっくり歩く。
+func (s *FieldScene) moveInput(perFrame float64) (moveX, moveY float64) {
+	stickSpeed := perFrame * s.touchStickSpeedScale()
+	for _, m := range [...]struct {
+		dir      int
+		key, alt ebiten.Key
+		stick    bool
+	}{
+		{3, ebiten.KeyW, ebiten.KeyUp, s.stickDY < -stickDeadzone},
+		{0, ebiten.KeyS, ebiten.KeyDown, s.stickDY > stickDeadzone},
+		{1, ebiten.KeyA, ebiten.KeyLeft, s.stickDX < -stickDeadzone},
+		{2, ebiten.KeyD, ebiten.KeyRight, s.stickDX > stickDeadzone},
+	} {
+		speed := stickSpeed
+		if ebiten.IsKeyPressed(m.key) || ebiten.IsKeyPressed(m.alt) {
+			speed = perFrame
+		} else if !m.stick {
+			continue
+		}
+		s.dir = m.dir
+		if dx, dy := dirVector(m.dir); dx != 0 {
+			moveX = dx * speed
+		} else {
+			moveY = dy * speed
+		}
+	}
+	return moveX, moveY
+}
+
+// updateWalk は、会話も演出も無いときの1フレーム(歩く・メニューを開く・イベントや
+// 敵に出会う)。
+func (s *FieldScene) updateWalk(dt float64) Scene {
 	if isDashTogglePressed() {
 		s.game.IsDashing = !s.game.IsDashing
 	}
-
 	s.isDashingNow = s.game.IsDashing || s.touchStickDash()
 
 	perFrame := s.playerCfg.MoveSpeed * dt
-	if s.isDashingNow && !s.isPushingBlock {
+	if s.isDashingNow && s.pushingBlock == nil {
 		perFrame *= s.playerCfg.DashSpeedMultiplier
 	}
-	touchDx, touchDy := s.touchMoveDir()
-	touchScale := s.touchStickSpeedScale()
-
-	// Keyboard input always moves at full speed; the touch stick scales
-	// smoothly from a light tap up to full speed as it's pushed further,
-	// giving analog-feeling precision instead of an all-or-nothing snap.
 	prevDir := s.dir
-	moveX, moveY := 0.0, 0.0
-	if ebiten.IsKeyPressed(ebiten.KeyW) || ebiten.IsKeyPressed(ebiten.KeyUp) {
-		moveY = -perFrame
-		s.dir = 3
-	} else if touchDy < 0 {
-		moveY = -perFrame * touchScale
-		s.dir = 3
-	}
-	if ebiten.IsKeyPressed(ebiten.KeyS) || ebiten.IsKeyPressed(ebiten.KeyDown) {
-		moveY = perFrame
-		s.dir = 0
-	} else if touchDy > 0 {
-		moveY = perFrame * touchScale
-		s.dir = 0
-	}
-	if ebiten.IsKeyPressed(ebiten.KeyA) || ebiten.IsKeyPressed(ebiten.KeyLeft) {
-		moveX = -perFrame
-		s.dir = 1
-	} else if touchDx < 0 {
-		moveX = -perFrame * touchScale
-		s.dir = 1
-	}
-	if ebiten.IsKeyPressed(ebiten.KeyD) || ebiten.IsKeyPressed(ebiten.KeyRight) {
-		moveX = perFrame
-		s.dir = 2
-	} else if touchDx > 0 {
-		moveX = perFrame * touchScale
-		s.dir = 2
-	}
-
 	prevPx, prevPy := s.px, s.py
+	moveX, moveY := s.moveInput(perFrame)
+	hasInput := moveX != 0 || moveY != 0
 
-	actualMovedDist := 0.0
-	if s.isPushingBlock {
-		actualMovedDist += s.updateBlockPush(dt, moveX != 0 || moveY != 0)
+	if s.pushingBlock != nil {
+		s.updateBlockPush(dt, hasInput)
 	} else if moveX != 0 && moveY != 0 {
-		actualMovedDist += s.moveBoth(moveX, moveY)
+		s.moveBoth(moveX, moveY)
 	} else {
-		actualMovedDist += s.moveAxis(moveX, true)
-		actualMovedDist += s.moveAxis(moveY, false)
+		s.moveAxis(moveX, true)
+		s.moveAxis(moveY, false)
 	}
-
-	encounterMovedDist := math.Hypot(s.px-prevPx, s.py-prevPy)
-	if !s.isPushingBlock && s.isWall(s.px, s.py) {
+	movedDist := math.Hypot(s.px-prevPx, s.py-prevPy)
+	if s.pushingBlock == nil {
 		s.resolveEmbeddedPosition()
 	}
 
-	if actualMovedDist > 0 {
+	if movedDist > 0 {
 		s.animCount++
 	} else {
 		s.animCount = 0
 	}
-	s.updateDashSE(dt, s.isDashingNow && (moveX != 0 || moveY != 0))
-	moved := actualMovedDist > 0
+	s.updateDashSE(dt, s.isDashingNow && hasInput)
 
 	s.checkDoorProximity()
 	s.updateDarkness()
-	if !s.isPushingBlock {
+	if s.pushingBlock == nil {
 		s.updateBlockDoors()
 	}
-	s.updateScreenShake(dt)
 
 	if isFieldMenuOpenKeyPressed() || fieldTouchMenuPressed() {
 		s.game.Audio.PlaySEByKey("menu_open")
@@ -574,6 +509,8 @@ func (s *FieldScene) Update(dt float64) Scene {
 			s.autoSaveThumbPending = false
 		}
 		s.updateObjectiveGuide()
+		// メニューの間に指が離れても気づけないので、スティックはここで離したことにする。
+		s.releaseStick()
 		return NewMenuScene(s.game, s)
 	}
 
@@ -582,144 +519,114 @@ func (s *FieldScene) Update(dt float64) Scene {
 		return s
 	}
 
-	var targetEnemiesStr string
-	targetMaxCount := 1
-	targetRate := encounterRateDefault
 	s.nearExamineEvent = false
-	s.nearBlockID = ""
+	s.nearBlock = nil
+	var enemyZone TiledObject // 今いる「敵が出る場所」と、そこに出る敵
+	zoneEnemies := ""
 
-	if !s.isPushingBlock {
+	if s.pushingBlock == nil {
 		for _, b := range s.blocks {
-			if s.blockIsLocked(b) {
-				continue
-			}
-			if blockNear(b, playerFootX, playerFootY) {
-				s.nearBlockID = b.ID
+			if s.nearToBlock(b) && !s.blockIsLocked(b) {
+				s.nearBlock = b
 				s.nearExamineEvent = true
 				break
 			}
 		}
 
 		for obj, p := range eventObjects(s.tileMap.Layers) {
-			evType := p["type"]
-			evText := p["text"]
-			routeStr := p["route"]
-
-			if isChestObj(p) {
-				if !s.game.OpenedChests[chestKey(s.currentMap, obj)] && s.playerCanReachChest(obj) {
-					s.nearExamineEvent = true
-				}
-			} else if isLockedWallObj(p) {
-				if !s.wallIsOpen(obj) &&
-					objContainsMargin(obj, playerFootX, playerFootY, chestTriggerMargin) {
-					s.nearExamineEvent = true
-				}
-			} else if isLeverControlledWallObj(p) {
-			} else if isLeverObj(p) {
-				exhausted := p["oneway"] == "true" && s.game.RaisedLevers[p["id"]]
-				if !exhausted && s.playerCanReachLever(obj) {
-					s.nearExamineEvent = true
-				}
-			} else if isBlockObj(p) || isBlockSpotObj(p) || isBlockDoorObj(p) {
-			} else if evType == evTypeEvent && objContains(obj, playerFootX, playerFootY) {
+			if _, reach := s.examineReach(obj, p); reach && !s.examinedOut(obj, p) {
 				s.nearExamineEvent = true
 			}
-
-			if evType == evTypeTrigger {
-				bossID, hasBossID := objPropInt(obj, "bossid")
-
-				if hasBossID && isBossDefeated(s.game, bossID) {
-					continue
-				}
-
-				// ボスID無しのトリガーは1回きりの演出として扱う。踏むたびに
-				// 同じ台詞が流れるのは不自然なので、2回目以降セリフに切り替える
-				// のではなく、一度発火したら二度と発火しないようにする。
-				var triggerKey string
-				if !hasBossID {
-					triggerKey = chestKey(s.currentMap, obj)
-					if s.game.SeenEvents[triggerKey] {
-						continue
-					}
-				}
-
-				if s.bodySweepHitsRect(prevPx, prevPy, prevDir, obj.X, obj.Y, obj.Width, obj.Height) {
-
-					if hasBossID {
-						s.cutsceneMessage = fmt.Sprintf("%s%d", bossTextPrefix, bossID)
-					} else {
-						s.cutsceneMessage = evText
-						s.game.markEventSeen(triggerKey)
-						s.requestAutoSave()
-					}
-					s.cutsceneHasBossID = hasBossID
-
-					if routeStr == "" || routeStr == "<nil>" {
-						s.cseFadeAlpha = 0
-						s.cseFadeMode = 2
-						s.onDarkCallback = nil
-						s.onFadeCompleteCallback = func() {
-							s.applyCutsceneMessage()
-							s.msgIndex = 0
-							s.beginMessage()
-						}
-						return s
-					}
-
-					steps, _ := parseRoute(strings.TrimSuffix(routeStr, "<nil>"))
-					if len(steps) == 0 {
-						steps = []MoveStep{{Dir: s.dir, Dist: 0}}
-					}
-
-					s.isCutscene = true
-					s.cutsceneRoute = steps
-					s.routeIndex = 0
-					s.currentStepDist = 0
-					s.cseElapsed = 0
-					s.cseFadeAlpha = 0
-					s.cseFadeMode = 1
+			switch p["type"] {
+			case evTypeTrigger:
+				if !s.triggerDone(obj) && s.hitsTrigger(obj, prevPx, prevPy, prevDir) {
+					s.startTrigger(obj, p)
 					return s
 				}
-			}
-
-			if evType == evTypeEnemy && objContains(obj, playerFootX, playerFootY) {
-				targetEnemiesStr = evText
-				targetMaxCount = encounterMaxCount(obj)
-				targetRate = encounterRateDefault
-				if n, ok := objPropInt(obj, "rate"); ok && n > 0 {
-					targetRate = n
+			case evTypeEnemy:
+				if s.feetIn(obj, 0) {
+					enemyZone, zoneEnemies = obj, p["text"]
 				}
 			}
 		}
 	}
 
-	if moved && actualMovedDist > 0 {
-		if s.safetyDistance > 0 {
-			s.safetyDistance -= encounterMovedDist
-		} else if targetEnemiesStr != "" && !*devNoEncounter {
-			// 戦闘の画像はロード地点で読み込み済み(scene_prep.go先頭を参照)。
-			s.walkCooldown += encounterMovedDist
-			if s.walkCooldown >= 32.0 {
-				s.walkCooldown = 0
-				// 出やすさ(%)の分だけ、確率の上がり方が変わる。
-				s.encounterWeight += encounterWeightStep * float64(targetRate) / 100.0
-				if rand.Float64()*100.0 < s.encounterWeight {
-					s.encounterWeight = 0.0
-					chosenEnemyNames := rollEncounter(strings.Split(targetEnemiesStr, ","), targetMaxCount)
-					s.game.Audio.PlaySEByKey("encounter")
-					s.startEncounterEffect(func() {
-						battleScene := NewBattleScene(s.game, s.currentMap, s.px, s.py, s.dir, "enemy", chosenEnemyNames)
-						s.game.ChangeSceneWithFade(battleScene, fadeTimeBattleIn)
-					})
-					return s
-				}
-			}
-		} else {
-			s.walkCooldown = 0
-			s.encounterWeight = 0.0
-		}
+	if movedDist > 0 {
+		s.updateEncounter(movedDist, enemyZone, zoneEnemies)
 	}
 	return s
+}
+
+// triggerDone は、踏むと始まるイベントobjがもう始まらないか。ボスの前のイベントは
+// ボスを倒すまで何度でも、ほかは1回だけ始まる。
+func (s *FieldScene) triggerDone(obj TiledObject) bool {
+	if bossID, ok := objPropInt(obj, "bossid"); ok {
+		return isBossDefeated(s.game, bossID)
+	}
+	return s.game.SeenEvents[chestKey(s.currentMap, obj)]
+}
+
+// startTrigger は踏んだイベントobjを始める。「歩く道順」があれば歩きながら、
+// 無ければその場で暗転して、明けたら会話になる。
+func (s *FieldScene) startTrigger(obj TiledObject, p map[string]string) {
+	if bossID, ok := objPropInt(obj, "bossid"); ok {
+		s.applyDialogue(bossIntroDialogue(bossID))
+	} else {
+		if text := p["text"]; text != "" {
+			s.applyDialogue(resolveEventDialogue(text, "", false))
+		}
+		s.game.markEventSeen(chestKey(s.currentMap, obj))
+		s.requestAutoSave()
+	}
+
+	steps, _ := parseRoute(p["route"])
+	if len(steps) == 0 {
+		s.cseFadeMode = cseFadeDarken
+		return
+	}
+	s.isCutscene = true
+	s.cutsceneRoute = steps
+	s.cseElapsed = 0
+	s.cseFadeMode = cseFadeWait
+}
+
+// updateEncounter は、歩いた長さdistの分だけ敵に出会いやすくし、出会ったら戦闘に入る。
+// zoneは今いる「敵が出る場所」、enemiesはそこに出る敵(いなければ空)。
+func (s *FieldScene) updateEncounter(dist float64, zone TiledObject, enemies string) {
+	if s.safetyDistance > 0 {
+		s.safetyDistance -= dist
+		return
+	}
+	if enemies == "" || *devNoEncounter {
+		s.walkCooldown = 0
+		s.encounterWeight = 0
+		return
+	}
+	s.walkCooldown += dist
+	if s.walkCooldown < encounterCheckDistance {
+		return
+	}
+	s.walkCooldown = 0
+	// 出やすさ(%)の分だけ、確率の上がり方が変わる。
+	rate := encounterRateDefault
+	if n, ok := objPropInt(zone, "rate"); ok && n > 0 {
+		rate = n
+	}
+	s.encounterWeight += encounterWeightStep * float64(rate) / 100.0
+	if rand.Float64()*100.0 >= s.encounterWeight {
+		return
+	}
+	s.encounterWeight = 0
+	names := rollEncounter(splitKeyNames(enemies), encounterMaxCount(zone))
+	if len(names) == 0 {
+		return
+	}
+	s.game.Audio.PlaySEByKey("encounter")
+	// 戦闘の画像はロード地点で読み込み済み(scene_prep.go先頭を参照)。
+	s.startEncounterEffect(func() {
+		battle := NewBattleScene(s.game, s.currentMap, s.px, s.py, s.dir, "enemy", names)
+		s.game.ChangeSceneWithFade(battle, fadeTimeBattleIn)
+	})
 }
 
 // encounterMaxCount は「敵が出る場所」objで、一度に出る最大数。
@@ -732,9 +639,12 @@ func encounterMaxCount(obj TiledObject) int {
 
 // rollEncounter は、namesの敵から1〜maxCount体を選ぶ。
 func rollEncounter(names []string, maxCount int) []string {
+	if len(names) == 0 {
+		return nil
+	}
 	chosen := make([]string, 1+rand.Intn(maxCount))
 	for i := range chosen {
-		chosen[i] = strings.TrimSpace(names[rand.Intn(len(names))])
+		chosen[i] = names[rand.Intn(len(names))]
 	}
 	return chosen
 }
@@ -745,15 +655,14 @@ func rollEncounter(names []string, maxCount int) []string {
 func (s *FieldScene) startEncounterEffect(startBattle func()) {
 	s.encounterEffectActive = true
 	s.encounterSnapshotPending = true
-	s.encounterEffectTimer = 0
 	s.pendingBattleStart = startBattle
 }
 
 // examineReach は、objが調べるボタンで調べるしかけか(target)と、主人公が今それを
-// 調べられる位置にいるか(reach)。ドアとブロックは別に扱う(checkDoorProximity・blockNear)。
+// 調べられる位置にいるか(reach)。ドアとブロックは別に扱う(checkDoorProximity・nearToBlock)。
 // マップのチェック(map_check_examine.go)も、これで調べられる範囲の重なりを探す。
 func (s *FieldScene) examineReach(obj TiledObject, p map[string]string) (target, reach bool) {
-	if p["type"] != evTypeEvent || strings.HasPrefix(p["text"], bossTextPrefix) {
+	if p["type"] != evTypeEvent {
 		return false, false
 	}
 	switch {
@@ -763,13 +672,21 @@ func (s *FieldScene) examineReach(obj TiledObject, p map[string]string) (target,
 		if s.wallIsOpen(obj) {
 			return false, false
 		}
-		return true, objContainsMargin(obj, s.px, s.py, chestTriggerMargin)
+		return true, s.feetIn(obj, examineMargin)
 	case isLeverObj(p):
 		return true, s.playerCanReachLever(obj)
 	case isChestObj(p):
 		return true, s.playerCanReachChest(obj)
 	}
-	return true, objContains(obj, s.px, s.py)
+	return true, s.feetIn(obj, 0)
+}
+
+// examinedOut は、もう調べることの無いしかけか(開けた宝箱・上げたら戻せないレバー)。
+func (s *FieldScene) examinedOut(obj TiledObject, p map[string]string) bool {
+	if isLeverObj(p) {
+		return p["oneway"] == "true" && s.game.RaisedLevers[p["id"]]
+	}
+	return isChestObj(p) && s.game.OpenedChests[chestKey(s.currentMap, obj)]
 }
 
 func rectsOverlap(ax1, ay1, ax2, ay2, bx1, by1, bx2, by2 float64) bool {
@@ -789,79 +706,61 @@ func segmentIntersectsRect(x1, y1, x2, y2, rx, ry, rw, rh float64) bool {
 			}
 			continue
 		}
-		t := q[i] / p[i]
-		if p[i] < 0 {
-			if t > tMax {
-				return false
-			}
-			if t > tMin {
-				tMin = t
-			}
+		if t := q[i] / p[i]; p[i] < 0 {
+			tMin = max(tMin, t)
 		} else {
-			if t < tMin {
-				return false
-			}
-			if t < tMax {
-				tMax = t
-			}
+			tMax = min(tMax, t)
 		}
 	}
-	return true
+	return tMin <= tMax
 }
 
-// bodySweepHitsRect は、このフレームにプレイヤーの当たり判定矩形が
-// (prevX,prevY)から現在位置まで移動する間に矩形rと重なったかを返す。
+// triggerTouch は、イベントがどれだけ離れた所から始まるか。壁やボスに当たって止まると、
+// 1px未満のすき間が残ることがあるので、ボスに重ねて置いたイベントも、ぶつかれば始まる
+// ようにする。
+const triggerTouch = 1.0
+
+// hitsTrigger は、このフレームにプレイヤーの当たり判定矩形が(prevX,prevY)から
+// 現在位置まで移動する間に、踏むと始まるイベントobjに触れたかを返す。
 // 足元の1点だけで判定すると、左向きの当たり判定オフセットのせいで壁沿いを
 // 斜め移動したときに通路幅ぴったりのトリガーを1px外れて素通りできてしまう
 // ため、体の矩形ぶんトリガーを広げてから移動線分と交差判定する。
 // 向きで矩形のオフセットが変わるので、前後フレームの向きの和集合を使う。
-func (s *FieldScene) bodySweepHitsRect(prevX, prevY float64, prevDir int, rx, ry, rw, rh float64) bool {
+func (s *FieldScene) hitsTrigger(obj TiledObject, prevX, prevY float64, prevDir int) bool {
 	l1, t1, r1, b1 := s.playerCfg.CollisionRectForDirAt(prevDir, 0, 0)
 	l2, t2, r2, b2 := s.playerCfg.CollisionRectForDirAt(s.dir, 0, 0)
-	left, top := math.Min(l1, l2), math.Min(t1, t2)
-	right, bottom := math.Max(r1, r2), math.Max(b1, b2)
+	left, top := min(l1, l2)-triggerTouch, min(t1, t2)-triggerTouch
+	right, bottom := max(r1, r2)+triggerTouch, max(b1, b2)+triggerTouch
 	return segmentIntersectsRect(prevX, prevY, s.px, s.py,
-		rx-right, ry-bottom, rw+(right-left), rh+(bottom-top))
+		obj.X-right, obj.Y-bottom, obj.Width+(right-left), obj.Height+(bottom-top))
 }
-
 func (s *FieldScene) collisionRectAt(x, y float64) (left, top, right, bottom float64) {
 	return s.playerCfg.CollisionRectForDirAt(s.dir, x, y)
 }
 
 func (s *FieldScene) isWall(x, y float64) bool {
-	if s.tileMap.TileWidth == 0 || s.tileMap.TileHeight == 0 {
-		return true
-	}
 	left, top, right, bottom := s.collisionRectAt(x, y)
-	return s.rectHitsObstacles(left, top, right, bottom, "")
+	return s.rectHitsObstacles(left, top, right, bottom, nil)
 }
 
-func (s *FieldScene) rectHitsObstacles(left, top, right, bottom float64, excludeBlockID string) bool {
-	if s.rectHitsTerrain(left, top, right, bottom) {
-		return true
-	}
-	for _, b := range s.blocks {
-		if b.ID == excludeBlockID {
-			continue
-		}
-		if rectsOverlap(left, top, right, bottom, b.X, b.Y, b.X+b.Width, b.Y+b.Height) {
-			return true
-		}
-	}
-	return false
+// rectHitsObstacles は四角が壁などやブロックに当たるか。excludeのブロックは数えない。
+func (s *FieldScene) rectHitsObstacles(left, top, right, bottom float64, exclude *FieldBlock) bool {
+	return s.rectHitsTerrain(left, top, right, bottom) ||
+		slices.ContainsFunc(s.blocks, func(b *FieldBlock) bool {
+			return b != exclude && rectsOverlap(left, top, right, bottom, b.X, b.Y, b.X+b.Width, b.Y+b.Height)
+		})
 }
 
 // rectHitsTerrain は押せるブロック以外(壁タイル・見えない壁・閉じたレバー壁や
-// ブロック扉・多角形)に当たるかを返す。ミニマップの塗り分けもこれを使う。
+// ブロック扉・立っているボス・多角形)に当たるかを返す。ミニマップの塗り分けもこれを使う。
 func (s *FieldScene) rectHitsTerrain(left, top, right, bottom float64) bool {
 	return s.rectHitsTerrainWith(left, top, right, bottom, false)
 }
 
 // rectHitsTerrainWith は rectHitsTerrain と同じ。allOpen なら、レバー壁・鍵の壁・
-// ブロック扉が全部開いたものとして判定する(いつか行ける場所を調べる用)。
+// ブロック扉が全部開いて、ボスも倒したものとして判定する(いつか行ける場所を調べる用)。
 func (s *FieldScene) rectHitsTerrainWith(left, top, right, bottom float64, allOpen bool) bool {
-	checkPoints := [][2]float64{{left, top}, {right, top}, {left, bottom}, {right, bottom}}
-	for _, pt := range checkPoints {
+	for _, pt := range [4][2]float64{{left, top}, {right, top}, {left, bottom}, {right, bottom}} {
 		// intだけだと0の方へ切り捨てるので、左と上は1マス外まで通れてしまう。
 		tileX := int(math.Floor(pt[0] / float64(s.tileMap.TileWidth)))
 		tileY := int(math.Floor(pt[1] / float64(s.tileMap.TileHeight)))
@@ -886,7 +785,7 @@ func (s *FieldScene) rectHitsTerrainWith(left, top, right, bottom float64, allOp
 	for obj, p := range eventObjects(s.tileMap.Layers) {
 		// 宝箱は、置いた四角ではなく見えている絵の大きさで通れない。
 		if isChestObj(p) {
-			cl, ct, cr, cb := s.chestBodyRect(obj)
+			cl, ct, cr, cb := chestBodyRect(obj)
 			if rectsOverlap(left, top, right, bottom, cl, ct, cr, cb) {
 				return true
 			}
@@ -908,6 +807,10 @@ func (s *FieldScene) rectHitsTerrainWith(left, top, right, bottom float64, allOp
 			if !allOpen && !s.blockDoorIsOpen(obj) {
 				return true
 			}
+		case p["type"] == evTypeBoss:
+			if _, standing := s.game.standingBoss(p); standing && !allOpen {
+				return true
+			}
 		}
 	}
 
@@ -915,8 +818,8 @@ func (s *FieldScene) rectHitsTerrainWith(left, top, right, bottom float64, allOp
 		if !rectIntersectsPolygon(left, top, right, bottom, poly.Points) {
 			continue
 		}
-		polyLeft, polyTop, polyRight, polyBottom, ok := polygonBounds(poly.Points)
-		if ok && s.walkableOverRect(poly.Layer,
+		polyLeft, polyTop, polyRight, polyBottom := polygonBounds(poly.Points)
+		if s.walkableOverRect(poly.Layer,
 			max(left, polyLeft), max(top, polyTop),
 			min(right, polyRight), min(bottom, polyBottom), allOpen) {
 			continue
@@ -993,17 +896,12 @@ func (s *FieldScene) allCellsInRect(left, top, right, bottom float64, ok func(in
 
 func pointInPolygon(x, y float64, poly []TiledPoint) bool {
 	inside := false
-	n := len(poly)
-	if n < 3 {
-		return false
-	}
-	for i, j := 0, n-1; i < n; j, i = i, i+1 {
-		xi, yi := poly[i].X, poly[i].Y
-		xj, yj := poly[j].X, poly[j].Y
-		if ((yi > y) != (yj > y)) &&
-			(x < (xj-xi)*(y-yi)/(yj-yi)+xi) {
+	prev := poly[len(poly)-1]
+	for _, p := range poly {
+		if (p.Y > y) != (prev.Y > y) && x < (prev.X-p.X)*(y-p.Y)/(prev.Y-p.Y)+p.X {
 			inside = !inside
 		}
+		prev = p
 	}
 	return inside
 }
@@ -1012,7 +910,7 @@ func rectIntersectsPolygon(left, top, right, bottom float64, poly []TiledPoint) 
 	if len(poly) < 3 {
 		return false
 	}
-	for _, corner := range [][2]float64{{left, top}, {right, top}, {right, bottom}, {left, bottom}} {
+	for _, corner := range [4][2]float64{{left, top}, {right, top}, {right, bottom}, {left, bottom}} {
 		if pointInPolygon(corner[0], corner[1], poly) {
 			return true
 		}
@@ -1029,10 +927,7 @@ func rectIntersectsPolygon(left, top, right, bottom float64, poly []TiledPoint) 
 	return false
 }
 
-func polygonBounds(poly []TiledPoint) (left, top, right, bottom float64, ok bool) {
-	if len(poly) == 0 {
-		return 0, 0, 0, 0, false
-	}
+func polygonBounds(poly []TiledPoint) (left, top, right, bottom float64) {
 	left, right = poly[0].X, poly[0].X
 	top, bottom = poly[0].Y, poly[0].Y
 	for _, point := range poly[1:] {
@@ -1041,165 +936,102 @@ func polygonBounds(poly []TiledPoint) (left, top, right, bottom float64, ok bool
 		top = min(top, point.Y)
 		bottom = max(bottom, point.Y)
 	}
-	return left, top, right, bottom, true
+	return left, top, right, bottom
 }
 
+// resolveEmbeddedPosition は、主人公が壁に埋まっていたら、いちばん近い空いた所へ出す。
 func (s *FieldScene) resolveEmbeddedPosition() {
-	if s == nil {
-		return
-	}
 	if !s.isWall(s.px, s.py) {
 		return
 	}
 
-	bestX, bestY := s.px, s.py
-	bestDist := math.Inf(1)
-	for step := 1; step <= 32; step++ {
-		for _, axis := range []struct {
-			dx float64
-			dy float64
-		}{
-			{dx: -1, dy: 0},
-			{dx: 1, dy: 0},
-			{dx: 0, dy: -1},
-			{dx: 0, dy: 1},
-			{dx: -1, dy: -1},
-			{dx: 1, dy: -1},
-			{dx: -1, dy: 1},
-			{dx: 1, dy: 1},
-		} {
-			nx := s.px + axis.dx*float64(step)
-			ny := s.py + axis.dy*float64(step)
-			if !s.isWall(nx, ny) {
-				dist := math.Hypot(nx-s.px, ny-s.py)
-				if dist < bestDist {
-					bestX, bestY = nx, ny
-					bestDist = dist
-				}
+	bestX, bestY, bestDist := s.px, s.py, math.Inf(1)
+	for step := 1.0; step <= 32; step++ {
+		for _, d := range [8][2]float64{{-1, 0}, {1, 0}, {0, -1}, {0, 1}, {-1, -1}, {1, -1}, {-1, 1}, {1, 1}} {
+			nx, ny := s.px+d[0]*step, s.py+d[1]*step
+			if dist := math.Hypot(nx-s.px, ny-s.py); dist < bestDist && !s.isWall(nx, ny) {
+				bestX, bestY, bestDist = nx, ny, dist
 			}
 		}
-	}
-	if math.IsInf(bestDist, 1) {
-		return
 	}
 	s.px, s.py = bestX, bestY
 }
 
-func (s *FieldScene) moveAxis(delta float64, isX bool) float64 {
-	if delta == 0 {
-		return 0
-	}
-	step := 1.0
-	if delta < 0 {
-		step = -1.0
-	}
-	remaining := math.Abs(delta)
-	moved := 0.0
-	for remaining > 0 {
-		amt := math.Min(remaining, 1.0)
+// moveAxis は縦か横にdeltaだけ、壁に当たるまで1pxずつ進む。
+func (s *FieldScene) moveAxis(delta float64, isX bool) {
+	for rest := math.Abs(delta); rest > 0; rest-- {
+		step := math.Copysign(min(rest, 1), delta)
 		nx, ny := s.px, s.py
 		if isX {
-			nx += step * amt
+			nx += step
 		} else {
-			ny += step * amt
+			ny += step
 		}
-		if !s.isWall(nx, ny) {
-			if isX {
-				s.px += step * amt
-			} else {
-				s.py += step * amt
-			}
-			moved += amt
-		} else {
-			break
+		if s.isWall(nx, ny) {
+			return
 		}
-		remaining -= amt
+		s.px, s.py = nx, ny
 	}
-	return moved
 }
 
-func (s *FieldScene) moveBoth(dx, dy float64) float64 {
-	if dx == 0 && dy == 0 {
-		return 0
-	}
-	steps := int(math.Ceil(math.Max(math.Abs(dx), math.Abs(dy))))
-	if steps <= 0 {
-		steps = 1
-	}
-	stepX := dx / float64(steps)
-	stepY := dy / float64(steps)
-	moved := 0.0
-	for i := 0; i < steps; i++ {
-		nx := s.px + stepX
-		ny := s.py + stepY
-		if !s.isWall(nx, ny) {
-			s.px, s.py = nx, ny
-			moved += math.Abs(stepX) + math.Abs(stepY)
-		} else {
-			if !s.isWall(s.px+stepX, s.py) {
-				s.px += stepX
-				moved += math.Abs(stepX)
-			}
-			if !s.isWall(s.px, s.py+stepY) {
-				s.py += stepY
-				moved += math.Abs(stepY)
-			}
+// moveBoth は斜めに進む。壁に当たったら、縦か横の進めるほうにだけ進む。
+func (s *FieldScene) moveBoth(dx, dy float64) {
+	steps := math.Ceil(max(math.Abs(dx), math.Abs(dy)))
+	stepX, stepY := dx/steps, dy/steps
+	for range int(steps) {
+		if !s.isWall(s.px+stepX, s.py+stepY) {
+			s.px += stepX
+			s.py += stepY
+			continue
+		}
+		if !s.isWall(s.px+stepX, s.py) {
+			s.px += stepX
+		}
+		if !s.isWall(s.px, s.py+stepY) {
+			s.py += stepY
 		}
 	}
-	return moved
 }
 
 func (s *FieldScene) checkDoorProximity() {
-	px, py := s.px, s.py
 	s.nearDoorEvent = false
 	s.nearLockedRooftopDoor = false
 
 	for obj, p := range eventObjects(s.tileMap.Layers) {
-		if !objContains(obj, px, py) {
-			continue
-		}
 		targetMap := p["targetmap"]
-		targetPoint := p["targetpoint"]
-
-		if targetMap == "" {
+		if targetMap == "" || !s.feetIn(obj, 0) {
 			continue
 		}
-
 		if bossID, ok := objPropInt(obj, "requireboss"); ok && bossID > 0 && !isBossDefeated(s.game, bossID) {
 			continue
 		}
-		if isRooftopDoorObj(p) && !hasAllRooftopKeys(s.game) {
+		if isRooftopDoorObj(p) && rooftopKeysLeft(s.game) > 0 {
 			s.nearLockedRooftopDoor = true
 			return
 		}
 
 		s.nearDoorEvent = true
 		s.pendingDoorMap = targetMap
+		s.pendingDoorPoint = p["targetpoint"]
 		if s.preparedDoorMap != targetMap {
 			// ドアの前に立った時点で行き先の画像とBGMを準備し始め、
 			// 実際に移動するときの暗転が延びないようにする。
 			s.preparedDoorMap = targetMap
 			s.game.prepareMap(targetMap)
 		}
-		s.pendingDoorPoint = targetPoint
-		s.pendingDoorX = s.px
-		s.pendingDoorY = s.py
-		s.pendingDoorDir = s.dir
 		return
 	}
 }
 
-func (s *FieldScene) triggerDoorWarp() Scene {
-	if !s.nearDoorEvent {
-		return nil
-	}
-	targetMap, x, y, point, dir := s.pendingDoorMap, s.pendingDoorX, s.pendingDoorY, s.pendingDoorPoint, s.pendingDoorDir
+// triggerDoorWarp は今いるドアの行き先へ移動する。行き先が読めなければfalse。
+func (s *FieldScene) triggerDoorWarp() bool {
+	targetMap := s.pendingDoorMap
 	if _, err := loadTiledMap(targetMap); err != nil {
-		return nil
+		return false
 	}
 	s.game.Audio.PlaySEByKey("map_move")
 	build := func() Scene {
-		nextRoom, err := NewRoomScene(s.game, targetMap, x, y, point, dir)
+		nextRoom, err := NewRoomScene(s.game, targetMap, s.px, s.py, s.pendingDoorPoint, s.dir)
 		if err != nil {
 			return nil
 		}
@@ -1212,16 +1044,16 @@ func (s *FieldScene) triggerDoorWarp() Scene {
 	} else {
 		s.game.ChangeSceneToMap(targetMap, build, fadeTimeDoor)
 	}
-	return s
+	return true
 }
 
 // beginMessage は会話を開始する。会話データにBGM操作(STOP_BGM/PLAY_BGM_)が
 // 無ければ、歩行中に流れていたBGMをそのまま継続する(applyStageCommands参照)。
 func (s *FieldScene) beginMessage() {
 	if !hasDialogueContent(s.msgTexts) {
-		// 中身の無い会話(全行が空テキストでfilterEmptyCommandsに落とされた
-		// プレースホルダー等)。メッセージ欄を開いても進行できなくなるので、
-		// そもそも開かない。
+		// 中身の無い会話(全部の行が空など)。メッセージ欄を開いても進行できなく
+		// なるので、そもそも開かない。
+		s.msgBackground = "" // 残すと、次に敵と出会う演出の後ろに出てしまう
 		return
 	}
 	s.msg.Reset()
@@ -1244,7 +1076,7 @@ func (s *FieldScene) endMessage() {
 	s.titleCallElapsed = 0
 	s.waitElapsed = 0
 	s.nearExamineEvent = false
-	s.game.Audio.FadeOutThenPlay(s.mapBGM, msgBGMFadeOut, msgBGMFadeIn, false)
+	s.game.Audio.FadeOutThenPlay(s.mapBGM, msgBGMFadeOut, msgBGMFadeIn)
 }
 
 // 会話中のBGM切り替えは画面の暗転を伴わないため、音だけで短くクロスフェード
@@ -1274,32 +1106,29 @@ func (s *FieldScene) appendMessageLog(cmd EventCommand) {
 	}
 }
 
-func (s *FieldScene) advanceMessage() Scene {
+func (s *FieldScene) advanceMessage() {
 	if !s.mapSpeechBubble {
 		s.appendMessageLog(s.msgTexts[s.msgIndex])
 	}
 	s.msgIndex++
-	return s.continueMessage(true)
+	s.continueMessage(true)
 }
 
 // continueMessage は1つ進めた後の行から会話を続ける(曲・背景の切り替え、
 // 戦闘などのシーン切り替え、会話の終わりを処理する)。
-func (s *FieldScene) continueMessage(playSE bool) Scene {
+func (s *FieldScene) continueMessage(playSE bool) {
 	s.runStageCommands()
-	if s.msgIndex < len(s.msgTexts) {
-		if s.runSceneChangeCommand(s.msgTexts[s.msgIndex]) {
-			return s
-		}
-		if playSE {
-			s.game.Audio.PlaySEByKey("decide")
-		}
-		s.msg.Start()
-	}
-
 	if s.msgIndex >= len(s.msgTexts) {
 		s.endMessage()
+		return
 	}
-	return s
+	if s.runSceneChangeCommand(s.msgTexts[s.msgIndex]) {
+		return
+	}
+	if playSE {
+		s.game.Audio.PlaySEByKey("decide")
+	}
+	s.msg.Start()
 }
 
 // runSceneChangeCommand はcmdが戦闘開始/エンディング開始の命令なら会話を閉じて
@@ -1345,33 +1174,35 @@ func (s *FieldScene) runSceneChangeCommand(cmd EventCommand) bool {
 	}
 	s.msgBackground = ""
 	s.msgBGM = ""
-	s.game.captureFieldThumbnail(s)
-	s.game.ChangeSceneWithFade(NewEndingScene(s.game, s), fadeTimeBossOut)
+	s.startEnding()
 	return true
 }
 
-func (s *FieldScene) skipMessage() Scene {
+// startEnding はエンディングへ移る。
+func (s *FieldScene) startEnding() {
+	s.game.captureFieldThumbnail(s)
+	s.game.ChangeSceneWithFade(NewEndingScene(s.game, s), fadeTimeBossOut)
+}
+
+func (s *FieldScene) skipMessage() {
 	s.autoMode = false
 	s.msgSkipConfirm = false
 	// 途中の曲や背景の切り替えは、戦闘後に会話の続きへ戻るときのために
 	// 反映だけしておく(曲は鳴らさない)。
 	for s.applyStageCommands(); s.msgIndex < len(s.msgTexts); s.applyStageCommands() {
 		if s.runSceneChangeCommand(s.msgTexts[s.msgIndex]) {
-			return s
+			return
 		}
 		s.msgIndex++
 	}
 	s.endMessage()
-	return s
 }
 
-func (s *FieldScene) updateMessageSkipConfirm() Scene {
+func (s *FieldScene) updateMessageSkipConfirm() {
 	switch pollYesNoDialog(s.game, &s.msgSkipConfirmIdx, &s.msgSkipLockTicks, true) {
-	case confirmPending:
-		return s
 	case confirmNo:
 		s.msgSkipConfirm = false
-		return s
+	case confirmYes:
+		s.skipMessage()
 	}
-	return s.skipMessage()
 }

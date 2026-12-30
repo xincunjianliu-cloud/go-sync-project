@@ -10,7 +10,7 @@
 // やること(何回実行しても同じ結果になる):
 //   - 見出しに text がある全タブに、足りない列(battle, title, wait など)を右端に足す
 //   - phase / speaker / expression / side / bgm / background / wait をプルダウンにする
-//   - 前の書き方(player1, 0, battle など)を言葉(史郎, 通常, 戦闘前 など)に置き換える
+//   - 手で書いた曲と背景のキー(talk_sad など)を、一覧と同じ「talk_sad(悲しい)」にそろえる
 //   - 上の行と同じで書かなくてよい id・phase を消す(ゲームに入る中身は変わらない)
 //   - 話す人ごとに行の色を分け、1行目を固定し、見出しに説明のメモを付ける
 //
@@ -28,8 +28,7 @@ const OTHER_SPEAKERS = ['ナレーション'];
 const EXPRESSIONS = ['通常', '笑顔', '怒り', '驚き'];
 const SIDES = ['左', '右', '真ん中'];
 const STORY_PHASES = ['1回目', '2回目以降'];
-const BOSS_PHASES = ['戦闘前', '撃破後', '下書き'];
-const DRAFT = '下書き';
+const BOSS_PHASES = ['戦闘前', '撃破後'];
 
 // 曲。( ) の中は説明で、ゲームには関係ない
 const BGMS = [
@@ -47,8 +46,8 @@ const STORY_COLUMNS = ['id', 'phase', 'speaker', 'expression', 'text', 'bgm', 's
 const BOSS_COLUMNS = ['phase', 'speaker', 'expression', 'text', 'bgm', 'side', 'background', 'title', 'wait'];
 
 const NOTES = {
-  id: '会話のID。会話の最初の行だけ書けばよい(空欄は上の行と同じ)\n「下書き」と書くと、次のIDまでの行はゲームに入らない',
-  phase: '空欄は上の行と同じ。\n通常タブ: 1回目 / 2回目以降\nボスタブ: 戦闘前 / 撃破後\n(ボスタブで「下書き」を選ぶと、次に戦闘前か撃破後を選ぶ行までゲームに入らない)',
+  id: '会話のID。会話の最初の行だけ書けばよい(空欄は上の行と同じ)',
+  phase: '空欄は上の行と同じ。\n通常タブ: 1回目 / 2回目以降\nボスタブ: 戦闘前 / 撃破後',
   speaker: '話す人。空欄かナレーションはナレーション。\n一覧に無い名前を書くと、立ち絵なしの人物になる',
   expression: '表情。空欄は通常。前の行を引き継がない',
   text: 'セリフ。1行＝1ページ(最大2行)。改行したい所に / を書く',
@@ -95,19 +94,9 @@ function setupTab(sheet, isBoss) {
   const col = name => header.indexOf(name) + 1; // 0 = 無い
   const body = name => sheet.getRange(2, col(name), rows, 1);
 
-  // 前の書き方を言葉に置き換える
-  const speakerCodes = {};
-  PLAYERS.forEach((n, i) => { speakerCodes['player' + (i + 1)] = n; });
-  BOSSES.forEach((n, i) => { speakerCodes['boss' + (i + 1)] = n; });
-  const phaseCodes = isBoss ? { battle: '戦闘前', clear: '撃破後' } : { first: '1回目', repeat: '2回目以降' };
-  const expressionCodes = { '0': '通常', '1': '笑顔', '2': '怒り', '3': '驚き' };
-  const sideCodes = { '0': '左', '1': '右', '2': '真ん中' };
-  replaceCodes(body('speaker'), speakerCodes);
-  replaceCodes(body('phase'), phaseCodes);
-  replaceCodes(body('expression'), expressionCodes);
-  replaceCodes(body('side'), sideCodes);
-  replaceCodes(body('bgm'), keyedLabels(BGMS));
-  replaceCodes(body('background'), keyedLabels(BACKGROUNDS));
+  // 曲と背景のキーを、一覧と同じ書き方にそろえる
+  replaceKeys(body('bgm'), keyedLabels(BGMS));
+  replaceKeys(body('background'), keyedLabels(BACKGROUNDS));
   clearRepeats(sheet, col, rows, isBoss);
 
   // プルダウン(strict = 一覧以外は入れられない)
@@ -141,47 +130,41 @@ function setupTab(sheet, isBoss) {
 }
 
 // 上の行と同じで書かなくてよい id・phase を消す。ゲームに入る中身は変わらない
-// (tools/dialoguegen の buildFileJSON / buildBossFileJSON と同じ決まりで判断する)
+// (internal/storysheet と同じ決まりで判断する)
 function clearRepeats(sheet, col, rows, isBoss) {
   const read = name => col(name) ? sheet.getRange(2, col(name), rows, 1).getValues().map(r => String(r[0]).trim()) : [];
-  const text = read('text'), title = read('title'), battle = read('battle'), wait = read('wait');
-  const hasLine = i => !!(text[i] || title[i] || battle[i] || wait[i]);
+  // id・phase が空でも取り込まれる行か
+  const lines = ['text', 'title', 'battle', 'wait', 'bgm', 'background'].map(read);
+  const hasLine = i => lines.some(column => column[i]);
   const phases = read('phase');
-  const phaseWords = isBoss ? { battle: 'battle', '戦闘前': 'battle', clear: 'clear', '撃破後': 'clear' }
-                            : { first: 'first', '1回目': 'first', repeat: 'repeat', '2回目以降': 'repeat' };
+  const phaseWords = isBoss ? BOSS_PHASES : STORY_PHASES;
   const ids = isBoss ? [] : read('id');
-  // id・phase 以外に何か書いてあるか(曲だけの行などは、id を消すと取り込まれなくなるので残す)
+  // id・phase 以外に何か書いてあるか(話す人だけの行などは、id を消すと取り込まれなくなるので残す)
   const lastCol = sheet.getLastColumn();
   const skip = [col('id'), col('phase')];
   const others = sheet.getRange(2, 1, rows, lastCol).getValues()
     .map(r => r.some((v, j) => skip.indexOf(j + 1) < 0 && String(v).trim() !== ''));
   let idChanged = false, phaseChanged = false;
-  let prevID = '', prevPhase = '', drafting = false;
+  let prevID = '', prevPhase = '';
 
   for (let i = 0; i < rows; i++) {
-    const phaseCell = (phases[i] || '').toLowerCase();
+    const phaseCell = phases[i] || '';
     if (isBoss) {
-      if (phaseCell === DRAFT) { drafting = true; prevPhase = ''; continue; }
-      if (!phaseCell && drafting) continue;
-      drafting = false;
-      if (!phaseCell && !text[i] && !title[i] && !wait[i]) continue;
-      const phase = phaseCell ? phaseWords[phaseCell] : prevPhase;
-      if (phaseCell && phase && phase === prevPhase && (text[i] || title[i] || wait[i] || !others[i])) { phases[i] = ''; phaseChanged = true; }
-      if (phase) prevPhase = phase;
+      if (!phaseCell && !hasLine(i)) continue;
+      const phase = phaseCell && phaseWords.indexOf(phaseCell) < 0 ? '' : phaseCell || prevPhase;
+      if (phaseCell && phase && phase === prevPhase && (hasLine(i) || !others[i])) { phases[i] = ''; phaseChanged = true; }
+      prevPhase = phase;
       continue;
     }
     const id = ids[i];
     if (!id && !hasLine(i)) continue;
-    if (id === DRAFT) { drafting = true; prevID = ''; continue; }
-    if (!id && drafting) continue;
-    drafting = false;
     const effID = id || prevID;
     if (!effID) continue;
-    const blankPhase = effID === prevID ? prevPhase : 'first';
+    const blankPhase = effID === prevID ? prevPhase : STORY_PHASES[0];
     let phase = blankPhase;
     if (phaseCell) {
-      phase = phaseWords[phaseCell];
-      if (!phase) { prevID = effID; continue; } // 書きまちがいはそのまま残す(取り込みでエラーになる)
+      if (phaseWords.indexOf(phaseCell) < 0) { prevID = effID; prevPhase = ''; continue; } // 書きまちがいはそのまま残す(取り込みでエラーになる)
+      phase = phaseCell;
       if (phase === blankPhase) { phases[i] = ''; phaseChanged = true; }
     }
     if (id && id === prevID && (hasLine(i) || (!others[i] && phase === blankPhase))) { ids[i] = ''; idChanged = true; }
@@ -207,13 +190,13 @@ function keyedLabels(list) {
   return out;
 }
 
-function replaceCodes(range, codes) {
+function replaceKeys(range, labels) {
   const values = range.getValues();
   let changed = false;
   for (const row of values) {
     const v = String(row[0]).trim();
-    if (Object.prototype.hasOwnProperty.call(codes, v.toLowerCase()) && codes[v.toLowerCase()] !== v) {
-      row[0] = codes[v.toLowerCase()];
+    if (Object.prototype.hasOwnProperty.call(labels, v.toLowerCase()) && labels[v.toLowerCase()] !== v) {
+      row[0] = labels[v.toLowerCase()];
       changed = true;
     }
   }

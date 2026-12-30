@@ -2,7 +2,7 @@ package main
 
 import "testing"
 
-func TestTryWaitSynergyLethalKeepsBattleEndPhase(t *testing.T) {
+func TestWaitSynergyLethalKeepsBattleEndPhase(t *testing.T) {
 	g := &Game{}
 	for i := range partySize {
 		g.PlayerHP[i] = 100
@@ -23,23 +23,12 @@ func TestTryWaitSynergyLethalKeepsBattleEndPhase(t *testing.T) {
 		s.waitStance[i] = true
 	}
 
-	fired := s.tryWaitSynergy()
-	if !fired {
-		t.Fatalf("tryWaitSynergy() = false, want true when all party members are in wait stance")
-	}
+	s.fireWaitSynergy()
 	if s.enemies[0].HP != 0 {
 		t.Fatalf("enemies[0].HP = %d, want 0 after lethal synergy attack", s.enemies[0].HP)
 	}
 	if s.battlePhase != phaseBattleEnd {
 		t.Fatalf("battlePhase = %d, want phaseBattleEnd (%d) after synergy attack defeats the enemy", s.battlePhase, phaseBattleEnd)
-	}
-
-	if !fired {
-		s.waitingActor = -1
-		s.battlePhase = phaseATB
-	}
-	if s.battlePhase != phaseBattleEnd {
-		t.Fatalf("caller incorrectly reverted battlePhase to %d", s.battlePhase)
 	}
 }
 
@@ -65,9 +54,7 @@ func TestWaitAttackFollowsSheet(t *testing.T) {
 		if got, want := s.currentTargetIsForcedAll(), w.Target == TargetAll; got != want {
 			t.Errorf("全員を狙う = %v, want %v", got, want)
 		}
-		if !s.tryWaitSynergy() {
-			t.Fatal("全員が待機しているのに出ない")
-		}
+		s.fireWaitSynergy()
 		return s
 	}
 	// 乱数は±10%、会心は運0でも出ることがあるので、上は会心の倍まで見る。
@@ -98,7 +85,7 @@ func TestWaitAttackFollowsSheet(t *testing.T) {
 	if s.gaugePoint != 2 {
 		t.Errorf("ゲージ = %d, want 2", s.gaugePoint)
 	}
-	if s.countWaitStance() != 0 {
+	if s.waitStance != [partySize]bool{} {
 		t.Error("攻撃のあとも待機のまま")
 	}
 }
@@ -115,7 +102,7 @@ func TestKnockbackKeepsWaitingIconsInPlace(t *testing.T) {
 		s.applyEnemyHit(pendingEnemyHit{target: i, noDamage: true}, &enemyHitSounds{})
 	}
 	for i := range 2 {
-		if got, want := s.actorPosX(i), s.goalScreenX()-iconSize/2; got != want {
+		if got, want := s.actorPosX(i), goalCenterX-iconSize/2; got != want {
 			t.Errorf("味方%dのアイコンの横 = %v, want %v", i, got, want)
 		}
 	}

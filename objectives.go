@@ -1,8 +1,9 @@
 package main
 
 import (
+	"cmp"
 	"fmt"
-	"sort"
+	"slices"
 )
 
 type ObjectiveLocation struct {
@@ -10,16 +11,13 @@ type ObjectiveLocation struct {
 	X, Y    float64
 }
 
-// objectiveDef は目的地1件分の定義。専用オブジェクトを置く必要はなく、
-// ボスやトリガーなど既存のマップオブジェクトに以下のプロパティを足すだけで
-// 目的地として登録される(BuildObjectiveAndMapIndexが読み取る):
-//   - objectiveId    (string, 必須) このオブジェクトの目的地ID
-//   - objectiveOrder (int, 任意)    小さいほど先に目的地になる。省略時は0
-//   - bossId         (int, 任意)    指定するとそのボスを倒すまでが達成条件になる
+// objectiveDef は目的地1件分の定義。専用のしかけは無く、ボスや会話などのしかけの
+// 欄に書くと目的地になる(BuildObjectiveAndMapIndexが読み取る):
+//   - 目的地の名前  目的地のID。空なら目的地にしない
+//   - 目的地の順番  小さいほど先に目的地になる
+//   - 達成するボス  選ぶと、そのボスを倒すまでが達成条件になる
 //
-// bossIdが無い場合は「このオブジェクトに一度でも調べる/会話した」
-// (SeenEvents)ことが達成条件になるので、ボス以外(NPC・調べるだけの
-// イベントなど)もそのまま目的地にできる。
+// 達成するボスが無ければ、一度調べるか話せば(SeenEvents)達成になる。
 type objectiveDef struct {
 	ID      string
 	Order   int
@@ -46,23 +44,17 @@ func (g *Game) UpdateObjective() {
 }
 
 func (g *Game) markEventSeen(key string) {
-	if g.SeenEvents == nil {
-		g.SeenEvents = make(map[string]bool)
-	}
 	g.SeenEvents[key] = true
 	g.UpdateObjective()
 }
 
-func (g *Game) setObjectiveProgress(bossFlags [4]bool, seenEvents map[string]bool) {
+func (g *Game) setObjectiveProgress(bossFlags [bossCount]bool, seenEvents map[string]bool) {
 	g.BossDefeatedFlags = bossFlags
 	g.SeenEvents = seenEvents
 	g.UpdateObjective()
 }
 
 func (g *Game) CurrentObjectiveLocation() (ObjectiveLocation, bool) {
-	if g.CurrentObjectiveID == "" {
-		return ObjectiveLocation{}, false
-	}
 	loc, ok := objectiveLocationIndex[g.CurrentObjectiveID]
 	return loc, ok
 }
@@ -72,7 +64,7 @@ var objectiveLocationIndex = map[string]ObjectiveLocation{}
 
 type mapDoor struct {
 	ToMap        string
-	DoorX, DoorY float64
+	DoorX, DoorY float64 // ドアの真ん中
 }
 
 var mapConnectionGraph = map[string][]mapDoor{}
@@ -132,8 +124,8 @@ func BuildObjectiveAndMapIndex() error {
 			if targetMap != "" {
 				mapConnectionGraph[mapPath] = append(mapConnectionGraph[mapPath], mapDoor{
 					ToMap: targetMap,
-					DoorX: obj.X,
-					DoorY: obj.Y,
+					DoorX: obj.X + obj.Width/2,
+					DoorY: obj.Y + obj.Height/2,
 				})
 				if !visited[targetMap] {
 					queue = append(queue, targetMap)
@@ -142,10 +134,7 @@ func BuildObjectiveAndMapIndex() error {
 		}
 	}
 
-	sort.SliceStable(objectiveDefs, func(i, j int) bool {
-		return objectiveDefs[i].Order < objectiveDefs[j].Order
-	})
-
+	slices.SortStableFunc(objectiveDefs, func(a, b objectiveDef) int { return cmp.Compare(a.Order, b.Order) })
 	return nil
 }
 

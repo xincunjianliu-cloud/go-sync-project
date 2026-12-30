@@ -63,7 +63,7 @@ func (s *FieldScene) applyStageCommands() {
 		} else if key, ok := strings.CutPrefix(text, cmdSetBackgroundPrefix); ok {
 			s.msgBackground = key
 		} else if key, ok := strings.CutPrefix(text, cmdPlayBGMPrefix); ok {
-			if path, found := resolveBGMKey(key); found {
+			if path, found := bgmByKey[key]; found {
 				s.msgBGM = path
 			}
 		} else {
@@ -82,7 +82,7 @@ func (s *FieldScene) runStageCommands() {
 		return
 	}
 	if path := s.currentBGM(); path != "" {
-		s.game.Audio.FadeOutThenPlay(path, msgBGMFadeOut, msgBGMFadeIn, false)
+		s.game.Audio.FadeOutThenPlay(path, msgBGMFadeOut, msgBGMFadeIn)
 	} else {
 		s.game.Audio.FadeOutBGM(msgBGMFadeOut)
 	}

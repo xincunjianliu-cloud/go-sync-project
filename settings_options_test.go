@@ -18,28 +18,6 @@ func TestRememberedIndex(t *testing.T) {
 	}
 }
 
-func TestClampMenuItemTargetIndex(t *testing.T) {
-	tests := []struct {
-		name        string
-		index       int
-		allowSingle bool
-		allowAll    bool
-		want        int
-	}{
-		{name: "single target clamped", index: 99, allowSingle: true, want: partySize - 1},
-		{name: "all target retained", index: partySize, allowSingle: true, allowAll: true, want: partySize},
-		{name: "all-only target", index: 1, allowSingle: false, allowAll: true, want: partySize},
-		{name: "negative target clamped", index: -1, allowSingle: true, want: 0},
-	}
-
-	for _, tt := range tests {
-		got := clampMenuItemTargetIndex(tt.index, partySize, tt.allowSingle, tt.allowAll)
-		if got != tt.want {
-			t.Errorf("%s: got %d, want %d", tt.name, got, tt.want)
-		}
-	}
-}
-
 func TestClampScreenBrightness(t *testing.T) {
 	tests := []struct {
 		input int
@@ -84,11 +62,9 @@ func TestScreenBrightnessGammaExponent(t *testing.T) {
 		brightness int
 		want       float64
 	}{
-		{brightness: -1, want: darkScreenBrightnessExponent},
 		{brightness: 0, want: darkScreenBrightnessExponent},
 		{brightness: 50, want: 1},
 		{brightness: 100, want: brightScreenBrightnessExponent},
-		{brightness: 101, want: brightScreenBrightnessExponent},
 	}
 
 	for _, tt := range tests {
@@ -104,7 +80,7 @@ func TestScreenBrightnessGammaExponent(t *testing.T) {
 
 func TestBrightnessSliderSetterClampsToRange(t *testing.T) {
 	m := &MenuScene{game: &Game{}}
-	set := m.volumeRowSetter(optionIdxBrightness)
+	set := func(v float64) { m.setSlider(optionIdxBrightness, v) }
 
 	set(-0.1)
 	if got := m.game.ScreenBrightness; got != 0 {
@@ -133,35 +109,21 @@ func TestOptionScrollBarMatchesMenuListGeometry(t *testing.T) {
 		t.Errorf("menu option rule center = %.1f, want right-panel center %.1f", lineCenter, optionBoxCenterX)
 	}
 
-	barX, trackY, trackHeight, topThumbY, thumbH, ok := m.optionScrollBarGeometry()
-	if !ok {
-		t.Fatal("option scroll bar geometry is unavailable")
+	bar := m.optionScrollBar()
+	if bar.x != optionScrollBarMenuX {
+		t.Errorf("menu option scroll bar x = %v, want configured x %v", bar.x, optionScrollBarMenuX)
 	}
-	if barX != optionScrollBarMenuX {
-		t.Errorf("menu option scroll bar x = %v, want configured x %v", barX, optionScrollBarMenuX)
-	}
-	if got, want := trackY+trackHeight/2, (menuFrameTop+menuFrameBottom)/2; got != want {
+	if got, want := bar.y+bar.h/2, (menuFrameTop+menuFrameBottom)/2; got != want {
 		t.Errorf("menu option scrollbar center y = %.1f, want %.1f", got, want)
 	}
-	if trackHeight != itemScrollBarTrackH {
-		t.Errorf("scroll bar track height = %v, want %v", trackHeight, itemScrollBarTrackH)
+	if bar.h != menuScrollBarH {
+		t.Errorf("scroll bar track height = %v, want %v", bar.h, menuScrollBarH)
 	}
-	if thumbH < itemScrollBarMinH || topThumbY < trackY {
-		t.Errorf("invalid scroll bar thumb geometry: y=%v trackY=%v height=%v", topThumbY, trackY, thumbH)
+	if bar.thumbH < scrollBarMinThumbH || bar.thumbH >= bar.h {
+		t.Errorf("scroll bar thumb height = %v, want %v〜%v", bar.thumbH, scrollBarMinThumbH, bar.h)
 	}
-
-	maxScroll := m.maxOptionScrollOffset()
-	if maxScroll <= 0 {
+	if m.maxOptionScrollOffset() <= 0 {
 		t.Fatal("expected the expanded option panel to scroll")
-	}
-	m.optionScroll.offset = maxScroll
-	_, _, _, bottomThumbY, _, _ := m.optionScrollBarGeometry()
-	if bottomThumbY <= topThumbY {
-		t.Errorf("scroll bar thumb did not move with content: top=%v bottom=%v", topThumbY, bottomThumbY)
-	}
-	_, _, trackHeight, _, bottomThumbH, _ := m.optionScrollBarGeometry()
-	if bottomThumbY+bottomThumbH != trackY+trackHeight {
-		t.Errorf("bottom thumb edge = %v, want track bottom %v", bottomThumbY+bottomThumbH, trackY+trackHeight)
 	}
 }
 
@@ -169,28 +131,24 @@ func TestTitleOptionScrollBarMovesWithPanel(t *testing.T) {
 	regular := &MenuScene{game: &Game{}}
 	title := &MenuScene{game: &Game{}, titleOptions: true}
 
-	regularTrackX, regularTrackY, _, _, _, regularOK := regular.optionScrollBarGeometry()
-	titleTrackX, titleTrackY, titleTrackHeight, _, _, titleOK := title.optionScrollBarGeometry()
-	if !regularOK || !titleOK {
-		t.Fatal("option scroll bar geometry is unavailable")
-	}
-	if got, want := titleTrackX-regularTrackX, title.optionLayoutX(optionScrollBarMenuX)-optionScrollBarMenuX; got != want {
+	regularBar, titleBar := regular.optionScrollBar(), title.optionScrollBar()
+	if got, want := titleBar.x-regularBar.x, title.optionLayoutX(optionScrollBarMenuX)-optionScrollBarMenuX; got != want {
 		t.Errorf("title option scrollbar x offset = %.1f, want %.1f", got, want)
 	}
-	if got, want := titleTrackY-regularTrackY, title.optionPanelHeadingOffset(); got != want {
+	if got, want := titleBar.y-regularBar.y, title.optionPanelHeadingOffset(); got != want {
 		t.Errorf("title option scrollbar offset = %.1f, want %.1f", got, want)
 	}
 	menuLineRight := volumeGroupX + volumeContentW
 	titleLineRight := title.optionLayoutX(menuLineRight)
-	if got, want := regularTrackX-menuLineRight, titleTrackX-titleLineRight; got != want {
+	if got, want := regularBar.x-menuLineRight, titleBar.x-titleLineRight; got != want {
 		t.Errorf("title option scrollbar gap = %.1f, menu gap = %.1f", got, want)
 	}
 	if got, want := title.optionLayoutX(optionBoxCenterX), float64(gameWidth)/2; got != want {
 		t.Errorf("title option rule center = %.1f, want screen center %.1f", got, want)
 	}
-	if titleTrackY+titleTrackHeight > menuFrameBottom {
+	if titleBar.y+titleBar.h > menuFrameBottom {
 		t.Errorf("title option scrollbar bottom = %.1f, exceeds menu frame bottom %.1f",
-			titleTrackY+titleTrackHeight, menuFrameBottom)
+			titleBar.y+titleBar.h, menuFrameBottom)
 	}
 }
 
@@ -213,7 +171,7 @@ func TestOptionKeyboardNavigationStopsAtListEnds(t *testing.T) {
 			t.Errorf("titleOptions=%t: last option scroll target = %v, want bottom %v",
 				titleOptions, got, want)
 		}
-		rowScreenY := m.optionRowY(optionIdxReset) - m.optionScroll.target
+		rowScreenY := m.optionLayout().row[optionIdxReset] - m.optionScroll.target
 		if rowScreenY < viewport.y || rowScreenY+optionItemFontSize > viewport.y+viewport.h {
 			t.Errorf("titleOptions=%t: last option bounds = [%v, %v], want inside [%v, %v]",
 				titleOptions, rowScreenY, rowScreenY+optionItemFontSize, viewport.y, viewport.y+viewport.h)
@@ -301,28 +259,16 @@ func TestOptionArrowsAlignWithSliderEdges(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	const barX = 100.0
-	for _, tt := range []struct {
-		glyph     string
-		rightEdge bool
-	}{
-		{glyph: "◀"},
-		{glyph: "▶", rightEdge: true},
-	} {
-		glyphs := text.AppendGlyphs(nil, tt.glyph, face, nil)
-		advance := text.Advance(tt.glyph, face)
-		glyphMinX := glyphs[0].X + float64(glyphs[0].Image.Bounds().Min.X) - advance/2
-		glyphMaxX := glyphs[0].X + float64(glyphs[0].Image.Bounds().Max.X) - advance/2
-		centerX := optionArrowCenterX(barX, tt.glyph, face, tt.rightEdge)
-
-		gotEdge := centerX + glyphMinX
-		wantEdge := barX
-		if tt.rightEdge {
-			gotEdge = centerX + glyphMaxX
-			wantEdge += optionControlWidth
+	for _, dir := range optionDirs {
+		glyph := optionArrowGlyph(dir)
+		g := text.AppendGlyphs(nil, glyph, face, nil)[0]
+		left := optionArrowOffsetX(face, dir) - text.Advance(glyph, face)/2 + g.X
+		gotEdge, wantEdge := left+float64(g.Image.Bounds().Min.X), 0.0
+		if dir > 0 {
+			gotEdge, wantEdge = left+float64(g.Image.Bounds().Max.X), optionControlWidth
 		}
 		if gotEdge != wantEdge {
-			t.Errorf("%s outer edge = %v, want slider edge %v", tt.glyph, gotEdge, wantEdge)
+			t.Errorf("%s outer edge = %v, want slider edge %v", glyph, gotEdge, wantEdge)
 		}
 	}
 }

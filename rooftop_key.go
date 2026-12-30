@@ -24,27 +24,22 @@ func isRooftopKeyBoss(bossID int) bool {
 	return slices.Contains(rooftopKeyBosses, bossID)
 }
 
-// rooftopKeysOwned は手に入れた屋上のカギの数。
-func rooftopKeysOwned(g *Game) int {
+// rooftopKeysLeft は、まだ手に入れていない屋上のカギの数。
+func rooftopKeysLeft(g *Game) int {
 	n := 0
 	for _, b := range rooftopKeyBosses {
-		if isBossDefeated(g, b) {
+		if !isBossDefeated(g, b) {
 			n++
 		}
 	}
 	return n
 }
 
-func hasAllRooftopKeys(g *Game) bool { return rooftopKeysOwned(g) >= len(rooftopKeyBosses) }
-
-func isRooftopDoorObj(p map[string]string) bool {
-	b, _ := propBool(p[rooftopDoorProp])
-	return b
-}
+func isRooftopDoorObj(p map[string]string) bool { return propBool(p[rooftopDoorProp]) }
 
 // rooftopKeySubLabel はカギを手に入れたときの小さい文字。
 func rooftopKeySubLabel(g *Game) string {
-	if left := len(rooftopKeyBosses) - rooftopKeysOwned(g); left > 0 {
+	if left := rooftopKeysLeft(g); left > 0 {
 		return fmt.Sprintf("残り%d個", left)
 	}
 	return "全部そろった！"
@@ -58,7 +53,6 @@ func (s *FieldScene) showRooftopKeyGet() {
 // examineLockedRooftopDoor はカギがそろう前に屋上のドアを調べたとき。
 func (s *FieldScene) examineLockedRooftopDoor() {
 	s.game.Audio.PlaySEByKey("error")
-	left := len(rooftopKeyBosses) - rooftopKeysOwned(s.game)
 	s.openCenterMessagePopup("カギがかかっている")
-	s.itemGetSubLabel = fmt.Sprintf("%sがあと%d個必要なようだ", rooftopKeyName, left)
+	s.itemGetSubLabel = fmt.Sprintf("%sがあと%d個必要なようだ", rooftopKeyName, rooftopKeysLeft(s.game))
 }

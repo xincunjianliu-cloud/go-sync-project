@@ -5,24 +5,33 @@ import (
 	"slices"
 )
 
-// partyPopPosition と enemyPopPosition は、ダメージや回復の数字を出す頭の上の位置。
-func (s *BattleScene) partyPopPosition(i int) (x, y float64) {
-	return s.partyScreenX[i] + spriteFrameW/2, s.partyScreenY[i] - partyDamagePopOffsetY
+// spawnPartyPop と spawnEnemyPop は、ダメージや回復の数字を、その味方・敵の体の
+// 上に出す。前に出たり戻ったりする間も、数字は一緒に動く。
+func (s *BattleScene) spawnPartyPop(i int, pop DamagePop) {
+	pop.X = partyBaseX + float64(i)*partyStepX + spriteFrameW/2
+	pop.Y = partyBaseY + float64(i)*partyStepY + spriteFrameH*damagePopBodyRatio
+	pop.SlideX = &s.readySlideX[i]
+	s.spawnDamagePop(pop)
 }
 
-func (s *BattleScene) enemyPopPosition(slot int) (x, y float64) {
+func (s *BattleScene) spawnEnemyPop(slot int, pop DamagePop) {
 	x, y, w, h := s.enemyDrawRect(slot)
-	return x + w/2, y - h*damagePopHeadOffsetRatio
+	pop.X, pop.Y = x+w/2, y+h*damagePopBodyRatio
+	pop.SlideX = &s.enemies[slot].AttackOffsetX
+	s.spawnDamagePop(pop)
+}
+
+// dodge は、味方iが攻撃をよけた動きと「MISS」を出す。
+func (s *BattleScene) dodge(i int) {
+	s.evadeOffsetX[i] = evadeDodgeShiftX
+	s.spawnPartyPop(i, DamagePop{IsMiss: true})
 }
 
 func (s *BattleScene) executeRewind() {
-	if s.game.Audio != nil {
-		s.game.Audio.PlaySEByKey("rewind")
-	}
-	if s.waitingActor >= 0 && s.waitingActor < partySize {
-		if s.lastCommandIndex[s.waitingActor] == cmdItem {
-			s.lastCommandIndex[s.waitingActor] = cmdNormalAttack
-		}
+	p := s.waitingActor
+	s.game.Audio.PlaySEByKey("rewind")
+	if s.lastCommandIndex[p] == cmdItem {
+		s.lastCommandIndex[p] = cmdNormalAttack
 	}
 	s.consumeAllGaugePoints()
 	s.rewindActive = true
@@ -31,12 +40,12 @@ func (s *BattleScene) executeRewind() {
 
 	if s.rewindSnapshot.valid {
 		s.restoreRewindSnapshot()
-		s.battleLog = "巻き戻し：直前攻撃をなかったことにした"
+		s.leaveWaitStance(p)
+		s.showBattleLog("巻き戻し：直前攻撃をなかったことにした", battleLogDuration)
 	} else {
-		s.battleLog = "巻き戻しを発動した"
+		s.showBattleLog("巻き戻しを発動した", battleLogDuration)
 	}
 	s.rewindSnapshot = rewindSnapshot{}
-	s.battleLogTimer = battleLogDuration
 	s.finishPlayerTurn(rewindReturnPosition)
 }
 
@@ -52,8 +61,8 @@ func (s *BattleScene) captureRewindSnapshot() {
 		guardCount:      s.guardCount,
 		sealTimer:       s.sealTimer,
 		waitStance:      s.waitStance,
-		waitOrder:       append([]int(nil), s.waitOrder...),
-		waitCancelOrder: append([]int(nil), s.waitCancelOrder...),
+		waitOrder:       slices.Clone(s.waitOrder),
+		waitCancelOrder: slices.Clone(s.waitCancelOrder),
 		waitCancelHold:  s.waitCancelHold,
 		deadWaitStuck:   s.deadWaitStuck,
 		playerPose:      s.playerPose,
@@ -65,12 +74,14 @@ func (s *BattleScene) captureRewindSnapshot() {
 	}
 	copy(snapshot.partyATB[:], s.atbGauge[:partySize])
 	for i := range partySize {
-		snapshot.playerBuffs[i] = append([]Buff(nil), s.PlayerBuffs[i]...)
-		snapshot.playerDebuffs[i] = append([]Debuff(nil), s.PlayerDebuffs[i]...)
+		snapshot.playerBuffs[i] = slices.Clone(s.PlayerBuffs[i])
+		snapshot.playerDebuffs[i] = slices.Clone(s.PlayerDebuffs[i])
 	}
 	s.rewindSnapshot = snapshot
 }
 
+// restoreRewindSnapshot は、控えておいた時点に戻す。控えの中身をそのまま使うので、
+// 控えは1回しか使えない(executeRewindが、戻したあとに捨てる)。
 func (s *BattleScene) restoreRewindSnapshot() {
 	snapshot := s.rewindSnapshot
 	s.game.PlayerHP = snapshot.playerHP
@@ -83,8 +94,8 @@ func (s *BattleScene) restoreRewindSnapshot() {
 	s.guardCount = snapshot.guardCount
 	s.sealTimer = snapshot.sealTimer
 	s.waitStance = snapshot.waitStance
-	s.waitOrder = append(s.waitOrder[:0], snapshot.waitOrder...)
-	s.waitCancelOrder = append(s.waitCancelOrder[:0], snapshot.waitCancelOrder...)
+	s.waitOrder = snapshot.waitOrder
+	s.waitCancelOrder = snapshot.waitCancelOrder
 	s.waitCancelHold = snapshot.waitCancelHold
 	s.deadWaitStuck = snapshot.deadWaitStuck
 	s.playerPose = snapshot.playerPose
@@ -93,22 +104,17 @@ func (s *BattleScene) restoreRewindSnapshot() {
 	s.evadeOffsetX = snapshot.evadeOffsetX
 	s.readySlideX = snapshot.readySlideX
 	s.returnDelayTimer = snapshot.returnDelay
-	for i := range partySize {
-		s.atbGauge[i] = snapshot.partyATB[i]
-		s.PlayerBuffs[i] = append(s.PlayerBuffs[i][:0], snapshot.playerBuffs[i]...)
-		s.PlayerDebuffs[i] = append(s.PlayerDebuffs[i][:0], snapshot.playerDebuffs[i]...)
-	}
+	copy(s.atbGauge[:partySize], snapshot.partyATB[:])
+	s.PlayerBuffs = snapshot.playerBuffs
+	s.PlayerDebuffs = snapshot.playerDebuffs
 }
 
-func (s *BattleScene) rollNormalDamage(target int) int {
-	p := s.waitingActor
-	if p < 0 || p >= partySize {
-		return 5
-	}
-	atk := s.effectiveAtk(p)
-	def := max(s.effectiveEnemyDef(target, false), 1)
-	power := 100.0 + float64(s.gaugeAtkBonus())
-	return s.enemyDamageTaken(target, s.rollDamage(float64(atk), power, float64(def), 1.0, s.game.PlayerLuck[p]))
+// rollNormalDamage は、味方pの「たたかう」がtargetの敵に与えるダメージ。bonusは
+// カウンターの反撃で上がる威力(%)。
+func (s *BattleScene) rollNormalDamage(p, target, bonus int) int {
+	power := float64(100+s.gaugeAtkBonus()) * (1 + float64(bonus)/100)
+	def := float64(s.effectiveEnemyDef(target, false))
+	return s.enemyDamageTaken(target, s.rollDamage(float64(s.effectiveAtk(p)), power, def, 1, s.game.PlayerLuck[p]))
 }
 
 func (s *BattleScene) finishPlayerTurn(returnPos float64) {
@@ -123,18 +129,9 @@ func (s *BattleScene) finishPlayerTurn(returnPos float64) {
 	s.tryStartNextActor()
 }
 
-func (s *BattleScene) countWaitStance() int {
-	n := 0
-	for i := range partySize {
-		if s.waitStance[i] {
-			n++
-		}
-	}
-	return n
-}
-
 func (s *BattleScene) cancelWaitAfterDeath() {
-	s.waitCancelOrder = append(s.waitCancelOrder[:0], s.waitOrder...)
+	s.waitCancelOrder = s.waitOrder
+	s.waitOrder = nil
 	for i := range partySize {
 		if !s.waitStance[i] {
 			continue
@@ -146,12 +143,19 @@ func (s *BattleScene) cancelWaitAfterDeath() {
 			continue
 		}
 		s.waitCancelHold[i] = 2.0
-		s.playerPose[i] = poseIdle
-		s.playerAnimTimer[i] = 0
+		s.startPose(i, poseIdle)
 	}
-	s.waitOrder = []int{}
-	s.battleLog = "味方が倒れたため連携待機が解除された"
-	s.battleLogTimer = battleLogDuration
+	s.waitCancelNotice = true
+}
+
+// showWaitCancelNotice は、たいきが解けた知らせがまだなら出す。技の名前などが
+// 出ている間と、敵の行動の途中(もう1回やる技)は、上書きし合わないように待つ。
+func (s *BattleScene) showWaitCancelNotice() {
+	if !s.waitCancelNotice || s.battleLogTimer > 0 || s.enemyIsActing || s.battlePhase == phaseBattleEnd {
+		return
+	}
+	s.waitCancelNotice = false
+	s.showBattleLog("味方が倒れたため連携待機が解除された", battleLogDuration)
 }
 
 func (s *BattleScene) othersAllInWaitStance(actor int) bool {
@@ -166,22 +170,24 @@ func (s *BattleScene) othersAllInWaitStance(actor int) bool {
 func (s *BattleScene) enterWaitStance(actor int) {
 	s.waitStance[actor] = true
 	s.atbGauge[actor] = atbMax
-	if slices.Contains(s.waitOrder, actor) {
-		return
+	if !slices.Contains(s.waitOrder, actor) {
+		s.waitOrder = append(s.waitOrder, actor)
 	}
-	s.waitOrder = append(s.waitOrder, actor)
 }
 
-// tryWaitSynergy fires the 4-person synergy attack (waitAttack) on
+// leaveWaitStance は actor のたいきだけを解く。巻き戻しで、たいきしていた時点に
+// 戻った本人に使う。巻き戻しをした人はゴールから下がるので、たいきのままだと
+// ゲージが進まず、番が回ってこなくなる。
+func (s *BattleScene) leaveWaitStance(actor int) {
+	s.waitStance[actor] = false
+	s.waitCancelHold[actor] = 0
+	s.waitOrder = slices.DeleteFunc(s.waitOrder, func(a int) bool { return a == actor })
+}
+
+// fireWaitSynergy fires the 4-person synergy attack (waitAttack) on
 // s.targetIndex, or on every enemy, once every party member is in wait
 // stance. Its power applies to the four members' attack added together.
-func (s *BattleScene) tryWaitSynergy() bool {
-	for i := range partySize {
-		if !s.waitStance[i] {
-			return false
-		}
-	}
-
+func (s *BattleScene) fireWaitSynergy() {
 	data := waitAttack
 	isAll := data.Target == TargetAll
 	magic := !data.usesPhysical()
@@ -211,17 +217,14 @@ func (s *BattleScene) tryWaitSynergy() bool {
 			s.game.Audio.PlaySEByKey("guard")
 			continue
 		}
-		anyHit = anyHit || dmg > 0
+		anyHit = true
 		anyCrit = anyCrit || s.lastRollWasCrit
 		s.balance.damage(tallyParty, tallyWholeParty, tallyWaitAttack, min(dmg, s.enemies[slot].HP))
 		s.applyDamageToEnemySlot(slot, dmg)
-		x, y := s.enemyPopPosition(slot)
-		s.spawnDamagePop(DamagePop{
+		s.spawnEnemyPop(slot, DamagePop{
 			Value:  dmg,
-			X:      x,
-			Y:      y,
-			Vy:     -180.0,
 			IsCrit: s.lastRollWasCrit,
+			IsWeak: mult > 1,
 		})
 		if s.enemies[slot].HP > 0 {
 			s.applySkillEffects(data.Effects, true, slot, isAll)
@@ -235,20 +238,18 @@ func (s *BattleScene) tryWaitSynergy() bool {
 	s.playAttackHitSE(anyHit, anyCrit)
 
 	s.triggerShake(hitTierSynergy)
-	if s.allEnemiesDead() {
-		s.checkBattleEnd()
-		return true
+	if s.checkBattleEnd() {
+		return
 	}
 
 	for i := range partySize {
 		s.waitStance[i] = false
 		s.resetPlayerGaugeTo(i, data.ReturnPosition)
 	}
-	s.waitOrder = []int{}
+	s.waitOrder = nil
 	s.battlePhase = phaseATB
 	s.waitingActor = -1
 	s.tryStartNextActor()
-	return true
 }
 
 func (s *BattleScene) alivePartyMembers() []int {
@@ -267,12 +268,12 @@ func (s *BattleScene) rollEnemyAction() {
 		return
 	}
 
-	s.enemies[s.actingEnemySlot].HitFlashTimer = spriteFlashDuration
-	skills := s.enemies[s.actingEnemySlot].Skills
+	e := &s.enemies[s.actingEnemySlot]
+	e.HitFlashTimer = spriteFlashDuration
 	chosen := s.enemyChosenSkill
 	s.enemyChosenSkill = 0
-	if chosen >= 1 && chosen <= len(skills) {
-		skill := skills[chosen-1]
+	if chosen >= 1 {
+		skill := e.Skills[chosen-1]
 		if s.enemyRepeating {
 			// 2回目からは、もう繰り返さない。
 			s.enemyRepeating = false
@@ -292,16 +293,13 @@ func (s *BattleScene) chooseEnemyAction() {
 	s.enemyChosenSkill = 0
 	s.enemyRepeatSkill = 0
 	s.enemyRepeating = false
-	if s.actingEnemySlot < 0 || s.actingEnemySlot >= len(s.enemies) {
-		return
-	}
 	e := &s.enemies[s.actingEnemySlot]
 	e.AllyHurt = slices.ContainsFunc(s.aliveEnemyIndices(), func(i int) bool {
 		return i != s.actingEnemySlot && s.enemies[i].HP < s.enemies[i].MaxHP
 	})
 	s.enemyChosenSkill = pickEnemySkill(e, rand.Intn)
 	e.LastSkill = s.enemyChosenSkill
-	if s.enemyChosenSkill > 0 && s.game.Audio != nil {
+	if s.enemyChosenSkill > 0 {
 		s.game.Audio.PlaySEByKey("skill_charge")
 	}
 }
@@ -311,22 +309,14 @@ func (s *BattleScene) chooseEnemyAction() {
 func (s *BattleScene) startEnemyRepeat() bool {
 	chosen := s.enemyRepeatSkill
 	s.enemyRepeatSkill = 0
-	if chosen == 0 || s.actingEnemySlot < 0 || s.actingEnemySlot >= len(s.enemies) ||
-		s.enemies[s.actingEnemySlot].HP <= 0 || len(s.alivePartyMembers()) == 0 {
+	if chosen == 0 || s.enemies[s.actingEnemySlot].HP <= 0 || len(s.alivePartyMembers()) == 0 {
 		return false
 	}
-	for i := range partySize {
-		if s.playerPose[i] != poseDead {
-			s.playerPose[i] = poseIdle
-			s.playerAnimTimer[i] = 0
-		}
-	}
+	s.standUpParty()
 	s.enemyChosenSkill = chosen
 	s.enemyRepeating = true
 	s.enemyWindupTimer = enemyWindupDuration
-	if s.game.Audio != nil {
-		s.game.Audio.PlaySEByKey("skill_charge")
-	}
+	s.game.Audio.PlaySEByKey("skill_charge")
 	return true
 }
 
@@ -341,18 +331,14 @@ func (s *BattleScene) rollEnemyNormalAttack(aliveList []int) {
 	s.pendingEnemyIsAll = false
 	s.enemyActionReturnPosition = enemyNormalAttackReturnPosition
 
-	if s.rollIsEvade(s.game.PlayerLuck[target]) {
+	if s.rollIsEvade(target) {
 		s.pendingEnemyHits = []pendingEnemyHit{{target: target, evaded: true}}
 		s.pendingEnemyHitTier = hitTierNone
-		s.beginEnemyHitStop()
-		return
+	} else {
+		dmg := s.rollEnemyDamage(s.actingEnemySlot, 100, ElemPhysicalNone, target)
+		s.pendingEnemyHits = []pendingEnemyHit{{target: target, dmg: dmg}}
+		s.pendingEnemyHitTier = hitTierWeak
 	}
-
-	def := max(s.effectivePlayerDef(target, false), 1)
-	dmg := s.rollDamageNoCrit(float64(s.effectiveEnemyAtk(s.actingEnemySlot, false)), 100.0, float64(def), 1.0, 0)
-
-	s.pendingEnemyHits = []pendingEnemyHit{{target: target, dmg: dmg}}
-	s.pendingEnemyHitTier = hitTierWeak
 	s.beginEnemyHitStop()
 }
 
@@ -375,27 +361,21 @@ func (s *BattleScene) rollEnemySkill(skill EnemySkill, aliveList []int) {
 	s.pendingEnemyIsAll = skill.Target == TargetAll
 	s.enemyActionReturnPosition = skill.ReturnPosition
 
-	var hits []pendingEnemyHit
-	anyHit := false
+	s.pendingEnemyHits = nil
+	s.pendingEnemyHitTier = hitTierNone
 	for _, target := range targets {
-		if s.rollIsEvade(s.game.PlayerLuck[target]) {
-			hits = append(hits, pendingEnemyHit{target: target, evaded: true})
+		if s.rollIsEvade(target) {
+			s.pendingEnemyHits = append(s.pendingEnemyHits, pendingEnemyHit{target: target, evaded: true})
 			continue
 		}
-		dmg := s.rollEnemySkillDamage(skill.Power, skill.Element, target)
+		dmg := s.rollEnemyDamage(s.actingEnemySlot, skill.Power, skill.Element, target)
 		if skill.HPToOne {
 			dmg = s.game.PlayerHP[target] - 1
 		}
-		hits = append(hits, pendingEnemyHit{target: target, dmg: dmg, noDamage: dmg <= 0})
+		s.pendingEnemyHits = append(s.pendingEnemyHits, pendingEnemyHit{target: target, dmg: dmg, noDamage: dmg <= 0})
 		if dmg > 0 {
-			anyHit = true
+			s.pendingEnemyHitTier = hitTierStrong
 		}
-	}
-	s.pendingEnemyHits = hits
-	if anyHit {
-		s.pendingEnemyHitTier = hitTierStrong
-	} else {
-		s.pendingEnemyHitTier = hitTierNone
 	}
 	s.beginEnemyHitStop()
 }
@@ -444,11 +424,9 @@ func (s *BattleScene) applyEnemyPendingHits() {
 	s.playEnemyHitSE(sounds)
 
 	if s.pendingEnemySkillName != "" {
-		s.battleLog = s.pendingEnemySkillName
-		s.battleLogTimer = skillActionLogDuration
+		s.showBattleLog(s.pendingEnemySkillName, skillActionLogDuration)
 	} else {
-		s.battleLog = ""
-		s.battleLogTimer = silentActionLogDuration
+		s.showBattleLog("", silentActionLogDuration)
 	}
 	s.enemyActionWaitTimer = enemyActionDuration
 
@@ -461,17 +439,15 @@ func (s *BattleScene) applyEnemyPendingHits() {
 // 金縛りは、出している技(pendingEnemy...)のものを付ける。
 func (s *BattleScene) applyEnemyHit(hit pendingEnemyHit, sounds *enemyHitSounds) int {
 	target := hit.target
-	targetX, targetY := s.partyPopPosition(target)
 
 	if hit.evaded {
 		sounds.evade = true
-		s.evadeOffsetX[target] = evadeDodgeShiftX
-		s.spawnDamagePop(DamagePop{X: targetX, Y: targetY, Vy: -180.0, IsMiss: true})
+		s.dodge(target)
 		return 0
 	}
 	if s.tryGuard(target, hit.dmg) {
 		sounds.guard = true
-		s.spawnDamagePop(DamagePop{X: targetX, Y: targetY, Vy: -180.0, IsMiss: true, Label: "無敵"})
+		s.spawnPartyPop(target, DamagePop{IsMiss: true, Label: "無敵"})
 		return 0
 	}
 
@@ -485,18 +461,17 @@ func (s *BattleScene) applyEnemyHit(hit pendingEnemyHit, sounds *enemyHitSounds)
 		sounds.hit = sounds.hit || hit.dmg > 0
 		sounds.down = sounds.down || (wasAlive && s.game.PlayerHP[target] <= 0)
 
-		s.spawnDamagePop(DamagePop{Value: hit.dmg, X: targetX, Y: targetY, Vy: -180.0})
+		s.spawnPartyPop(target, DamagePop{Value: hit.dmg})
 		s.playerFlashTimer[target] = spriteFlashDuration
 		if s.game.PlayerHP[target] > 0 {
-			s.playerPose[target] = poseDamage
-			s.playerAnimTimer[target] = 0.0
+			s.startPose(target, poseDamage)
 		} else {
 			s.game.PlayerHP[target] = 0
 			s.coverCount[target] = 0
 			s.counterTimer[target] = 0
 			s.sealTimer[target] = 0
 
-			if s.countWaitStance() > 0 {
+			if slices.Contains(s.waitStance[:], true) {
 				s.cancelWaitAfterDeath()
 			}
 		}
@@ -508,7 +483,7 @@ func (s *BattleScene) applyEnemyHit(hit pendingEnemyHit, sounds *enemyHitSounds)
 	}
 	if percent := s.pendingEnemySkill.MaxHPPercent; percent > 0 {
 		s.lowerMaxHP(target, percent)
-		s.spawnDamagePop(DamagePop{X: targetX, Y: targetY, Vy: -180.0, IsMiss: true, Label: "最大HP減"})
+		s.spawnPartyPop(target, DamagePop{IsMiss: true, Label: "最大HP減"})
 		sounds.debuff = true
 	}
 	if len(s.pendingEnemySkillEffects) > 0 || s.pendingEnemyKnockback > 0 {
@@ -520,7 +495,7 @@ func (s *BattleScene) applyEnemyHit(hit pendingEnemyHit, sounds *enemyHitSounds)
 	}
 	if sec := s.pendingEnemySkill.SealSeconds; sec > 0 {
 		s.sealTimer[target] = sec
-		s.spawnDamagePop(DamagePop{X: targetX, Y: targetY, Vy: -180.0, IsMiss: true, Label: "金縛り"})
+		s.spawnPartyPop(target, DamagePop{IsMiss: true, Label: "金縛り"})
 		sounds.debuff = true
 	}
 	return dealt
@@ -555,7 +530,6 @@ func (s *BattleScene) checkBattleEnd() bool {
 					s.game.ApplyLevelUpGrowth(i)
 
 					if s.game.PlayerLv[i] >= maxPlayerLevel {
-						s.game.PlayerLv[i] = maxPlayerLevel
 						s.game.PlayerEXP[i] = 0
 						s.game.PlayerNextEXP[i] = 0
 					} else {
@@ -572,10 +546,7 @@ func (s *BattleScene) checkBattleEnd() bool {
 			s.earnedItems = nil
 			for ei := range s.enemies {
 				for _, drop := range s.enemies[ei].Drops {
-					if drop.Percent <= 0 {
-						continue
-					}
-					if rand.Intn(100) >= drop.Percent {
+					if !rollPercent(drop.Percent) {
 						continue
 					}
 					qty := drop.rollCount()
@@ -606,15 +577,14 @@ func (s *BattleScene) checkBattleEnd() bool {
 	if len(s.alivePartyMembers()) == 0 {
 		if s.battlePhase != phaseBattleEnd {
 			// 全滅は効果音ではなく曲を切り替えて伝える。
-			s.game.Audio.FadeOutThenPlay(bgmGameOver, gameOverBGMFadeOut, 0, true)
+			s.game.Audio.FadeOutThenPlay(bgmGameOver, gameOverBGMFadeOut, 0)
 		}
 		s.restoreMaxHP()
 		s.balance.finish(s, balanceLost)
 		s.gameOverIdx = 0
 		s.isWon = false
 		s.battlePhase = phaseBattleEnd
-		s.battleLog = "全滅した…"
-		s.battleLogTimer = gameOverMessageDuration
+		s.showBattleLog("全滅した…", gameOverMessageDuration)
 		s.damagePops = nil
 		return true
 	}
@@ -631,7 +601,7 @@ func (s *BattleScene) restoreDefeatedPartyHP() {
 
 func (s *BattleScene) exitBattleToField() {
 	s.restoreDefeatedPartyHP()
-	field, _ := NewRoomSceneAfterBattle(s.game, s.originMap, s.originX, s.originY, s.originDir)
+	field := NewRoomSceneAfterBattle(s.game, s.originMap, s.originX, s.originY, s.originDir)
 	if idx, ok := bossIndexFromEnemyType(s.enemyType); ok {
 		field.justDefeatedBoss = idx + 1
 	}
@@ -663,10 +633,13 @@ func (s *BattleScene) enemyTargetsForAttack(isAll bool) []int {
 	if isAll {
 		return s.aliveEnemyIndices()
 	}
-	if s.targetIndex >= 0 && s.targetIndex < len(s.enemies) && s.enemies[s.targetIndex].HP > 0 {
-		return []int{s.targetIndex}
-	}
-	return []int{s.firstAliveEnemySlot()}
+	return []int{s.livingEnemyTarget(s.targetIndex)}
+}
+
+// livingEnemyTarget は、lastの敵が生きていればその敵、そうでなければ、生きている
+// 敵の中でいちばん前の敵。
+func (s *BattleScene) livingEnemyTarget(last int) int {
+	return firstValidTarget(last, len(s.enemies), func(i int) bool { return s.enemies[i].HP > 0 })
 }
 
 func (s *BattleScene) updateTargetSelect() {
@@ -684,7 +657,7 @@ func (s *BattleScene) updateTargetSelect() {
 	if s.currentTargetAllowsAll() {
 		allIdx = maxEnemies
 	}
-	if moveTargetCursor(&s.targetIndex, menuStepY(), allTargetSide(), singles, allIdx) {
+	if moveTargetCursor(&s.targetIndex, menuStepY(), menuPressX(), singles, allIdx) {
 		s.game.Audio.PlaySEByKey("cursor")
 	}
 
@@ -706,33 +679,25 @@ func (s *BattleScene) updateTargetSelect() {
 	if !isConfirmKeyPressed() && !tapped {
 		return
 	}
+	rememberTarget(&s.lastEnemyTarget[p], s.targetIndex, maxEnemies)
 
-	if p < 0 || p >= partySize {
-		return
-	}
-	s.lastEnemyTarget[p] = s.targetIndex
-
-	if s.pendingSynergy {
+	switch {
+	case s.pendingSynergy:
 		s.enterWaitStance(p)
-		s.tryWaitSynergy()
-		return
-	}
-
-	if s.pendingSkill >= 1 {
+		s.fireWaitSynergy()
+	case s.pendingSkill >= 1:
 		s.executeAttackSkill(p)
-		return
+	default:
+		s.executeNormalAttack(p)
 	}
-
-	s.executeNormalAttack(p)
 }
 
 // executeAttackSkill は、pが選んでいる攻撃技(s.pendingSkill)を、
 // s.targetIndexの敵(maxEnemiesなら全員)に出す。
 func (s *BattleScene) executeAttackSkill(p int) {
 	skillIdx := s.pendingSkill - 1
-	lv := max(s.lastSkillLevel[p][skillIdx], 1)
-	skills := s.game.CharacterSkills(p)
-	data := skills[skillIdx].Levels[lv-1]
+	name := s.game.CharacterSkills(p)[skillIdx].Name
+	data, _ := s.pendingSkillData()
 	isAll := s.currentAttackIsAllTarget()
 	targets := s.enemyTargetsForAttack(isAll)
 
@@ -740,30 +705,22 @@ func (s *BattleScene) executeAttackSkill(p int) {
 	s.actionRow[p], s.actionFrames[p] = s.skillSpriteAnim(p, skillIdx)
 	s.startSkillSE(p, skillIdx)
 
-	hits := make([]pendingPlayerHit, 0, len(targets))
-	for _, slot := range targets {
-		dmg := s.rollSkillDamage(p, skillIdx, lv, isAll, slot)
-		hits = append(hits, pendingPlayerHit{slot: slot, dmg: dmg, crit: s.lastRollWasCrit, nonLethal: data.NonLethal, scan: data.Scan})
-	}
-	s.pendingPlayerHits = hits
-
-	if s.rewindActive {
-		hits2 := make([]pendingPlayerHit, 0, len(targets))
+	rollHits := func(scan bool) []pendingPlayerHit {
+		var hits []pendingPlayerHit
 		for _, slot := range targets {
-			dmg2 := s.rollSkillDamage(p, skillIdx, lv, isAll, slot)
-			hits2 = append(hits2, pendingPlayerHit{slot: slot, dmg: dmg2, crit: s.lastRollWasCrit, nonLethal: data.NonLethal})
+			dmg := s.rollSkillDamage(p, data, isAll, slot)
+			hits = append(hits, pendingPlayerHit{slot: slot, dmg: dmg, crit: s.lastRollWasCrit, weak: s.hitsWeakness(slot, data.Element), nonLethal: data.NonLethal, scan: scan})
 		}
-		s.pendingPlayerHits2 = hits2
-		s.pendingDamage2Scheduled = true
-	} else {
-		s.pendingPlayerHits2 = nil
-		s.pendingDamage2Scheduled = false
+		return hits
+	}
+	s.pendingPlayerHits, s.pendingPlayerHits2 = rollHits(data.Scan), nil
+	if s.rewindActive {
+		s.pendingPlayerHits2 = rollHits(false)
 	}
 
 	s.game.PlayerMP[p] -= s.effectiveMPCost(data.MPCost)
-	s.balance.use(tallyParty, PlayerNames[p], skills[skillIdx].Name)
-	s.battleLog = skills[skillIdx].Name
-	s.battleLogTimer = skillActionLogDuration
+	s.balance.use(tallyParty, PlayerNames[p], name)
+	s.showBattleLog(name, skillActionLogDuration)
 
 	knockback := data.knockbackAt(s.tgLevel())
 	for _, slot := range targets {
@@ -783,7 +740,12 @@ func (s *BattleScene) executeAttackSkill(p int) {
 	s.pendingDrainMax = data.DrainMax
 	s.pendingDrainActor = p
 	s.addGaugePoint(data.GaugePoint)
+	s.beginAttack(p)
+}
 
+// beginAttack は、pの攻撃のアニメを始める。終わると、決めておいたダメージ
+// (pendingPlayerHits)が当たる。
+func (s *BattleScene) beginAttack(p int) {
 	s.activeAttacker = p
 	s.attackPhaseTimer = 0.0
 	s.hitStopTimer = 0.0
@@ -796,27 +758,18 @@ func (s *BattleScene) executeNormalAttack(p int) {
 	s.attackAnimType = animNormal
 	s.balance.use(tallyParty, PlayerNames[p], tallyNormalAttack)
 	s.pendingDrainPercent = 0
-	targets := s.enemyTargetsForAttack(false)
-	target := targets[0]
-	firstDmg := s.rollNormalDamage(target)
-	s.pendingPlayerHits = []pendingPlayerHit{{slot: target, dmg: firstDmg, crit: s.lastRollWasCrit}}
-	if s.rewindActive {
-		secondDmg := s.rollNormalDamage(target)
-		s.pendingPlayerHits2 = []pendingPlayerHit{{slot: target, dmg: secondDmg, crit: s.lastRollWasCrit}}
-		s.pendingDamage2Scheduled = true
-	} else {
-		s.pendingPlayerHits2 = nil
-		s.pendingDamage2Scheduled = false
+	target := s.livingEnemyTarget(s.targetIndex)
+	rollHits := func() []pendingPlayerHit {
+		dmg := s.rollNormalDamage(p, target, 0)
+		return []pendingPlayerHit{{slot: target, dmg: dmg, crit: s.lastRollWasCrit}}
 	}
-	s.battleLog = ""
-	s.battleLogTimer = silentActionLogDuration
-
+	s.pendingPlayerHits, s.pendingPlayerHits2 = rollHits(), nil
+	if s.rewindActive {
+		s.pendingPlayerHits2 = rollHits()
+	}
+	s.showBattleLog("", silentActionLogDuration)
 	s.addGaugePoint(normalAttackGaugePoint)
-
-	s.activeAttacker = p
-	s.attackPhaseTimer = 0.0
-	s.hitStopTimer = 0.0
-	s.battlePhase = phaseATB
+	s.beginAttack(p)
 }
 
 // pendingSkillData is the level data of the skill s.pendingSkill at the
@@ -827,15 +780,8 @@ func (s *BattleScene) pendingSkillData() (SkillLevelData, bool) {
 		return SkillLevelData{}, false
 	}
 	skillIdx := s.pendingSkill - 1
-	skills := s.game.CharacterSkills(p)
-	if skillIdx >= len(skills) {
-		return SkillLevelData{}, false
-	}
-	lv := s.lastSkillLevel[p][skillIdx]
-	if lv < 1 || lv > len(skills[skillIdx].Levels) {
-		lv = 1
-	}
-	return skills[skillIdx].Levels[lv-1], true
+	levels := s.game.CharacterSkills(p)[skillIdx].Levels
+	return levels[max(s.lastSkillLevel[p][skillIdx], 1)-1], true
 }
 
 // allyTargetValid reports whether party member i can receive data: fallen
@@ -861,14 +807,7 @@ func (s *BattleScene) allyAllTargets(data SkillLevelData) []int {
 // between for data: the party members who can receive it unless the skill
 // always hits everyone, plus the "全員" row (partySize) when the skill can.
 func (s *BattleScene) allyTargetOptions(data SkillLevelData) []int {
-	var options []int
-	if data.Target != TargetAll {
-		options = s.allyAllTargets(data)
-	}
-	if data.Target == TargetAll || data.Target == TargetBoth {
-		options = append(options, partySize)
-	}
-	return options
+	return partyTargetOptions(data.Target, func(i int) bool { return s.allyTargetValid(data, i) })
 }
 
 func (s *BattleScene) updateHealTargetSelect() {
@@ -879,7 +818,7 @@ func (s *BattleScene) updateHealTargetSelect() {
 		return
 	}
 
-	if singles, all := splitAllTarget(s.allyTargetOptions(data), partySize); moveTargetCursor(&s.healTargetIndex, menuStepY(), allTargetSide(), singles, all) {
+	if singles, all := splitAllTarget(s.allyTargetOptions(data)); moveTargetCursor(&s.healTargetIndex, menuStepY(), menuPressX(), singles, all) {
 		s.game.Audio.PlaySEByKey("cursor")
 	}
 
@@ -907,8 +846,7 @@ func (s *BattleScene) updateHealTargetSelect() {
 // s.healTargetIndexの味方(partySizeなら全員)に使う。使えなければfalse。
 func (s *BattleScene) executeAllySkill(p int, data SkillLevelData) bool {
 	skillIdx := s.pendingSkill - 1
-	lv := max(s.lastSkillLevel[p][skillIdx], 1)
-	skills := s.game.CharacterSkills(p)
+	name := s.game.CharacterSkills(p)[skillIdx].Name
 	cost := s.effectiveMPCost(data.MPCost)
 
 	isAll := s.healTargetIndex == partySize
@@ -921,8 +859,8 @@ func (s *BattleScene) executeAllySkill(p int, data SkillLevelData) bool {
 	if len(targets) == 0 || s.game.PlayerMP[p] < cost {
 		return false
 	}
-	s.balance.use(tallyParty, PlayerNames[p], skills[skillIdx].Name)
-	s.lastHealTarget[p] = s.healTargetIndex
+	s.balance.use(tallyParty, PlayerNames[p], name)
+	rememberTarget(&s.lastHealTarget[p], s.healTargetIndex, partySize)
 	// 回復・補助のアニメは自分が効果を受ける部分まで描かれているので、
 	// 自分が対象に入っていない（他の味方だけに使った）時は1コマ目で止める。
 	// 蘇生（再起の光）は自分にかからないので、いつも最後まで再生する。
@@ -942,12 +880,7 @@ func (s *BattleScene) executeAllySkill(p int, data SkillLevelData) bool {
 		}
 	}
 
-	// 全体回復は1回だけ回復量を振って全員に同じ量を配る。巻き戻し中の
-	// 2回目の回復は、全体/単体とも対象ごとに振り直す。
-	healAmount := 0
-	if data.IsHeal {
-		healAmount = s.rollSkillHeal(p, skillIdx, lv, isAll)
-	}
+	healAmount := s.skillHealAmount(p, data, isAll)
 	for _, target := range targets {
 		before := s.game.PlayerHP[target]
 		if data.ReviveHPPercent > 0 {
@@ -966,11 +899,11 @@ func (s *BattleScene) executeAllySkill(p int, data SkillLevelData) bool {
 		s.applySkillEffects(data.Effects, false, target, isAll)
 		if s.rewindActive {
 			if data.IsHeal {
-				s.applySkillHeal(target, s.rollSkillHeal(p, skillIdx, lv, isAll), true)
+				s.applySkillHeal(target, s.skillHealAmount(p, data, isAll), true)
 			}
 			s.applySkillEffects(data.Effects, false, target, isAll)
 		}
-		s.balance.heal(tallyParty, PlayerNames[p], skills[skillIdx].Name, s.game.PlayerHP[target]-before)
+		s.balance.heal(tallyParty, PlayerNames[p], name, s.game.PlayerHP[target]-before)
 		if target != p {
 			recvRow := spriteRowBuffRecv
 			if data.IsHeal || data.ReviveHPPercent > 0 || mpHeal > 0 {
@@ -980,11 +913,10 @@ func (s *BattleScene) executeAllySkill(p int, data SkillLevelData) bool {
 		}
 	}
 	s.applyExtraEffects(data.Effects, p)
-	s.battleLog = skills[skillIdx].Name
 	if isAll {
-		s.battleLog += "（全体）"
+		name += "（全体）"
 	}
-	s.battleLogTimer = battleLogDuration
+	s.showBattleLog(name, battleLogDuration)
 	s.addGaugePoint(data.GaugePoint)
 
 	s.finishPlayerTurn(s.pendingActionReturnPosition())
@@ -999,11 +931,13 @@ func (s *BattleScene) executeSelfSkill() {
 	if !ok {
 		return
 	}
-	castRow, castFrames := s.skillSpriteAnim(p, s.pendingSkill-1)
+	skillIdx := s.pendingSkill - 1
+	name := s.game.CharacterSkills(p)[skillIdx].Name
+	castRow, castFrames := s.skillSpriteAnim(p, skillIdx)
 	s.startCast(p, castRow, castFrames)
-	s.startSkillSE(p, s.pendingSkill-1)
+	s.startSkillSE(p, skillIdx)
 	s.game.PlayerMP[p] -= s.effectiveMPCost(data.MPCost)
-	s.balance.use(tallyParty, PlayerNames[p], s.game.CharacterSkills(p)[s.pendingSkill-1].Name)
+	s.balance.use(tallyParty, PlayerNames[p], name)
 
 	if data.CoverCount > 0 {
 		s.coverCount[p] = data.CoverCount
@@ -1026,8 +960,7 @@ func (s *BattleScene) executeSelfSkill() {
 		s.counterBonus[p] = data.CounterBonus
 	}
 
-	s.battleLog = s.game.CharacterSkills(p)[s.pendingSkill-1].Name
-	s.battleLogTimer = battleLogDuration
+	s.showBattleLog(name, battleLogDuration)
 	s.addGaugePoint(data.GaugePoint)
 
 	s.finishPlayerTurn(s.pendingActionReturnPosition())
@@ -1040,34 +973,24 @@ func (s *BattleScene) revivePlayer(i, percent int) {
 	}
 	hp := max(s.game.PlayerMaxHP[i]*percent/100, 1)
 	s.game.PlayerHP[i] = hp
+	s.returnRevivedToTimeline(i, 0)
+	s.spawnPartyPop(i, DamagePop{Value: hp, IsHeal: true})
+}
+
+// returnRevivedToTimeline は、生き返った味方 i を立たせて、行動順の gauge の位置に
+// 戻す(技とアイテムの両方から使う)。たいき中に倒れた味方は、これをしないと
+// 行動順のアイコンが左端に止まったままになる。
+func (s *BattleScene) returnRevivedToTimeline(i int, gauge float64) {
 	s.deadWaitStuck[i] = false
-	s.placeOnTimeline(i, 0)
-	s.playerPose[i] = poseIdle
-	s.playerAnimTimer[i] = 0
-	x, y := s.partyPopPosition(i)
-	s.spawnDamagePop(DamagePop{
-		Value:  hp,
-		X:      x,
-		Y:      y,
-		Vy:     -45.0,
-		IsHeal: true,
-	})
+	s.placeOnTimeline(i, gauge)
+	s.startPose(i, poseIdle)
 }
 
 // applySkillMPHeal restores amount MP to target (capped at max MP) and
-// shows it just below the HP heal popup.
+// shows it (after the HP heal popup, if there is one).
 func (s *BattleScene) applySkillMPHeal(target, amount int) {
 	s.game.PlayerMP[target] = min(s.game.PlayerMP[target]+amount, s.game.PlayerMaxMP[target])
-	x, y := s.partyPopPosition(target)
-	s.spawnDamagePop(DamagePop{
-		Value:  amount,
-		X:      x,
-		Y:      y + 30.0,
-		Vy:     -45.0,
-		Timer:  -0.12,
-		IsHeal: true,
-		IsMP:   true,
-	})
+	s.spawnPartyPop(target, DamagePop{Value: amount, Timer: -0.12, IsHeal: true, IsMP: true})
 }
 
 // coverRedirect returns the party member who takes a single-target enemy
@@ -1102,14 +1025,11 @@ func (s *BattleScene) tryGuard(target, dmg int) bool {
 // 当たった音の代わりに会心の音だけを鳴らす（重ねない）。スキルはアニメーションの
 // コマごとの音（skill_sound.go）に任せるので、ここは通らない。
 func (s *BattleScene) playAttackHitSE(hit, crit bool) {
-	if s.game.Audio == nil || !hit {
-		return
-	}
 	if crit {
 		s.game.Audio.PlaySEByKey("critical")
-		return
+	} else if hit {
+		s.game.Audio.PlaySEByKey("attack_hit")
 	}
-	s.game.Audio.PlaySEByKey("attack_hit")
 }
 
 // gameOverBGMFadeOut は全滅したとき、戦闘の曲を消していく秒数。消えきったら
@@ -1127,9 +1047,6 @@ type enemyHitSounds struct {
 // 弱体の音はそれぞれ1回。誰かが倒れたら倒れた音も重ねるが、全滅したときは
 // 曲の切り替え(checkBattleEnd)で伝えるので、倒れた音は鳴らさない。
 func (s *BattleScene) playEnemyHitSE(e enemyHitSounds) {
-	if s.game.Audio == nil {
-		return
-	}
 	if e.hit {
 		s.game.Audio.PlaySEByKey("party_hit")
 		if e.skill {
@@ -1153,47 +1070,29 @@ func (s *BattleScene) playEnemyHitSE(e enemyHitSounds) {
 // counterAttack answers an enemy hit on party member p (in カウンター stance)
 // with a normal attack on the enemy in slot.
 func (s *BattleScene) counterAttack(p, slot int) {
-	if slot < 0 || slot >= len(s.enemies) || s.enemies[slot].HP <= 0 {
+	if s.enemies[slot].HP <= 0 {
 		return
 	}
-	def := max(s.effectiveEnemyDef(slot, false), 1)
-	power := (100.0 + float64(s.gaugeAtkBonus())) * (1.0 + float64(s.counterBonus[p])/100.0)
-	dmg := s.enemyDamageTaken(slot, s.rollDamage(float64(s.effectiveAtk(p)), power, float64(def), 1.0, s.game.PlayerLuck[p]))
+	dmg := s.rollNormalDamage(p, slot, s.counterBonus[p])
 	if dmg <= 0 {
 		s.showEnemyInvincible(slot)
 		return
 	}
 	crit := s.lastRollWasCrit
-	s.playAttackHitSE(dmg > 0, crit)
+	s.playAttackHitSE(true, crit)
 	s.balance.use(tallyParty, PlayerNames[p], tallyCounter)
 	s.balance.damage(tallyParty, PlayerNames[p], tallyCounter, min(dmg, s.enemies[slot].HP))
 	s.applyDamageToEnemySlot(slot, dmg)
-	x, y := s.enemyPopPosition(slot)
-	s.spawnDamagePop(DamagePop{
-		Value:  dmg,
-		X:      x,
-		Y:      y,
-		Vy:     -180.0,
-		Timer:  -0.2,
-		IsCrit: crit,
-	})
+	s.spawnEnemyPop(slot, DamagePop{Value: dmg, Timer: -0.2, IsCrit: crit})
 }
 
 // applySkillHeal はtargetのHPを最大HPを上限にamount回復し、回復量を表示する。
-// secondは巻き戻し中の2回目の回復で、1回目と重ならないよう少し上に遅れて出す。
+// secondは巻き戻し中の2回目の回復で、少し遅れて出す。
 func (s *BattleScene) applySkillHeal(target, amount int, second bool) {
 	s.game.PlayerHP[target] = min(s.game.PlayerHP[target]+amount, s.game.PlayerMaxHP[target])
-	x, y := s.partyPopPosition(target)
-	pop := DamagePop{
-		Value:  amount,
-		X:      x,
-		Y:      y,
-		Vy:     -45.0,
-		IsHeal: true,
-	}
+	pop := DamagePop{Value: amount, IsHeal: true}
 	if second {
-		pop.Y -= 10.0
 		pop.Timer = -0.18
 	}
-	s.spawnDamagePop(pop)
+	s.spawnPartyPop(target, pop)
 }

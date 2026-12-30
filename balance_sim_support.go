@@ -318,9 +318,7 @@ func (s *BattleScene) simCover(p int, d SkillLevelData, f *simForecast) float64 
 	}
 	_, saved := s.simWhile(f, func() {
 		s.coverCount[p] = d.CoverCount
-		for _, e := range d.Effects {
-			s.applySkillEffects([]SkillEffect{e}, false, p, false)
-		}
+		s.applySkillEffects(d.Effects, false, p, false)
 	})
 	total, hits := 0.0, 0.0
 	for _, i := range s.alivePartyMembers() {

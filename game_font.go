@@ -13,6 +13,27 @@ import (
 // .github/workflows/deploy-pages.ymlで使わない漢字を取り除く所にも同じパスがある。
 const gameFontPath = "assets/fonts/RocknRollOne-Regular.ttf"
 
+// fullFontPath は、公開するWeb版だけにある、漢字を減らす前のフォント(deploy-pages.yml)。
+const fullFontPath = "assets/fonts/RocknRollOne-full.ttf"
+
+// gameFontPaths は使うフォント。読めなければ次のものを使う。シナリオのお試しモードでは、
+// シートに書いたばかりの漢字も出るように、漢字を減らす前のものにする。
+func gameFontPaths() []string {
+	if isWebBuild && scenarioMode {
+		return []string{fullFontPath, gameFontPath}
+	}
+	return []string{gameFontPath}
+}
+
+func loadGameFont() (data []byte, err error) {
+	for _, path := range gameFontPaths() {
+		if data, err = loadAssetBytesCached(path); err == nil {
+			break
+		}
+	}
+	return data, err
+}
+
 const (
 	// gameFontScale はFontFace(size)の文字を、sizeの何倍の大きさで描くか。
 	// 画面の配置は横に細い書体(1文字がsizeの約2/3)に合わせて作られていて、

@@ -70,7 +70,7 @@ func TestStartAutoBattleLeavesSubMenus(t *testing.T) {
 		if s.battlePhase != phasePlayerMenu {
 			t.Errorf("段階%vからオートにしたら段階が%v", phase, s.battlePhase)
 		}
-		if s.countWaitStance() != 0 || len(s.waitOrder) != 0 || s.pendingSynergy || s.pendingSkill != 0 {
+		if s.waitStance != [partySize]bool{} || len(s.waitOrder) != 0 || s.pendingSynergy || s.pendingSkill != 0 {
 			t.Errorf("段階%vからオートにしても待機や選びかけが残る", phase)
 		}
 	}
@@ -80,25 +80,23 @@ func TestStartAutoBattleLeavesSubMenus(t *testing.T) {
 // 味方の「全体」の箱のどれにも重ならない。
 func TestAutoBattleButtonPlacement(t *testing.T) {
 	b := autoBattleButtonRect()
-	overlaps := func(r tapRect) bool {
-		return b.x < r.x+r.w && r.x < b.x+b.w && b.y < r.y+r.h && r.y < b.y+b.h
-	}
+
 	if b.x < 0 || b.y < 0 || b.x+b.w > gameWidth || b.y+b.h > gameHeight {
 		t.Errorf("オートのボタン%vが画面から出る", b)
 	}
-	if overlaps(battleCommandGrid.panel()) {
+	if tapRectsOverlap(b, battleCommandGrid.panel()) {
 		t.Errorf("オートのボタン%vがコマンドの枠%vに重なる", b, battleCommandGrid.panel())
 	}
-	if overlaps(battleSubWindowRect()) {
+	if tapRectsOverlap(b, battleSubWindowRect()) {
 		t.Errorf("オートのボタン%vがスキル・アイテムの窓%vに重なる", b, battleSubWindowRect())
 	}
 	s := &BattleScene{}
-	if overlaps(s.allTargetRowRect()) {
+	if tapRectsOverlap(b, s.allTargetRowRect()) {
 		t.Errorf("オートのボタン%vが味方の「全体」%vに重なる", b, s.allTargetRowRect())
 	}
 	for i := range partySize {
 		frame := tapRect{x: partyBaseX + float64(i)*partyStepX, y: partyBaseY + float64(i)*partyStepY, w: spriteFrameW, h: spriteFrameH}
-		if overlaps(frame) {
+		if tapRectsOverlap(b, frame) {
 			t.Errorf("オートのボタン%vが%d人目の枠%vに重なる", b, i+1, frame)
 		}
 	}
@@ -114,7 +112,7 @@ func TestAutoBattleRunsToTheEnd(t *testing.T) {
 	for i := range s.enemies {
 		s.enemies[i].HP = 1
 	}
-	for frame := 0; frame < 60*120; frame++ {
+	for range 60 * 120 {
 		s.Update(1.0 / 60)
 		if s.battlePhase == phaseBattleEnd {
 			if !s.isWon {

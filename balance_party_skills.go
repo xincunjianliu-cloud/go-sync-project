@@ -56,13 +56,9 @@ func (b *balanceSetup) partySkillRows(enemy string, who int, all bool) []partySk
 			isAll := data.Target == TargetAll || data.Target == TargetBoth && all
 			row.Both = row.Both || data.Target == TargetBoth
 			var c partySkillCell
-			heal := data.HealMultiplierSingle
-			if isAll {
-				heal = data.HealMultiplierAll
-			}
 			switch atk, power, def, mult := s.skillDamageInputs(who, data, isAll, 0); {
-			case heal > 0:
-				c.Heal, c.Amount = true, int(float64(s.effectiveMagicAtk(who))*heal)
+			case data.healMultiplier(isAll) > 0:
+				c.Heal, c.Amount = true, s.skillHealAmount(who, data, isAll)
 			case power > 0 && !data.targetsAlly():
 				damage(&c, atk, power, def, mult)
 			default:
@@ -200,20 +196,11 @@ func partyColX(lv int) float64 { return balPartyFirstX + float64(lv+1)*balPartyC
 func (s *BalanceScene) drawPartyRow(screen *ebiten.Image, i int, r partySkillRow) {
 	face := s.game.FontFace(balFont)
 	rect := partyRowRect(i)
-	y1 := rect.y + 1
-	y2 := y1 + 21
-	clr, sub := color.Color(uiColorText), color.Color(balColorSub)
-	if r.Unlock > 0 {
-		clr, sub = uiColorDisabled, uiColorDisabled
-	}
-	drawText(screen, r.Name, face, balSkillNameX, y1, clr)
-	drawText(screen, partyNote(r), face, balSkillNameX, y2, sub)
+	unlocked := r.Unlock == 0
+	drawText(screen, r.Name, face, balSkillNameX, rect.y+1, keyHintColor(false, unlocked))
+	drawText(screen, partyNote(r), face, balSkillNameX, rect.y+22, keyHintColor(false, unlocked))
 	for lv, c := range r.Levels {
-		cellClr := clr
-		if c.Percent >= 100 && r.Unlock == 0 {
-			cellClr = uiColorSelect
-		}
-		drawTextAligned(screen, c.label(), face, partyColX(lv), rect.y+(rect.h-balFont)/2, cellClr, text.AlignEnd, text.AlignStart)
+		drawTextAligned(screen, c.label(), face, partyColX(lv), rect.y+(rect.h-balFont)/2, keyHintColor(c.Percent >= 100, unlocked), text.AlignEnd, text.AlignStart)
 	}
 }
 
@@ -222,13 +209,9 @@ const balPartySkillHint = "ダメージ (敵の最大HPの何％か)"
 func (s *BalanceScene) drawPartySkills(screen *ebiten.Image) {
 	face := s.game.FontFace(balFont)
 	s.drawEnemyPick(screen)
-	drawText(screen, balPartySkillHint, face, balSkillNameX, balTableHeadY, balColorSub)
-	for lv := range maxSkillLevel {
-		clr := color.Color(balColorSub)
-		if s.setup.SkillLv == lv+1 {
-			clr = uiColorSelect
-		}
-		drawTextAligned(screen, fmt.Sprintf("技Lv%d", lv+1), face, partyColX(lv), balTableHeadY, clr, text.AlignEnd, text.AlignStart)
+	drawText(screen, balPartySkillHint, face, balSkillNameX, balTableHeadY, uiColorText)
+	for lv := range MaxSkillLevel {
+		drawTextAligned(screen, fmt.Sprintf("技Lv%d", lv+1), face, partyColX(lv), balTableHeadY, keyHintColor(s.setup.SkillLv == lv+1, true), text.AlignEnd, text.AlignStart)
 	}
 	for i, r := range s.partyRows() {
 		if !r.Both {

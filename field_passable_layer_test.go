@@ -13,7 +13,7 @@ func TestPassableLayer(t *testing.T) {
 		}
 		l := TiledLayer{Type: "tilelayer", Data: d}
 		if class != "" {
-			l.Properties = []TiledProperty{{Name: class, Type: "bool", Value: true}}
+			l.Properties = []TiledProperty{{Name: class, Value: true}}
 		}
 		return l
 	}

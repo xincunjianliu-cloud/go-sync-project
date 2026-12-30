@@ -5,9 +5,9 @@ import (
 	"testing"
 )
 
-// Tiledでクラスを選んで作ったしかけが、従来の名札に読み替えられること。
+// Tiledでクラスを選んで作ったしかけが、ゲームの名札に読み替えられること。
 // (Tiledは既定値のままの欄を書かないので、書かれていない欄は既定値になる)
-func TestTiledClassesBecomeLegacyProperties(t *testing.T) {
+func TestTiledClassesBecomeGameTags(t *testing.T) {
 	const tmj = `{
 	  "class": "マップ設定",
 	  "properties": [
@@ -30,8 +30,11 @@ func TestTiledClassesBecomeLegacyProperties(t *testing.T) {
 	      {"id": 6, "type": "会話", "properties": [{"name": "セリフ", "type": "string", "value": "こんにちは"}]},
 	      {"id": 7, "type": "会話"},
 	      {"id": 8, "type": "着地点", "name": "入口", "properties": [{"name": "向き", "type": "string", "propertytype": "向き", "value": "上"}]},
-	      {"id": 9, "type": "ボス", "properties": [{"name": "ボス番号", "type": "string", "propertytype": "ボス", "value": "2"}]},
-	      {"id": 10, "type": "", "properties": [{"name": "type", "type": "string", "value": "event"}, {"name": "text", "type": "string", "value": "従来の書き方"}]},
+	      {"id": 9, "type": "ボス", "properties": [
+	        {"name": "ボス番号", "type": "string", "propertytype": "ボス", "value": "2"},
+	        {"name": "目的地の名前", "type": "string", "value": "ボス2を倒す"},
+	        {"name": "目的地の順番", "type": "int", "value": 3}]},
+	      {"id": 10, "type": "", "properties": [{"name": "type", "type": "string", "value": "event"}, {"name": "text", "type": "string", "value": "名札を直接書いた"}]},
 	      {"id": 11, "type": "敵が出る場所", "properties": [
 	        {"name": "出る敵", "type": "string", "propertytype": "敵", "value": "スライム1"},
 	        {"name": "出やすさ", "type": "string", "propertytype": "出やすさ", "value": "とても多い"}]}
@@ -49,6 +52,9 @@ func TestTiledClassesBecomeLegacyProperties(t *testing.T) {
 	}
 	if key, _ := tmap.mapBGMKey(); key != "field2" {
 		t.Errorf("曲 = %q", key)
+	}
+	if key, ok := tmap.mapBattleBgKey(); ok {
+		t.Errorf("選んでいない戦闘背景が %q になっています", key)
 	}
 	if !tmap.mapAutoHeal() {
 		t.Error("入ると全回復 が効いていません")
@@ -86,10 +92,26 @@ func TestTiledClassesBecomeLegacyProperties(t *testing.T) {
 	if id, ok := objPropInt(objs[8], "bossid"); !ok || id != 2 {
 		t.Errorf("ボス番号 = %d, %v", id, ok)
 	}
-	if got := p(9); got["type"] != "event" || got["text"] != "従来の書き方" {
-		t.Errorf("従来の書き方が変わりました → %v", got)
+	if got := p(8); got["objectiveid"] != "ボス2を倒す" || got["objectiveorder"] != "3" {
+		t.Errorf("ボスの目的地 → %v", got)
+	}
+	if got := p(9); len(got) != 0 {
+		t.Errorf("Tiledに直接書いた名札を読んでいます → %v", got)
 	}
 	if rate, ok := objPropInt(objs[10], "rate"); !ok || rate != 400 {
 		t.Errorf("出やすさ「とても多い」 → rate = %d, %v", rate, ok)
+	}
+}
+
+// ゲームの名札をTiledに直接書いても読まない。書いてあれば、まちがいとして出す。
+func TestTagsWrittenInTiledAreNotRead(t *testing.T) {
+	tag := func(name string) []TiledProperty { return []TiledProperty{{Name: name, Value: true}} }
+	tmap := TiledMap{Class: "マップ設定", Properties: tag("autoheal"), Layers: []TiledLayer{
+		{Type: "tilelayer", Properties: tag("blocking")},
+		{Type: "objectgroup", Class: eventsLayerClass, Objects: []TiledObject{{Class: "ドア", Properties: tag("requireboss")}}},
+	}}
+	applyTiledClasses(&tmap, "assets/maps/x.tmj")
+	if tmap.mapAutoHeal() || isBlockingLayer(tmap.Layers[0]) || objProps(tmap.Layers[1].Objects[0])["requireboss"] != "" {
+		t.Errorf("直接書いた名札が効いています: %+v", tmap)
 	}
 }

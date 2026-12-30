@@ -8,8 +8,9 @@ import (
 	"fmt"
 	"image"
 	"io/fs"
+	"maps"
 	"math"
-	"sort"
+	"slices"
 	"strings"
 )
 
@@ -28,94 +29,101 @@ func (c *mapChecker) add(path, format string, args ...any) {
 	c.issues = append(c.issues, mapIssue{Path: path, Msg: fmt.Sprintf(format, args...)})
 }
 
-// mapCheckFuncs は全部のチェック。名前はテストの名前と同じ。
-var mapCheckFuncs = []struct {
-	Name string
-	Fn   func(*mapChecker)
-}{
-	{"TestMapSettings", checkMapSettings},
-	{"TestMapObjects", checkMapObjects},
-	{"TestLeverWallsHaveOpenTiles", checkLeverWallsHaveOpenTiles},
-	{"TestMapTilesets", checkMapTilesets},
-	{"TestTilesetFiles", checkTilesetFiles},
-	{"TestMapWarps", checkMapWarps},
-	{"TestMapLeverObjects", checkMapLeverObjects},
-	{"TestExamineRangesDoNotOverlap", checkExamineOverlap},
-	{"TestStartMapUpToDate", checkStartMap},
-}
-
-// checkAllMaps は全部のチェックをして、見つかったまちがいを返す。
-func checkAllMaps() []mapIssue {
+// devMapIssues は試し遊び(-map)を始める前のチェック。全部のマップのまちがいを返す。
+func devMapIssues() []mapIssue {
 	c := &mapChecker{}
-	for _, f := range mapCheckFuncs {
-		f.Fn(c)
-	}
+	checkMapSettings(c)
+	checkMapObjects(c)
+	checkLeverWallsHaveOpenTiles(c)
+	checkMapTilesets(c)
+	checkTilesetFiles(c)
+	checkMapWarps(c)
+	checkMapLeverObjects(c)
+	checkExamineOverlap(c)
+	checkStartMap(c)
 	return c.issues
 }
 
-// devMapIssues は試し遊び(-map)を始める前のチェック。
-func devMapIssues() []mapIssue { return checkAllMaps() }
-
-// ゲームが読む名札の名前。これ以外は書き間違いとして止める。
 var (
-	knownObjectProps = map[string]bool{
-		"type": true, "text": true, "repeattext": true,
-		"objectiveid": true, "objectiveorder": true, "bossid": true,
-		"keys": true, "lever": true, "levermode": true,
-		"id": true, "oneway": true, "spots": true,
-		"route": true, "maxcount": true, "rate": true,
-		"targetmap": true, "targetpoint": true, "requireboss": true, "dir": true,
-		rooftopDoorProp: true,
-	}
-	knownMapProps      = map[string]bool{"bgm": true, "displayname": true, "autoheal": true, "battlebg": true, "startmap": true}
-	knownTileLayerProp = map[string]bool{"leveropen": true, "blocking": true, "passable": true, "playerlayer": true, "depthsort": true}
-	knownObjectTypes   = map[string]bool{"": true, evTypeEvent: true, "trigger": true, "boss": true, "enemy": true, "darkness": true}
-
 	// objFieldLabel は読み替えたあとの名札を、Tiledに出る欄の名前に戻す(エラー文用)。
 	objFieldLabel = map[string]string{
 		"bossid": "ボス番号・ボス戦", "requireboss": "倒すまで通れないボス",
-		"oneway": "一度きり",
 	}
 
-	// oneTileObjectClasses は1マスぴったりで置くしかけ(絵が四角の真ん中に出る)。
-	oneTileObjectClasses = map[string]bool{"宝箱": true, "鍵の宝箱": true, "レバー": true}
+	// oneTileObjectClasses は1マスぴったりで置くしかけ。絵は四角の大きさに関係なく2倍で描くので、
+	// 四角がずれていると、絵と通れない範囲も合わなくなる。
+	oneTileObjectClasses = map[string]bool{
+		"宝箱": true, "鍵の宝箱": true, "レバー": true,
+		"ブロック": true, "ブロック置き場": true, "ブロック扉": true,
+	}
 
-	// areaObjectClasses は、四角の中に入ったときに働くしかけ。大きさが0だと働かない。
+	// areaObjectClasses は、四角の範囲で働くしかけ。大きさが0だと働かない。
 	areaObjectClasses = map[string]bool{
 		"ドア": true, rooftopDoorClass: true, "会話": true, "イベント": true, "敵が出る場所": true,
-		"暗い場所": true, "レバーの壁": true, "鍵の壁": true,
+		"暗い場所": true, "レバーの壁": true, "鍵の壁": true, "ボス": true,
+	}
+
+	// requiredFields は、しかけごとの、空のままだと働かない欄。key は読み替えたあとの名札。
+	requiredFields = map[string]struct{ key, label string }{
+		"ドア": {"targetmap", "行き先マップ"}, rooftopDoorClass: {"targetmap", "行き先マップ"},
+		"鍵の壁": {"keys", "必要な鍵"}, "レバーの壁": {"lever", "レバーの名前"}, "レバー": {"id", "レバーの名前"},
+		"ブロック": {"id", "ブロックの名前"}, "ブロック置き場": {"id", "置き場の名前"}, "ブロック扉": {"spots", "置き場の名前"},
 	}
 )
 
-const maxBossID = len(Game{}.BossDefeatedFlags)
+// emptyRequiredField は、しかけobjの空のままだと働かない欄が空なら、その欄の名前を返す。
+func emptyRequiredField(obj TiledObject, p map[string]string) string {
+	if f, ok := requiredFields[obj.Class]; ok && len(splitKeyNames(p[f.key])) == 0 {
+		return f.label
+	}
+	return ""
+}
 
-// tmjRaw は TiledMap に無い、チェックだけに使う項目。
+// tmjRaw はファイルに書いてあるままのマップ(ゲームが読み替える前)のうち、
+// チェックに使う項目。
 type tmjRaw struct {
-	Orientation string     `json:"orientation"`
-	Infinite    bool       `json:"infinite"`
-	TileWidth   int        `json:"tilewidth"`
-	TileHeight  int        `json:"tileheight"`
-	Layers      []rawLayer `json:"layers"`
+	Orientation string          `json:"orientation"`
+	Infinite    bool            `json:"infinite"`
+	TileWidth   int             `json:"tilewidth"`
+	TileHeight  int             `json:"tileheight"`
+	Class       string          `json:"class"`
+	Properties  []TiledProperty `json:"properties"`
+	Layers      []rawLayer      `json:"layers"`
 }
 
 // rawLayer は、ゲームが使わない(無視してしまう)レイヤーの設定を調べるためのもの。
 type rawLayer struct {
-	Name      string     `json:"name"`
-	Class     string     `json:"class"`
-	Type      string     `json:"type"`
-	OffsetX   float64    `json:"offsetx"`
-	OffsetY   float64    `json:"offsety"`
-	ParallaxX *float64   `json:"parallaxx"`
-	ParallaxY *float64   `json:"parallaxy"`
-	TintColor string     `json:"tintcolor"`
-	Layers    []rawLayer `json:"layers"`
-	Objects   []struct {
-		ID       int     `json:"id"`
-		Template string  `json:"template"`
-		GID      int     `json:"gid"`
-		Rotation float64 `json:"rotation"`
-		Ellipse  bool    `json:"ellipse"`
+	Name       string          `json:"name"`
+	Class      string          `json:"class"`
+	Type       string          `json:"type"`
+	OffsetX    float64         `json:"offsetx"`
+	OffsetY    float64         `json:"offsety"`
+	ParallaxX  *float64        `json:"parallaxx"`
+	ParallaxY  *float64        `json:"parallaxy"`
+	TintColor  string          `json:"tintcolor"`
+	Properties []TiledProperty `json:"properties"`
+	Layers     []rawLayer      `json:"layers"`
+	Objects    []struct {
+		ID         int             `json:"id"`
+		Class      string          `json:"type"`
+		Template   string          `json:"template"`
+		GID        int             `json:"gid"`
+		Rotation   float64         `json:"rotation"`
+		Ellipse    bool            `json:"ellipse"`
+		Properties []TiledProperty `json:"properties"`
 	} `json:"objects"`
+}
+
+// unusedProps は、クラスの欄に無い(ゲームが読まない)プロパティの名前を返す。
+func unusedProps(class, useAs string, props []TiledProperty) []string {
+	c, _ := findTiledClass(class, useAs)
+	var names []string
+	for _, p := range props {
+		if _, ok := c.member(p.Name); !ok {
+			names = append(names, p.Name)
+		}
+	}
+	return names
 }
 
 // allRawLayers はグループの中も含めて全部のレイヤーを返す。
@@ -167,10 +175,16 @@ func checkMapSettings(c *mapChecker) {
 		if raw.Infinite {
 			c.add(mapPath, "無限マップになっています。マップのプロパティで「無限」のチェックを外してください")
 		}
-		if raw.TileWidth != 32 || raw.TileHeight != 32 {
-			c.add(mapPath, "タイルの大きさは 32×32 にしてください(今: %d×%d)", raw.TileWidth, raw.TileHeight)
+		if raw.TileWidth != mapFileTileSize || raw.TileHeight != mapFileTileSize {
+			c.add(mapPath, "マップのタイルの大きさは %d×%d にしてください(今: %d×%d)", mapFileTileSize, mapFileTileSize, raw.TileWidth, raw.TileHeight)
+		}
+		for _, name := range unusedProps(raw.Class, "map", raw.Properties) {
+			c.add(mapPath, "マップに、ゲームで使われないプロパティ %q があります。マップのクラスを「マップ設定」にして、出てくる欄(地名・曲・戦闘背景・入ると全回復・ゲームの最初のマップ)だけを使ってください", name)
 		}
 		for _, l := range allRawLayers(raw.Layers) {
+			for _, name := range unusedProps(l.Class, "layer", l.Properties) {
+				c.add(mapPath, "レイヤー%q に、ゲームで使われないプロパティ %q があります。要らなければ消してください(働きはクラスで選ぶ)", l.Name, name)
+			}
 			if l.Type == "imagelayer" {
 				c.add(mapPath, "画像レイヤー%q はゲームに表示されません。絵はタイルセットにしてタイルレイヤーに描いてください", l.Name)
 			}
@@ -184,6 +198,13 @@ func checkMapSettings(c *mapChecker) {
 				c.add(mapPath, "レイヤー%q に色合い(ティント)が付いています。ゲームでは使えないので外してください", l.Name)
 			}
 			for _, o := range l.Objects {
+				unused := unusedProps(o.Class, "object", o.Properties)
+				if _, known := findTiledClass(o.Class, "object"); !known && o.Class != "" && l.Class == eventsLayerClass {
+					unused = nil // クラスの名前のまちがいとして、下で出す
+				}
+				for _, name := range unused {
+					c.add(mapPath, "オブジェクト(id%d): ゲームで使われないプロパティ %q があります。要らなければ消してください(中身はクラスを選ぶと出る欄に書く)", o.ID, name)
+				}
 				if o.Rotation != 0 {
 					c.add(mapPath, "レイヤー%q のオブジェクト(id%d)が回転しています。ゲームでは回転しないので 0 に戻してください", l.Name, o.ID)
 				}
@@ -204,28 +225,15 @@ func checkMapSettings(c *mapChecker) {
 			c.add(mapPath, "読めません: %v", err)
 			continue
 		}
-		for _, p := range tmap.Properties {
-			name := strings.ToLower(p.Name)
-			if !knownMapProps[name] {
-				c.add(mapPath, "マップに、ゲームで使われないプロパティ %q があります。マップ設定の欄(地名・曲・戦闘背景・入ると全回復・ゲームの最初のマップ)だけを使ってください", p.Name)
-			}
-		}
 		if key, ok := tmap.mapBGMKey(); ok {
 			if _, found := bgmByKey[key]; !found {
 				c.add(mapPath, "マップ設定の「曲」%q という曲はありません。一覧から選び直してください", key)
 			}
 		}
-		if bg := mapPropString(tmap, "battlebg"); bg != "" {
-			if _, err := fs.Stat(embeddedAssets, "assets/images/battle/bg/"+bg+".png"); err != nil {
-				c.add(mapPath, "マップ設定の「戦闘背景」%q の画像 assets/images/battle/bg/%s.png がありません", bg, bg)
-			}
-		}
-		for _, p := range tmap.Properties {
-			if strings.EqualFold(p.Name, "autoheal") {
-				if _, ok := propBool(p.Value); !ok {
-					c.add(mapPath, "マップ設定の「入ると全回復」はチェックで選んでください(今: %v)", p.Value)
-				}
-			}
+		if bg, ok := tmap.mapBattleBgKey(); !ok {
+			c.add(mapPath, "「戦闘背景」が選ばれていません。「マップ」→「マップのプロパティ...」(クラスは「マップ設定」)の一覧から選んでください")
+		} else if _, err := fs.Stat(embeddedAssets, battleBgImagePath(bg)); err != nil {
+			c.add(mapPath, "マップ設定の「戦闘背景」%q の画像 %s がありません", bg, battleBgImagePath(bg))
 		}
 
 		players := 0
@@ -242,9 +250,12 @@ func checkMapSettings(c *mapChecker) {
 				players++
 			}
 			for _, o := range layer.Objects {
+				_, known := findTiledClass(o.Class, "object")
 				switch {
 				case isEventsLayer(layer) && o.Class == "":
 					c.add(mapPath, "しかけレイヤー%q の四角(id%d)にクラスが選ばれていません(このままでは何も起きません)。クラスを選ぶか、要らなければ消してください", layer.Name, o.ID)
+				case isEventsLayer(layer) && !known:
+					c.add(mapPath, "しかけレイヤー%q の四角(id%d)のクラス「%s」はありません(このままでは何も起きません)。クラスを一覧から選び直してください", layer.Name, o.ID, o.Class)
 				case isEventsLayer(layer) && o.Class == "着地点":
 					if o.Name == "" {
 						c.add(mapPath, "着地点(id%d)の「名前(Name)」が空です。ドアの「着地点」と同じ名前を書いてください", o.ID)
@@ -254,7 +265,7 @@ func checkMapSettings(c *mapChecker) {
 					c.add(mapPath, "しかけ「%s」(id%d)が通れないレイヤー%q に置いてあります。しかけはしかけレイヤーに置いてください", o.Class, o.ID, layer.Name)
 				case isEventsLayer(layer) && oneTileObjectClasses[o.Class] && !onOneTile(o, tmap):
 					c.add(mapPath, "「%s」(id%d)は1マスぴったり(%d×%dでマスの線に合わせる)で置いてください(今: x%v y%v 幅%v 高さ%v)。Tiledの「ビュー → スナップ → グリッドにスナップ」をオンにすると楽",
-						o.Class, o.ID, tmap.TileWidth, tmap.TileHeight, o.X, o.Y, o.Width, o.Height)
+						o.Class, o.ID, mapFileTileSize, mapFileTileSize, o.X/pixelArtScale, o.Y/pixelArtScale, o.Width/pixelArtScale, o.Height/pixelArtScale)
 				}
 				if len(o.Polygon) == 0 && (o.Width <= 0 || o.Height <= 0) {
 					switch {
@@ -269,17 +280,11 @@ func checkMapSettings(c *mapChecker) {
 				checkDuplicateObjects(c, mapPath, layer)
 			}
 			switch {
-			case layer.Type == "tilelayer":
-				for _, p := range layer.Properties {
-					if !knownTileLayerProp[strings.ToLower(p.Name)] {
-						c.add(mapPath, "タイルレイヤー%q に、ゲームで使われないプロパティ %q があります。要らなければ消してください(働きはクラスで選ぶ)", layer.Name, p.Name)
-					}
-				}
 			case layer.Type != "objectgroup":
 			case isEventsLayer(layer), isBlockingLayer(layer):
-			case layerFlag(layer, "passable"):
+			case hasFlag(layer.Properties, "passable"):
 				c.add(mapPath, "「%s」にできるのはタイルレイヤーだけです(オブジェクトレイヤー%q)。床や橋の絵を描いたタイルレイヤーに付けてください", passableLayerClass, layer.Name)
-			case layerFlag(layer, "depthsort"):
+			case hasFlag(layer.Properties, "depthsort"):
 				c.add(mapPath, "「%s」にできるのはタイルレイヤーだけです(オブジェクトレイヤー%q)。ロッカーの上の段などを描いたタイルレイヤーに付けてください", depthLayerClass, layer.Name)
 			case isPlayerLayer(layer):
 				if len(layer.Objects) > 0 {
@@ -305,9 +310,6 @@ func checkMapSettings(c *mapChecker) {
 // onOneTile は四角がちょうど1マスで、マスの線に合っているか。
 func onOneTile(o TiledObject, tmap TiledMap) bool {
 	tw, th := float64(tmap.TileWidth), float64(tmap.TileHeight)
-	if tw <= 0 || th <= 0 {
-		return true
-	}
 	return len(o.Polygon) == 0 && o.Width == tw && o.Height == th &&
 		math.Mod(o.X, tw) == 0 && math.Mod(o.Y, th) == 0
 }
@@ -341,15 +343,6 @@ func oldLayerNameClass(layer TiledLayer) string {
 	return ""
 }
 
-func mapPropString(tmap TiledMap, name string) string {
-	for _, p := range tmap.Properties {
-		if strings.EqualFold(p.Name, name) {
-			return fmt.Sprintf("%v", p.Value)
-		}
-	}
-	return ""
-}
-
 func checkMapObjects(c *mapChecker) {
 	// ゲーム本体の一覧(storyDialogues)は変えずに、ここだけで読む。
 	stories := readStoryDialogues("assets/dialogues")
@@ -365,9 +358,9 @@ func checkMapObjects(c *mapChecker) {
 	// 鍵と目的地はマップをまたいで対応するので、先に全部集める。
 	keyChests := map[string]bool{}
 	objectiveIDs := map[string]string{}
-	mapPaths, maps := loadMapsForCheck(c)
+	mapPaths, tiledMaps := loadMapsForCheck(c)
 	for _, mapPath := range mapPaths {
-		for _, p := range eventObjects(maps[mapPath].Layers) {
+		for _, p := range eventObjects(tiledMaps[mapPath].Layers) {
 			if isKeyChestObj(p) {
 				keyChests[strings.TrimPrefix(p["text"], chestKeyTextPrefix)] = true
 			}
@@ -379,7 +372,7 @@ func checkMapObjects(c *mapChecker) {
 	leverMaps := map[string][]string{}
 
 	for _, mapPath := range mapPaths {
-		tmap := maps[mapPath]
+		tmap := tiledMaps[mapPath]
 		errf := func(obj TiledObject, format string, args ...any) {
 			c.add(mapPath, "オブジェクト(id%d): %s", obj.ID, fmt.Sprintf(format, args...))
 		}
@@ -389,18 +382,13 @@ func checkMapObjects(c *mapChecker) {
 		var blockDoors []TiledObject
 
 		for obj, p := range eventObjects(tmap.Layers) {
-			for _, prop := range obj.Properties {
-				if !knownObjectProps[strings.ToLower(prop.Name)] {
-					errf(obj, "ゲームで使われないプロパティ %q があります。要らなければ消してください", prop.Name)
-				}
-			}
-			if !knownObjectTypes[p["type"]] {
-				errf(obj, "種類 %q というしかけはありません。クラスを一覧から選び直してください", p["type"])
+			if label := emptyRequiredField(obj, p); label != "" {
+				errf(obj, "「%s」の「%s」が空です(このままでは働きません)", obj.Class, label)
 			}
 			for _, name := range []string{"bossid", "requireboss"} {
 				if v, ok := p[name]; ok {
-					if n, ok := propInt(v); !ok || n < 1 || n > maxBossID {
-						errf(obj, "「%s」は 1〜%d から選んでください(今: %q)", objFieldLabel[name], maxBossID, v)
+					if n, ok := propInt(v); !ok || n < 1 || n > bossCount {
+						errf(obj, "「%s」は 1〜%d から選んでください(今: %q)", objFieldLabel[name], bossCount, v)
 					}
 				}
 			}
@@ -412,11 +400,6 @@ func checkMapObjects(c *mapChecker) {
 			if v, ok := p["objectiveorder"]; ok {
 				if _, ok := propInt(v); !ok {
 					errf(obj, "「目的地の順番」は数字にしてください(今: %q)", v)
-				}
-			}
-			if v, ok := p["oneway"]; ok {
-				if _, ok := propBool(v); !ok {
-					errf(obj, "「一度きり」はチェックで選んでください(今: %q)", v)
 				}
 			}
 			switch v := p["levermode"]; v {
@@ -432,6 +415,9 @@ func checkMapObjects(c *mapChecker) {
 			}
 
 			text := p["text"]
+			if id, ok := strings.CutPrefix(text, storyTextPrefix); ok && stories[id].First.Commands == nil {
+				errf(obj, "「会話データ」%q という会話がありません。go run ./tools/update scenario を打ってから一覧で選び直してください", id)
+			}
 			switch p["type"] {
 			case evTypeEvent:
 				switch {
@@ -445,12 +431,8 @@ func checkMapObjects(c *mapChecker) {
 					} else if !items[id] {
 						errf(obj, "「宝箱」の中身 %q というアイテムはありません。一覧から選び直してください", id)
 					}
-				case strings.HasPrefix(text, storyTextPrefix):
-					if id := strings.TrimPrefix(text, storyTextPrefix); stories[id].First.Commands == nil {
-						errf(obj, "「会話データ」%q という会話がありません。go run ./tools/update を打ってから一覧で選び直してください", id)
-					}
-				case isLeverControlledWallObj(p):
-					// レバーとのつながりは checkMapLeverObjects が見る。
+				case strings.HasPrefix(text, storyTextPrefix): // 上で見た
+				case isLeverControlledWallObj(p): // レバーとのつながりは checkMapLeverObjects が見る
 				case isWallObj(p):
 					for _, key := range splitKeyNames(p["keys"]) {
 						if !keyChests[key] {
@@ -458,39 +440,25 @@ func checkMapObjects(c *mapChecker) {
 						}
 					}
 				case isLeverObj(p):
-					if p["id"] == "" {
-						errf(obj, "「レバー」の「レバーの名前」が空です")
-					}
 					leverIDs[p["id"]]++
 				case isBlockObj(p):
-					if p["id"] == "" {
-						errf(obj, "「ブロック」の「ブロックの名前」が空です(空だとブロックが出ません)")
-					}
 					blockIDs[p["id"]] = true
 				case isBlockSpotObj(p):
-					if p["id"] == "" {
-						errf(obj, "「ブロック置き場」の「置き場の名前」が空です")
-					}
 					spotIDs[p["id"]] = true
 				case isBlockDoorObj(p):
 					blockDoors = append(blockDoors, obj)
 				case strings.HasPrefix(text, "event_"):
 					errf(obj, "セリフ %q は、ゲームの決まった言葉(event_〜)の書き間違いのようです。ふつうのセリフなら event_ で始めないでください", text)
 				}
-			case "trigger":
+			case evTypeTrigger:
 				if _, err := parseRoute(p["route"]); err != "" {
 					errf(obj, "「歩く道順」%q: %s", p["route"], err)
 				}
-				if after, ok := strings.CutPrefix(text, storyTextPrefix); ok {
-					if id := after; stories[id].First.Commands == nil {
-						errf(obj, "「会話データ」%q という会話がありません。go run ./tools/update を打ってから一覧で選び直してください", id)
-					}
-				}
-			case "boss":
+			case evTypeBoss:
 				if _, ok := p["bossid"]; !ok {
 					errf(obj, "「ボス」の「ボス番号」が選ばれていません(このままではボスが出ません)")
 				}
-			case "enemy":
+			case evTypeEnemy:
 				names := splitKeyNames(text)
 				if len(names) == 0 {
 					errf(obj, "「敵が出る場所」の「出る敵」が選ばれていません")
@@ -501,8 +469,8 @@ func checkMapObjects(c *mapChecker) {
 					}
 				}
 				if v, ok := p["maxcount"]; ok {
-					if n, ok := propInt(v); !ok || n < 1 || n > 4 {
-						errf(obj, "「一度に出る最大数」は 1〜4 にしてください(今: %q)", v)
+					if n, ok := propInt(v); !ok || n < 1 || n > maxEnemies {
+						errf(obj, "「一度に出る最大数」は 1〜%d にしてください(今: %q)", maxEnemies, v)
 					}
 				}
 				if v, ok := p["rate"]; ok {
@@ -523,11 +491,7 @@ func checkMapObjects(c *mapChecker) {
 			leverMaps[id] = append(leverMaps[id], mapPath)
 		}
 		for _, door := range blockDoors {
-			spots := splitKeyNames(objProps(door)["spots"])
-			if len(spots) == 0 {
-				c.add(mapPath, "オブジェクト(id%d): 「ブロック扉」の「置き場の名前」が空です(このままだと開きません)", door.ID)
-			}
-			for _, s := range spots {
+			for _, s := range splitKeyNames(objProps(door)["spots"]) {
 				if !spotIDs[s] {
 					c.add(mapPath, "オブジェクト(id%d): 「ブロック扉」の置き場の名前 %q の「ブロック置き場」がありません", door.ID, s)
 				}
@@ -538,12 +502,7 @@ func checkMapObjects(c *mapChecker) {
 		}
 	}
 
-	ids := make([]string, 0, len(leverMaps))
-	for id := range leverMaps {
-		ids = append(ids, id)
-	}
-	sort.Strings(ids)
-	for _, id := range ids {
+	for _, id := range slices.Sorted(maps.Keys(leverMaps)) {
 		if ms := leverMaps[id]; len(ms) > 1 {
 			for _, m := range ms {
 				c.add(m, "「レバーの名前」%q が、ほかのマップでも使われています(%s)。片方を上げるともう片方も上がってしまうので、全部のマップで別々の名前にしてください", id, strings.Join(ms, "・"))
@@ -564,8 +523,7 @@ func checkLeverWallsHaveOpenTiles(c *mapChecker) {
 				leverLayers = append(leverLayers, l)
 			}
 		}
-		tw, th := tmap.TileWidth, tmap.TileHeight
-		if tw == 0 || th == 0 {
+		if tmap.TileWidth == 0 || tmap.TileHeight == 0 {
 			continue
 		}
 		for obj, p := range eventObjects(tmap.Layers) {
@@ -573,17 +531,11 @@ func checkLeverWallsHaveOpenTiles(c *mapChecker) {
 				continue
 			}
 			missing := 0
-			for cy := int(obj.Y) / th; cy*th < int(obj.Y+obj.Height); cy++ {
-				for cx := int(obj.X) / tw; cx*tw < int(obj.X+obj.Width); cx++ {
+			x0, y0, x1, y1 := tmap.objCellRange(obj)
+			for cy := y0; cy < y1; cy++ {
+				for cx := x0; cx < x1; cx++ {
 					i := cy*tmap.Width + cx
-					drawn := false
-					for _, l := range leverLayers {
-						if i >= 0 && i < len(l.Data) && l.Data[i] != 0 {
-							drawn = true
-							break
-						}
-					}
-					if !drawn {
+					if !slices.ContainsFunc(leverLayers, func(l TiledLayer) bool { return i < len(l.Data) && l.Data[i] != 0 }) {
 						missing++
 					}
 				}
@@ -610,10 +562,10 @@ func checkMapTilesets(c *mapChecker) {
 			} else if !strings.HasPrefix(ts.source, "assets/tilesets/") {
 				c.add(mapPath, "タイルセットは assets/tilesets/ に置いてください: %s", ts.source)
 			}
-			for _, other := range tmap.tilesets[i+1:] {
-				if ts.firstGID < other.firstGID+other.def.TileCount && other.firstGID < ts.firstGID+ts.def.TileCount {
-					c.add(mapPath, "タイルセット %s と %s の番号(firstgid)が重なっています", ts.source, other.source)
-				}
+			// タイルが増えて重なっただけなら読み込むときに直る(renumberTilesets)。
+			// 小さい順でないと、どちらのタイルか決められない。
+			if i > 0 && tmap.Tilesets[i].FirstGID <= tmap.Tilesets[i-1].FirstGID {
+				c.add(mapPath, "タイルセット %s と %s の番号(firstgid)が小さい順になっていません", tmap.tilesets[i-1].source, ts.source)
 			}
 		}
 		for _, layer := range tmap.Layers {
@@ -635,6 +587,7 @@ func checkMapTilesets(c *mapChecker) {
 // assets/tilesets の全タイルセットが、assets内の画像を指し、画像の実際の
 // 大きさと.tsxの記述が一致していること。画像の横幅が変わるとタイル番号が
 // ずれて全マップが崩れるので、Tiledで開き直して保存するまでここで止める。
+// タイルは等倍(16×16)で保存し、ゲームがpixelArtScale倍に描く。
 func checkTilesetFiles(c *mapChecker) {
 	paths, _ := fs.Glob(embeddedAssets, "assets/tilesets/*")
 	if len(paths) == 0 {
@@ -674,6 +627,9 @@ func checkTilesetFiles(c *mapChecker) {
 			c.add(p, "画像 %s の大きさが %dx%d に変わっています(.tsxは%dx%d)。Tiledでタイルセットを開いて保存し直し、タイル番号がずれていないか確かめてください",
 				img, cfg.Width, cfg.Height, def.ImageWidth, def.ImageHeight)
 		}
+		if size := mapFileTileSize; def.TileWidth != size || def.TileHeight != size {
+			c.add(p, "タイルの大きさは %d×%d にしてください(今: %d×%d)。タイル画像は等倍で保存し、ゲームが%d倍に描きます", size, size, def.TileWidth, def.TileHeight, pixelArtScale)
+		}
 		if def.TileWidth <= 0 || def.TileHeight <= 0 || def.Columns <= 0 {
 			c.add(p, "タイルの大きさ・列数が不正です")
 			continue
@@ -700,7 +656,7 @@ func checkTilesetFiles(c *mapChecker) {
 // 同じ名前の着地点が行き先にあること。また、assets/maps のどのマップも開始
 // マップからワープでたどれること(たどれないマップは目的地案内やドアの
 // 経路探索の対象に入らない)。綴りミスはゲーム中ではエラーにならず
-// 既定の座標に飛ぶだけなので、ここで止める。
+// ドアが開かないだけなので、ここで止める。
 func checkMapWarps(c *mapChecker) {
 	mapPaths, maps := loadMapsForCheck(c)
 	spawnNames := map[string]map[string]bool{}
@@ -747,9 +703,8 @@ func checkMapWarps(c *mapChecker) {
 	}
 }
 
-// leverプロパティを持つオブジェクトは、壁(type=event, text=event_wall)か
-// 暗闇(type=darkness)でないとゲームに無視される。参照するレバーも同じマップに
-// あること。leveropenレイヤーのタイルはレバー壁の範囲に置くこと(範囲外は
+// 「レバーの壁」と「暗い場所」が使うレバーが、同じマップにあること。
+// 「レバーで出るレイヤー」の絵は「レバーの壁」の範囲に置くこと(範囲の外は
 // 一生表示されない)。どれもゲーム中はエラーにならず何も起きないだけなので、
 // ここで止める。
 func checkMapLeverObjects(c *mapChecker) {
@@ -767,20 +722,17 @@ func checkMapLeverObjects(c *mapChecker) {
 			if lever == "" {
 				continue
 			}
-			if !isWallObj(p) && p["type"] != "darkness" {
-				c.add(mapPath, "オブジェクト(id%d)に lever がありますが、ほかの種類(type/text)になっているため壁になりません。レバー壁なら type と text を消すか type=event, text=event_wall にしてください", obj.ID)
-			}
 			if !levers[lever] {
-				c.add(mapPath, "「レバーの壁」(id%d)のレバーの名前 %q の「レバー」が、このマップにありません", obj.ID, lever)
+				c.add(mapPath, "「%s」(id%d)のレバーの名前 %q の「レバー」が、このマップにありません", obj.Class, obj.ID, lever)
 			}
 		}
 		for _, layer := range tmap.Layers {
-			if layer.Type != "tilelayer" || !isLeverOpenLayer(layer) {
+			if !isLeverOpenLayer(layer) {
 				continue
 			}
 			n := 0
 			for i, id := range layer.Data {
-				if id != 0 && (i >= len(tmap.leverCellLevers) || tmap.leverCellLevers[i] == "") {
+				if id != 0 && tmap.leverCellLevers[i] == "" {
 					n++
 				}
 			}
@@ -795,10 +747,8 @@ func checkMapLeverObjects(c *mapChecker) {
 func startMapCandidates(mapPaths []string, maps map[string]TiledMap) []string {
 	var starts []string
 	for _, mapPath := range mapPaths {
-		for _, p := range maps[mapPath].Properties {
-			if b, _ := propBool(p.Value); b && strings.EqualFold(p.Name, "startmap") {
-				starts = append(starts, mapPath)
-			}
+		if hasFlag(maps[mapPath].Properties, "startmap") {
+			starts = append(starts, mapPath)
 		}
 	}
 	return starts
@@ -816,9 +766,7 @@ func checkStartMap(c *mapChecker) {
 	start := starts[0]
 	hasStartPoint := false
 	for obj := range eventObjects(maps[start].Layers) {
-		if obj.Name == "start_point" {
-			hasStartPoint = true
-		}
+		hasStartPoint = hasStartPoint || obj.Name == "start_point"
 	}
 	if !hasStartPoint {
 		c.add(start, "ゲームの最初のマップには、名前が start_point の着地点を置いてください(ニューゲームでそこから始まる)")

@@ -10,7 +10,7 @@ func TestMoveLogCursorScrollsToOldestEntry(t *testing.T) {
 	scene.logScroll.jumpTo(scene.maxLogScroll())
 
 	for ticks := 1; ticks <= 100; ticks++ {
-		if repeatFires(ticks, menuRepeatDelayTicks, menuRepeatEvery) {
+		if repeatFires(ticks, menuRepeatEvery) {
 			scene.moveLogCursor(-1)
 		}
 	}

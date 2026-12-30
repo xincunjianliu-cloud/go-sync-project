@@ -150,14 +150,14 @@ func TestStatusValueFitsBlock(t *testing.T) {
 // 会話の右上の「オート」「ログ」「スキップ」は、となりのアイコンにも画面の端にも付かない。
 func TestMessageControlLabelsFit(t *testing.T) {
 	g := gameWithFont(t)
-	for i, label := range []string{"オート", "ログ", "スキップ"} {
+	for i, c := range messageControls {
 		limit := float64(gameWidth)
-		if i+1 < len(ctrlIconX) {
-			limit = ctrlIconXAt(i+1) - ctrlIconR
+		if i+1 < len(messageControls) {
+			limit = messageControls[i+1].x - ctrlIconR
 		}
-		right := ctrlIconXAt(i) + ctrlIconR + ctrlIconLabelGap + text.Advance(label, g.FontFace(ctrlLabelFontSize))
+		right := c.x + ctrlIconR + ctrlIconLabelGap + text.Advance(c.label, g.FontFace(ctrlLabelFontSize))
 		if right > limit-8 {
-			t.Errorf("「%s」の右端%.0fが%.0fに近すぎる", label, right, limit)
+			t.Errorf("「%s」の右端%.0fが%.0fに近すぎる", c.label, right, limit)
 		}
 	}
 }
@@ -174,7 +174,7 @@ func TestSaveSlotTextFits(t *testing.T) {
 // 戦闘のアイテム一覧で、名前も個数も箱に収まり、スクロールバーに重ならない。
 func TestBattleItemRowsFit(t *testing.T) {
 	g := gameWithFont(t)
-	face := g.FontFace(battleSubItemFontSize)
+	face := g.FontFace(battleListFontSize)
 	countFace := g.FontFace(battleSubItemCountFontSize)
 	for _, itemCount := range []int{1, 20} {
 		for _, i := range []int{0, 1} {
@@ -211,8 +211,9 @@ func TestBattleItemRowsFit(t *testing.T) {
 	}
 	// 戦闘後の獲得アイテムでは、2桁の個数に重ならない。
 	longest := strings.Repeat("絆", statsheet.ItemNameMaxLen)
+	const gap = 2.0 // 名前と個数の間
 	result := g.FontFace(resultItemsFontSize)
-	if right := resultItemsNameX + text.Advance(longest, result); right > resultItemsCountX-text.Advance("x99", result)-battleSubItemCountGap {
+	if right := resultItemsNameX + text.Advance(longest, result); right > resultItemsCountX-text.Advance("x99", result)-gap {
 		t.Errorf("獲得アイテムで%d文字の名前が個数に重なる(名前の右端%.1f)", statsheet.ItemNameMaxLen, right)
 	}
 	for _, def := range ItemDatabase {
@@ -229,10 +230,10 @@ func TestMessageTextFits(t *testing.T) {
 	nameFace := g.FontFace(msgNameFontSize)
 	m := face.Metrics()
 	lineH := m.HAscent + m.HDescent
-	if bottom := msgTextStartYRatio*float64(gameHeight) + msgMaxLines*lineH + (msgMaxLines-1)*msgLineSpacingExtra; bottom > msgArrowYRatio*float64(gameHeight) {
+	if bottom := msgTextStartY + msgMaxLines*lineH + (msgMaxLines-1)*msgLineSpacingExtra; bottom > msgArrowY {
 		t.Errorf("最後の行の下端%.0fが「▼」に重なる", bottom)
 	}
-	if nameBottom := msgNameYRatio*float64(gameHeight) + lineH; nameBottom > msgTextStartYRatio*float64(gameHeight) {
+	if nameBottom := msgNameY + lineH; nameBottom > msgTextStartY {
 		t.Errorf("名前の下端%.0fが本文に重なる", nameBottom)
 	}
 
@@ -256,10 +257,11 @@ func TestMessageTextFits(t *testing.T) {
 					t.Errorf("%s: 折り返すと%d行になり、最後まで表示されない: %q", where, len(lines), str)
 				}
 				for _, line := range lines {
-					if right := msgTextStartXRatio*float64(gameWidth) + text.Advance(line, face); right > float64(gameWidth)-8 {
+					if right := msgTextStartX + text.Advance(line, face); right > float64(gameWidth)-8 {
 						t.Errorf("%s: 右端%.0fが画面の端に近すぎる: %q", where, right, line)
 					}
 				}
+				checkLogEntryFits(t, where, str, g.FontFace(logTextFontSize))
 			}
 			for _, e := range v {
 				walk(e, where)
@@ -278,5 +280,28 @@ func TestMessageTextFits(t *testing.T) {
 			t.Fatal(err)
 		}
 		walk(v, p)
+	}
+}
+
+// checkLogEntryFits は、会話の文章がログの箱に最後まで入り、ななめの右端から
+// はみ出さないことを確かめる。箱(log_entry_box.png)の白い所の右端は、y=25で
+// x=537、y=85でx=463。
+func checkLogEntryFits(t *testing.T, where, str string, face text.Face) {
+	t.Helper()
+	const boxBottom = 87.0
+	m := face.Metrics()
+	lines := logEntryLines(str, face)
+	if got, want := strings.Join(lines, ""), strings.ReplaceAll(str, "\n", ""); got != want {
+		t.Errorf("%s: ログに最後まで表示されない: %q", where, got)
+	}
+	for i, line := range lines {
+		bottom := logTextOffsetY + float64(i)*logLineHeight(len(lines)) + m.HAscent + m.HDescent
+		if bottom > boxBottom {
+			t.Errorf("%s: ログの%d行目の下端%.0fが箱からはみ出す", where, i+1, bottom)
+		}
+		edge := 537 - (bottom-25)*(537-463)/(85-25)
+		if right := logTextOffsetX + text.Advance(line, face); right > edge {
+			t.Errorf("%s: ログの%d行目の右端%.0fが箱(%.0f)からはみ出す: %q", where, i+1, right, edge, line)
+		}
 	}
 }

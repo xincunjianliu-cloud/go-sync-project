@@ -38,7 +38,7 @@ func TestBattleSkillRowsFit(t *testing.T) {
 
 		// 名前は、いちばん長い技でも▲を押せる範囲の手前で終わる(箱の中にも収まる)。
 		nameX, nameY := battleListNamePoint(cell)
-		nameFace := g.FontFace(battleSubSkillFontSize)
+		nameFace := g.FontFace(battleListFontSize)
 		longest := 0.0
 		for p := range partySize {
 			for _, sk := range g.CharacterSkills(p) {
@@ -65,9 +65,9 @@ func TestBattleSkillRowsFit(t *testing.T) {
 
 		// 「Lv3」は数字の場所の幅に収まり、右端は箱の中。▲▼の三角は箱の枠の内側で、
 		// 「Lv3」の文字にくっつかない。
-		lvW := text.Advance(skillLvText(maxSkillLevel), g.FontFace(battleSubLevelFontSize))
+		lvW := text.Advance(skillLvText(MaxSkillLevel), g.FontFace(battleSubLevelFontSize))
 		if lvW > battleSkillLvHalfW*2 || cx+lvW/2 > inner {
-			t.Errorf("「%s」(幅%.0f)が数字の場所(幅%.0f)か箱(右端%.0f)からはみ出す", skillLvText(maxSkillLevel), lvW, battleSkillLvHalfW*2, inner)
+			t.Errorf("「%s」(幅%.0f)が数字の場所(幅%.0f)か箱(右端%.0f)からはみ出す", skillLvText(MaxSkillLevel), lvW, battleSkillLvHalfW*2, inner)
 		}
 		if spin.y < innerTop+2 || spin.y+spin.h > innerBottom-2 {
 			t.Errorf("▲▼(%.0f〜%.0f)が箱の枠(%.0f〜%.0f)にかかる", spin.y, spin.y+spin.h, innerTop, innerBottom)
@@ -91,7 +91,7 @@ func TestBattleSkillRowsFit(t *testing.T) {
 		if up.y+up.h > down.y {
 			t.Errorf("▲%vと▼%vの押せる範囲が重なる", up, down)
 		}
-		if top := nameY - battleSubSkillFontSize/2; top < box.y {
+		if top := nameY - battleListFontSize/2; top < box.y {
 			t.Errorf("名前の上端%.0fが箱(%.0f)から出る", top, box.y)
 		}
 		if cell.y < 0 || cell.y+cell.h > gameHeight || cell.x+cell.w > gameWidth {
@@ -105,10 +105,10 @@ func TestBattleSubListShowsSixCells(t *testing.T) {
 	if got := battleSubGrid.visibleLines(6); got != 3 || battleSubGrid.lines(6) != 3 {
 		t.Errorf("6個の一覧の見える段 = %d, want 3", got)
 	}
-	if _, _, _, _, _, ok := battleSubGrid.scrollBar(6, 0); ok {
+	if battleSubGrid.scrollBar(6) != (scrollBar{}) {
 		t.Error("6個の一覧にスクロールバーが出る")
 	}
-	if _, _, _, _, _, ok := battleSubGrid.scrollBar(7, 0); !ok {
+	if battleSubGrid.scrollBar(7) == (scrollBar{}) {
 		t.Error("7個の一覧にスクロールバーが出ない")
 	}
 
@@ -133,10 +133,9 @@ func TestBattleSubListShowsSixCells(t *testing.T) {
 func TestBattleSkillLevelSpinnerTap(t *testing.T) {
 	s := skillTestScene(t)
 	g := s.game
-	skills := g.CharacterSkills(0)
 	count := s.battleSkillRowCount(0)
 	i3, _ := g.SkillAtDisplayRow(0, 3)
-	g.PlayerSkillLv[0][i3] = maxSkillLevel
+	g.PlayerSkillLv[0][i3] = MaxSkillLevel
 	s.skillIndex = i3
 	_, _, up, down := s.skillLevelSpinner(3)
 	mid := func(r tapRect) touchPoint { return touchPoint{r.x + r.w/2, r.y + r.h/2} }
@@ -149,11 +148,11 @@ func TestBattleSkillLevelSpinnerTap(t *testing.T) {
 		{"Lv1で▲", 1, mid(up), 2},
 		{"Lv2で▲", 2, mid(up), 3},
 		{"Lv2で▼", 2, mid(down), 1},
-		{"いちばん上で▲", maxSkillLevel, mid(up), maxSkillLevel},
+		{"いちばん上で▲", MaxSkillLevel, mid(up), MaxSkillLevel},
 		{"Lv1で▼", 1, mid(down), 1},
 	} {
 		s.skillLevelCursors[0][i3] = c.cur
-		if lv, ok := s.skillLevelTapped(0, skills, c.pt); !ok || lv != c.wantLv {
+		if lv, ok := s.skillLevelTapped(0, c.pt); !ok || lv != c.wantLv {
 			t.Errorf("%s = Lv%d(%v), want Lv%d", c.name, lv, ok, c.wantLv)
 		}
 	}
@@ -161,7 +160,7 @@ func TestBattleSkillLevelSpinnerTap(t *testing.T) {
 	// 選んでいないときに同じ所を押しても、▲▼ではない(マスを押して選ぶだけ)。
 	s.skillIndex, _ = g.SkillAtDisplayRow(0, 0)
 	for _, pt := range []touchPoint{mid(up), mid(down)} {
-		if _, ok := s.skillLevelTapped(0, skills, pt); ok {
+		if _, ok := s.skillLevelTapped(0, pt); ok {
 			t.Error("選んでいないスキルに▲▼がある")
 		}
 		if row, ok := battleSubGrid.indexAt(count, 0, pt); !ok || row != 3 {
@@ -175,7 +174,7 @@ func TestBattleSkillLevelSpinnerTap(t *testing.T) {
 	s.skillIndex = i4
 	_, _, up, _ = s.skillLevelSpinner(4)
 	pt := mid(up)
-	if _, ok := s.skillLevelTapped(0, skills, pt); ok {
+	if _, ok := s.skillLevelTapped(0, pt); ok {
 		t.Error("強化していないスキルに▲▼がある")
 	}
 	if row, ok := battleSubGrid.indexAt(count, 0, pt); !ok || row != 4 {
@@ -194,10 +193,7 @@ func TestBattleCommandKeyHintSize(t *testing.T) {
 // スクロールしない一覧は、その列をあけない(窓の左右の余白がそろう)。
 func TestBattleSubScrollBarInSideColumn(t *testing.T) {
 	const count = 20
-	barX, _, _, _, _, ok := battleSubGrid.scrollBar(count, 0)
-	if !ok {
-		t.Fatal("スクロールバーが出ない")
-	}
+	barX := battleSubGrid.scrollBar(count).x
 	if countRight := battleRowCountRight(battleSubGrid.cellAt(count, 1, 0)); barX-countRight < 16 {
 		t.Errorf("個数の右端%.0fとスクロールバー%.0fの間が狭い", countRight, barX)
 	}
@@ -209,12 +205,8 @@ func TestBattleSubScrollBarInSideColumn(t *testing.T) {
 	if box := battleRowBoxRect(battleSubGrid.cellAt(count, 1, 0)); barX-(box.x+box.w) < 8 {
 		t.Errorf("箱の右端%.0fとスクロールバー%.0fの間が狭い", box.x+box.w, barX)
 	}
-	panel := battleSubWindowRect()
-	if barX+scrollBarTrackWidth > panel.x+panel.w {
-		t.Errorf("スクロールバー%.0fが枠の右端%.0fからはみ出す", barX+scrollBarTrackWidth, panel.x+panel.w)
-	}
-	if panel.x+panel.w > gameWidth {
-		t.Errorf("枠の右端%.0fが画面から出る", panel.x+panel.w)
+	if barX+scrollBarW > win.x+win.w {
+		t.Errorf("スクロールバー%.0fが窓の右端%.0fからはみ出す", barX+scrollBarW, win.x+win.w)
 	}
 }
 
@@ -231,8 +223,9 @@ func TestBattleSubWindowAboveCommands(t *testing.T) {
 	if win.y+win.h > cmd.y {
 		t.Errorf("窓%vがコマンド%vに重なる", win, cmd)
 	}
-	if win.y < trackY+iconSize {
-		t.Errorf("窓の上端%.0fが行動順の並び(%.0fまで)にかかる", win.y, trackY+iconSize)
+	// ゴールに着いたアイコンは1.5倍になる。
+	if bottom := trackCenterY + iconSize*1.5/2; win.y < bottom {
+		t.Errorf("窓の上端%.0fが行動順の並び(%.0fまで)にかかる", win.y, bottom)
 	}
 	if cmd.y+cmd.h > gameHeight || win.x+win.w > gameWidth {
 		t.Errorf("コマンド%vか窓%vが画面から出る", cmd, win)
@@ -257,22 +250,27 @@ func TestBattleStatusLeftOfPanel(t *testing.T) {
 		t.Errorf("4桁のHPの右端%.0fがバー(%v)からはみ出す", right, battleStatusBlockW)
 	}
 	// 名前の横の強化・弱体のアイコンは、全部並んでも隣の人の名前にかからない。
-	iconW := 24.0 * statIconH / 25.0
-	if right := statIconOffsetX + float64(len(statIconOrder))*(iconW+statIconGapX); right > battleStatusBlockW+battleStatusBlockGap {
+	if right := statIconOffsetX + float64(len(statIconOrder))*statIconW; right > battleStatusBlockW+battleStatusBlockGap {
 		t.Errorf("全部のアイコンの右端%.0fが隣の名前(%v)にかかる", right, battleStatusBlockW+battleStatusBlockGap)
+	}
+	// いちばん下の敵(ボスも同じ)の足元のアイコンとも、上下にくっつかない。
+	feet := partyBaseY + float64(partySize-1)*partyStepY + spriteFrameH
+	if enemyBottom, partyTop := feet+enemyStatIconGap+statIconH, partyNameBaseY+statIconOffsetY; partyTop-enemyBottom < 3 {
+		t.Errorf("敵のアイコンの下端%.0fと味方のアイコンの上端%.0fが近すぎる", enemyBottom, partyTop)
 	}
 	// アイコンは自分の名前(縁取り1px込み)にもかからない。
 	for _, n := range PlayerNames {
-		if w := text.Advance(n, g.FontFace(battlePartyNameFontSize)); partyNameOffsetX+w > statIconOffsetX {
-			t.Errorf("名前「%s」の右端%.0fがアイコン(%v)にかかる", n, partyNameOffsetX+w, statIconOffsetX)
+		if w := text.Advance(n, g.FontFace(battlePartyNameFontSize)); w > statIconOffsetX {
+			t.Errorf("名前「%s」の右端%.0fがアイコン(%v)にかかる", n, w, statIconOffsetX)
 		}
 	}
 
 	face := g.FontFace(descFontSize)
 	var descs []string
-	descs = append(descs, commandDescriptions[:]...)
-	descs = append(descs, itemButtonDescription, rewindDescription, waitAttack.Description)
-	for _, set := range [][]SkillDef{Player1Skills, Player2Skills, Player3Skills, Player4Skills} {
+	for _, cmd := range (&BattleScene{gaugeUnlocked: true}).battleCommandList() {
+		descs = append(descs, battleCommandDescription(cmd))
+	}
+	for _, set := range characterSkillSets {
 		for _, sk := range set {
 			for _, l := range sk.Levels {
 				descs = append(descs, l.Description)

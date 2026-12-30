@@ -2,6 +2,7 @@ package main
 
 import (
 	"image/color"
+	"slices"
 
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/inpututil"
@@ -68,17 +69,7 @@ func (s *BattleScene) updateAutoBattleToggle() bool {
 	if !s.autoBattleAvailable() || s.balance.simulating() {
 		return false
 	}
-	pressed := isAutoBattleKeyPressed()
-	if !pressed {
-		r := autoBattleButtonRect()
-		for _, p := range justPressedTouchPoints() {
-			if r.contains(p) {
-				pressed = true
-				break
-			}
-		}
-	}
-	if !pressed {
+	if !isAutoBattleKeyPressed() && !slices.ContainsFunc(justPressedTouchPoints(), autoBattleButtonRect().contains) {
 		return false
 	}
 	s.game.BattleAuto = !s.game.BattleAuto
@@ -95,10 +86,8 @@ func (s *BattleScene) updateAutoBattleToggle() bool {
 func (s *BattleScene) startAutoBattle() {
 	// 連携の待機はやめる(オートでは、たいきで全員がそろうことはない)。
 	// 待機していた人は番が来ているので、すぐオートで動く。
-	for i := range partySize {
-		s.waitStance[i] = false
-	}
-	s.waitOrder = s.waitOrder[:0]
+	s.waitStance = [partySize]bool{}
+	s.waitOrder = nil
 	s.pendingSynergy = false
 
 	// スキル・アイテムの窓や、相手を選んでいるところなら、コマンドに戻す
@@ -141,11 +130,10 @@ func (s *BattleScene) updateAutoBattleGuard() {
 		s.autoGuardArmed = false
 		s.game.Audio.PlaySEByKey("cancel")
 		if s.game.PlayerHP[i] <= 0 {
-			s.battleLog = "味方が倒れたためオートを解除した"
+			s.showBattleLog("味方が倒れたためオートを解除した", battleLogDuration)
 		} else {
-			s.battleLog = "味方のHPが減ったためオートを解除した"
+			s.showBattleLog("味方のHPが減ったためオートを解除した", battleLogDuration)
 		}
-		s.battleLogTimer = battleLogDuration
 		return
 	}
 }
@@ -153,16 +141,9 @@ func (s *BattleScene) updateAutoBattleGuard() {
 // runAutoAttack は、番が来た味方に、オートの「たたかう」を出させる。
 func (s *BattleScene) runAutoAttack() {
 	p := s.waitingActor
-	if p < 0 || p >= partySize {
-		s.battlePhase = phaseATB
-		s.waitingActor = -1
-		return
-	}
 	s.pendingSkill = 0
 	s.pendingSynergy = false
-	s.targetIndex = firstValidTarget(s.lastEnemyTarget[p], len(s.enemies), func(i int) bool {
-		return s.enemies[i].HP > 0
-	})
+	s.targetIndex = s.livingEnemyTarget(s.lastEnemyTarget[p])
 	s.lastEnemyTarget[p] = s.targetIndex
 	s.executeNormalAttack(p)
 }
@@ -177,18 +158,20 @@ func (s *BattleScene) drawAutoBattleButton(screen *ebiten.Image) {
 	cell := autoBattleButtonRect()
 	// drawBattleRowBoxはマスの内側に箱を描くので、その分だけ広げて渡す。
 	cell = tapRect{x: cell.x - battleCellInset, y: cell.y - battleCellInset, w: cell.w + battleCellInset*2, h: cell.h + battleCellInset*2}
-	box := drawBattleRowBox(screen, cell, on)
-	col := keyHintColor(on, true)
-	cy := box.y + box.h/2
+	drawCached(screen, drawSlot{name: "オートのボタン"}, cell, [2]bool{on, s.game.MobileMode}, func(dst *ebiten.Image) {
+		box := drawBattleRowBox(dst, cell, on)
+		col := keyHintColor(on, true)
+		cy := box.y + box.h/2
 
-	iconCX := box.x + box.w - autoBattleIconInset - autoBattleIconR
-	drawAutoBattleIcon(screen, iconCX, cy, autoBattleIconR, on, col)
+		iconCX := box.x + box.w - autoBattleIconInset - autoBattleIconR
+		drawAutoBattleIcon(dst, iconCX, cy, autoBattleIconR, on, col)
 
-	// [O] オート は、箱の左端から▶・‖の左までの真ん中に置く。
-	areaRight := iconCX - autoBattleIconR
-	w := keyedLabelWidth(s.game, autoBattleKeyLabel, autoBattleKeyFontSize, "オート", autoBattleFontSize, true)
-	left := box.x + (areaRight-box.x-w)/2
-	drawKeyedLabel(screen, s.game, autoBattleKeyLabel, autoBattleKeyFontSize, "オート", autoBattleFontSize, left, cy, col, true)
+		// [O] オート は、箱の左端から▶・‖の左までの真ん中に置く。
+		areaRight := iconCX - autoBattleIconR
+		w := keyedLabelWidth(s.game, autoBattleKeyLabel, autoBattleKeyFontSize, "オート", autoBattleFontSize, true)
+		left := box.x + (areaRight-box.x-w)/2
+		drawKeyedLabel(dst, s.game, autoBattleKeyLabel, autoBattleKeyFontSize, "オート", autoBattleFontSize, left, cy, col, true)
+	})
 }
 
 // drawAutoBattleIcon は、OFFなら▶、ONなら‖を色colで描く(会話のオートの

@@ -23,12 +23,7 @@ func (s *BattleScene) aliveEnemyIndices() []int {
 }
 
 func (s *BattleScene) allEnemiesDead() bool {
-	for i := range s.enemies {
-		if s.enemies[i].HP > 0 {
-			return false
-		}
-	}
-	return true
+	return len(s.aliveEnemyIndices()) == 0
 }
 
 func (s *BattleScene) allEnemyDeathAnimDone() bool {
@@ -40,16 +35,11 @@ func (s *BattleScene) allEnemyDeathAnimDone() bool {
 	return true
 }
 
-func (s *BattleScene) totalEnemyExp() int {
+func (s *BattleScene) totalBattleExp() int {
 	total := 0
 	for i := range s.enemies {
 		total += s.enemies[i].Exp
 	}
-	return total
-}
-
-func (s *BattleScene) totalBattleExp() int {
-	total := s.totalEnemyExp()
 	if s.expBoostActive && !s.isBossBattle() {
 		total *= 2
 	}
@@ -64,34 +54,17 @@ func (s *BattleScene) totalEnemySP() int {
 	return total
 }
 
-func (s *BattleScene) firstAliveEnemySlot() int {
-	for i := range s.enemies {
-		if s.enemies[i].HP > 0 {
-			return i
-		}
-	}
-	return 0
-}
-
-func (s *BattleScene) applyDamageToEnemySlot(slot int, dmg int) bool {
-	if slot < 0 || slot >= len(s.enemies) || dmg <= 0 {
-		return false
-	}
+func (s *BattleScene) applyDamageToEnemySlot(slot int, dmg int) {
 	e := &s.enemies[slot]
-	if e.HP <= 0 {
-		return false
+	if dmg <= 0 || e.HP <= 0 {
+		return
 	}
-	e.HP -= dmg
-	if e.HP < 0 {
-		e.HP = 0
-	}
+	e.HP = max(e.HP-dmg, 0)
 	e.HitFlashTimer = spriteFlashDuration
 	if e.HP <= 0 && e.DeathPhase == 0 {
 		e.DeathPhase = 1
 		e.DeathTimer = 0
 		e.Alpha = 1.0
 		s.game.Audio.PlaySEByKey("enemy_defeated")
-		return true
 	}
-	return false
 }

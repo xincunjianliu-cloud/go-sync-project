@@ -123,7 +123,7 @@
          "name":"\u3057\u304b\u3051",
          "objects":[
                 {
-                 "height":32,
+                 "height":16,
                  "id":2,
                  "name":"",
                  "opacity":1,
@@ -141,12 +141,12 @@
                  "rotation":0,
                  "type":"\u30c9\u30a2",
                  "visible":true,
-                 "width":96,
-                 "x":96,
-                 "y":480
+                 "width":48,
+                 "x":48,
+                 "y":240
                 }, 
                 {
-                 "height":96,
+                 "height":48,
                  "id":3,
                  "name":"",
                  "opacity":1,
@@ -164,12 +164,12 @@
                  "rotation":0,
                  "type":"\u30c9\u30a2",
                  "visible":true,
-                 "width":96,
-                 "x":96,
-                 "y":256
+                 "width":48,
+                 "x":48,
+                 "y":128
                 }, 
                 {
-                 "height":32,
+                 "height":16,
                  "id":4,
                  "name":"door_A",
                  "opacity":1,
@@ -183,12 +183,12 @@
                  "rotation":0,
                  "type":"\u7740\u5730\u70b9",
                  "visible":true,
-                 "width":32,
-                 "x":128,
-                 "y":480
+                 "width":16,
+                 "x":64,
+                 "y":240
                 }, 
                 {
-                 "height":32,
+                 "height":16,
                  "id":5,
                  "name":"\u68af\u5b501",
                  "opacity":1,
@@ -202,9 +202,9 @@
                  "rotation":0,
                  "type":"\u7740\u5730\u70b9",
                  "visible":true,
-                 "width":32,
-                 "x":128,
-                 "y":320
+                 "width":16,
+                 "x":64,
+                 "y":160
                 }],
          "opacity":1,
          "type":"objectgroup",
@@ -260,16 +260,34 @@
          "name":"\u5730\u540d",
          "type":"string",
          "value":"\u6c34\u8def\u30fb\u5165\u53e3"
+        }, 
+        {
+         "name":"\u6226\u95d8\u80cc\u666f",
+         "propertytype":"\u6226\u95d8\u80cc\u666f",
+         "type":"string",
+         "value":"school"
         }],
  "renderorder":"right-down",
  "tiledversion":"1.12.1",
- "tileheight":32,
+ "tileheight":16,
  "tilesets":[
         {
          "firstgid":1,
          "source":"..\/tilesets\/school.tsx"
+        }, 
+        {
+         "firstgid":1045,
+         "source":"..\/tilesets\/desk.tsx"
+        }, 
+        {
+         "firstgid":1046,
+         "source":"..\/tilesets\/mirror.tsx"
+        }, 
+        {
+         "firstgid":2166,
+         "source":"..\/tilesets\/water.tsx"
         }],
- "tilewidth":32,
+ "tilewidth":16,
  "type":"map",
  "version":"1.11",
  "width":9

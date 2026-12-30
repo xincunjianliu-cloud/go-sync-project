@@ -281,14 +281,10 @@ func TestSimCellsTimeout(t *testing.T) {
 
 // 続けてもう1回使う技だけに「×2回」が付く。
 func TestEnemySkillTwice(t *testing.T) {
-	var names []string
-	for name := range enemySkillTable {
-		names = append(names, name)
-	}
 	b, found := testSetup(5, 1), 0
-	for _, name := range names {
+	for name, sk := range enemySkillTable {
 		r := b.enemySkillRows(EnemyStats{Skills: []EnemySkillUse{{Name: name, Chance: 10}}})[1]
-		if want := enemySkillTable[name].Repeat && !r.Harmless; strings.HasSuffix(r.target(), "×2回") != want {
+		if want := sk.Repeat && !r.Harmless; strings.HasSuffix(r.target(), "×2回") != want {
 			t.Errorf("「%s」= %q", name, r.target())
 		} else if want {
 			found++

@@ -14,8 +14,12 @@ import (
 // 重ならず、画面に収まることを確かめる。
 func checkBalanceButtons(t *testing.T, name string, s *BalanceScene) {
 	t.Helper()
-	face := s.game.FontFace(balFont)
-	buttons := s.buttons()
+	checkButtonsFit(t, name, s.game, s.buttons())
+}
+
+func checkButtonsFit(t *testing.T, name string, g *Game, buttons []balanceButton) {
+	t.Helper()
+	face := g.FontFace(balFont)
 	for i, b := range buttons {
 		r := b.rect
 		if r.x < 0 || r.y < 0 || r.x+r.w > gameWidth || r.y+r.h > gameHeight {
@@ -29,7 +33,7 @@ func checkBalanceButtons(t *testing.T, name string, s *BalanceScene) {
 			t.Errorf("%s: 「%s」の字がはみ出す(字%.0f, ボタン%.0f)", name, b.label, width, r.w)
 		}
 		for _, o := range buttons[i+1:] {
-			if r.x < o.rect.x+o.rect.w && o.rect.x < r.x+r.w && r.y < o.rect.y+o.rect.h && o.rect.y < r.y+r.h {
+			if tapRectsOverlap(r, o.rect) {
 				t.Errorf("%s: 「%s」と「%s」が重なる", name, b.label, o.label)
 			}
 		}
@@ -40,10 +44,7 @@ func checkBalanceButtons(t *testing.T, name string, s *BalanceScene) {
 // 画面に収まる。
 func TestBalanceButtonsFit(t *testing.T) {
 	g := gameWithFont(t)
-	check := func(name string, s *BalanceScene) {
-		t.Helper()
-		checkBalanceButtons(t, name, s)
-	}
+
 	s := &BalanceScene{game: g, setup: balanceSetup{Level: 50, SkillLv: 1}}
 	for range maxEnemies {
 		s.setup.addEnemy("ジャイアントバット1")
@@ -53,12 +54,12 @@ func TestBalanceButtonsFit(t *testing.T) {
 	}
 	for page := range s.pages() {
 		s.page = page
-		check(fmt.Sprintf("条件の画面(ページ%d)", page), s)
+		checkBalanceButtons(t, fmt.Sprintf("条件の画面(ページ%d)", page), s)
 	}
 	s.showResult(&balanceResult{})
-	check("結果の画面", s)
+	checkBalanceButtons(t, "結果の画面", s)
 	s.problems = []string{"まちがい"}
-	check("まちがいの画面", s)
+	checkBalanceButtons(t, "まちがいの画面", s)
 }
 
 // 能力表は、いちばん長い名前と4桁の数値でも隣の列にくっつかない(ボス1の
@@ -128,11 +129,26 @@ func TestBalanceStatusFits(t *testing.T) {
 	check()
 }
 
+// fitText は、入る所まで出して「…」で終わる。入るなら、そのまま。
+func TestFitText(t *testing.T) {
+	face := gameWithFont(t).FontFace(balFont)
+	const s = "この廃校には、夜になると誰もいない音楽室からピアノの音が聞こえるという噂がある。ABC 123"
+	for w := 0.0; w < 960; w += 7 {
+		want := s
+		for r := []rune(s); text.Advance(want, face) > w && len(r) > 0; r = r[:len(r)-1] {
+			want = string(r[:len(r)-1]) + "…"
+		}
+		if got := fitText(s, face, w); got != want {
+			t.Fatalf("幅%v: %q, want %q", w, got, want)
+		}
+	}
+}
+
 // 2行目の説明は、どの画面でも「全部見る」のボタンにかからない。
 func TestBalanceHintFits(t *testing.T) {
 	g := gameWithFont(t)
 	face := g.FontFace(balFont)
-	setup := testSetup(maxPlayerLevel, maxSkillLevel, "boss_4")
+	setup := testSetup(maxPlayerLevel, MaxSkillLevel, "boss_4")
 	setup.Gauge = true
 	s := &BalanceScene{game: g, setup: setup, changes: []string{"変わった"}, tweakParty: true, sweep: newBalanceSweep(setup)}
 	s.sweep.Sims[0].done = 1000

@@ -84,16 +84,16 @@ func TestFlattenLayerGroups(t *testing.T) {
 }
 
 // eventLayerProps は、クラス「しかけレイヤー」を読み替えたあとの名札(テスト用)。
-var eventLayerProps = []TiledProperty{{Name: "eventlayer", Type: "string", Value: "true"}}
+var eventLayerProps = []TiledProperty{{Name: "eventlayer", Value: "true"}}
 
 // 通れるかどうかは「レバーの壁」の「レバーを上げると」だけで決まること。
 // 通れる所では、下が壁や四角でも通れる。重なったら通れるほうが勝つ
 // (現れた水の上の橋)。「ずっと通れない」だけは何にも負けない。
 func TestLeverWallModes(t *testing.T) {
 	wall := func(id int, col float64, mode string) TiledObject {
-		props := []TiledProperty{{Name: "レバーの名前", Type: "string", Value: "a"}}
+		props := []TiledProperty{{Name: "レバーの名前", Value: "a"}}
 		if mode != "" {
-			props = append(props, TiledProperty{Name: "レバーを上げると", Type: "string", Value: mode})
+			props = append(props, TiledProperty{Name: "レバーを上げると", Value: mode})
 		}
 		return TiledObject{ID: id, Class: "レバーの壁", X: col * 32, Width: 32, Height: 32, Properties: props}
 	}

@@ -12,7 +12,6 @@ import (
 	"fmt"
 	"go/format"
 	"image"
-	"image/draw"
 	"log"
 	"os"
 	"strings"
@@ -25,7 +24,8 @@ import (
 const (
 	fontPath = "assets/fonts/RocknRollOne-Regular.ttf"
 	outPath  = "loading_glyphs.go"
-	// chars must cover loadingLabel and loadingDotRune in loading_indicator.go.
+	// chars is every character of loadingLabel and loadingDotRune in
+	// loading_indicator.go, once each.
 	chars = "Loading."
 	// fontPx is the size in screen pixels; the shapes are drawn 1:1.
 	fontPx = 27
@@ -59,19 +59,13 @@ func main() {
 	fmt.Fprintf(&buf, "const loadingGlyphHeight = %d\n\n", height)
 	fmt.Fprintf(&buf, "// loadingGlyphs はゲームのフォントの文字の形。1文字が1ピクセルの濃さ(.=0, 1〜f)。\n")
 	fmt.Fprintf(&buf, "var loadingGlyphs = map[rune][]string{\n")
-	seen := map[rune]bool{}
 	for _, r := range chars {
-		if seen[r] {
-			continue
-		}
-		seen[r] = true
 		adv, ok := face.GlyphAdvance(r)
 		if !ok {
 			log.Fatalf("%q is not in %s", r, fontPath)
 		}
 		w := adv.Ceil()
 		img := image.NewAlpha(image.Rect(0, 0, w, height))
-		draw.Draw(img, img.Bounds(), image.Transparent, image.Point{}, draw.Src)
 		d := font.Drawer{Dst: img, Src: image.White, Face: face, Dot: fixed.P(0, ascent)}
 		d.DrawString(string(r))
 		fmt.Fprintf(&buf, "\t%q: {\n", r)

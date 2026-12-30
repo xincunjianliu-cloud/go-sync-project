@@ -130,7 +130,7 @@ func buildMinimapPixels(field *FieldScene) []byte {
 			if nx < 0 || ny < 0 || nx >= w || ny >= h {
 				continue
 			}
-			if j := ny*w + nx; openable[j] {
+			if j := ny*w + nx; openable[j] && !reached[j] && !minimapSeamBlocked(field, x, y, d[0], d[1]) {
 				visit(j)
 			}
 		}
@@ -170,6 +170,20 @@ func buildMinimapPixels(field *FieldScene) []byte {
 	return pix
 }
 
+// minimapSeamBlocked は、マス(x, y)と、その(dx, dy)どなりのマスの境目が、線のように
+// 薄い通れない所でふさがっているか。マスごとの判定は端を minimapCellInset ずつ
+// 除くので、階段の先を止めている細い線はここで見つける。
+func minimapSeamBlocked(field *FieldScene, x, y, dx, dy int) bool {
+	tw, th := float64(field.tileMap.TileWidth), float64(field.tileMap.TileHeight)
+	cx := (float64(x) + 0.5 + float64(dx)/2) * tw
+	cy := (float64(y) + 0.5 + float64(dy)/2) * th
+	halfW, halfH := minimapCellInset, th/2-minimapCellInset
+	if dy != 0 {
+		halfW, halfH = tw/2-minimapCellInset, minimapCellInset
+	}
+	return field.rectHitsTerrainWith(cx-halfW, cy-halfH, cx+halfW, cy+halfH, true)
+}
+
 // minimapCellHasTile reports whether tile i shows anything in the game, or
 // is on a blocking layer (hidden blocking layers still shape where you can
 // walk). Hidden layers and lever tiles whose lever is still down don't count.
@@ -195,69 +209,50 @@ const (
 )
 
 func (m *MenuScene) drawMinimap(screen *ebiten.Image) {
-	field, ok := m.backScene.(*FieldScene)
-	if !ok {
+	field := m.field()
+	if field == nil {
 		return
 	}
-
 	tm := field.tileMap
-	if tm.Width == 0 || tm.Height == 0 || tm.TileWidth == 0 || tm.TileHeight == 0 {
-		return
-	}
-
-	mapPixW := float64(tm.Width * tm.TileWidth)
-	mapPixH := float64(tm.Height * tm.TileHeight)
-
-	scaleX := minimapW / mapPixW
-	scaleY := minimapH / mapPixH
-	scale := scaleX
-	if scaleY < scaleX {
-		scale = scaleY
-	}
-
-	drawW := mapPixW * scale
-	drawH := mapPixH * scale
-
-	offsetX := minimapX + (minimapW-drawW)/2
-	offsetY := minimapY + (minimapH-drawH)/2
+	mapW, mapH := float64(tm.Width*tm.TileWidth), float64(tm.Height*tm.TileHeight)
+	scale := min(minimapW/mapW, minimapH/mapH)
+	frame := tapRect{w: mapW * scale, h: mapH * scale}
+	frame.x = minimapX + (minimapW-frame.w)/2
+	frame.y = minimapY + (minimapH-frame.h)/2
 
 	if field.minimapImg != nil {
-		mapOp := &ebiten.DrawImageOptions{}
-		mapOp.GeoM.Scale(float64(tm.TileWidth)*scale, float64(tm.TileHeight)*scale)
-		mapOp.GeoM.Translate(offsetX, offsetY)
-		screen.DrawImage(field.minimapImg, mapOp)
+		op := &ebiten.DrawImageOptions{}
+		op.GeoM.Scale(float64(tm.TileWidth)*scale, float64(tm.TileHeight)*scale)
+		op.GeoM.Translate(frame.x, frame.y)
+		screen.DrawImage(field.minimapImg, op)
 	}
-
-	fillRect(screen, offsetX, offsetY, drawW, 1, minimapFrameColor)
-	fillRect(screen, offsetX, offsetY+drawH-1, drawW, 1, minimapFrameColor)
-	fillRect(screen, offsetX, offsetY, 1, drawH, minimapFrameColor)
-	fillRect(screen, offsetX+drawW-1, offsetY, 1, drawH, minimapFrameColor)
+	strokeRectInside(screen, frame, 1, minimapFrameColor)
 
 	if name, ok := tm.mapDisplayName(); ok {
 		drawTextAligned(screen, name, m.game.FontFace(minimapNameFontSize), minimapX, minimapY-minimapNameGap, uiColorText, text.AlignStart, text.AlignEnd)
 	}
 
-	plx := offsetX + field.px*scale
-	ply := offsetY + field.py*scale
-
 	icon := m.game.MinimapPlayerIconImg
-	iw := float64(icon.Bounds().Dx())
-	ih := float64(icon.Bounds().Dy())
-
 	op := &ebiten.DrawImageOptions{}
-	op.GeoM.Translate(-iw/2, -ih/2)
-	op.GeoM.Rotate(dirToAngle(field.dir))
-	op.GeoM.Translate(plx, ply)
+	op.GeoM.Translate(-float64(icon.Bounds().Dx())/2, -float64(icon.Bounds().Dy())/2)
+	op.GeoM.Rotate(minimapDirAngles[field.dir])
+	op.GeoM.Translate(frame.x+field.feetX()*scale, frame.y+field.py*scale)
 	screen.DrawImage(icon, op)
 
-	if loc, ok := m.game.CurrentObjectiveLocation(); ok {
-		if loc.MapPath == field.currentMap {
-			drawMinimapObjectiveIcon(screen, m.game, offsetX+loc.X*scale, offsetY+loc.Y*scale)
-		} else if field.hasObjectiveDoor {
-			drawMinimapObjectiveIcon(screen, m.game, offsetX+field.objectiveDoorX*scale, offsetY+field.objectiveDoorY*scale)
-		}
+	// 目的地が別のマップなら、そこへ向かうドアに印を出す。
+	loc, show := m.game.CurrentObjectiveLocation()
+	x, y := loc.X, loc.Y
+	if loc.MapPath != field.currentMap {
+		x, y = field.objectiveDoorX, field.objectiveDoorY
+		show = show && field.hasObjectiveDoor
+	}
+	if show {
+		drawImageCentered(screen, m.game.MinimapObjectiveIconImg, frame.x+x*scale, frame.y+y*scale)
 	}
 }
+
+// minimapDirAngles は、主人公の印を向き(下・左・右・上)ごとに回す角度。
+var minimapDirAngles = [4]float64{math.Pi, -math.Pi / 2, math.Pi / 2, 0}
 
 const (
 	volumeGroupX float64 = optionBoxCenterX - volumeContentW/2
@@ -292,56 +287,52 @@ const (
 	optionItemFontSize float64 = 23
 )
 
-// drawOptionLabel はオプション1行の項目名を描く(選択中はカーソルも付ける)。
-func (m *MenuScene) drawOptionLabel(screen *ebiten.Image, rowY float64, label string, selected bool) {
-	x := m.optionLayoutX(optionCtrlLabelX)
+// drawOptionLabel は設定1行の項目名を描く(選択中はカーソルも付ける)。
+func (m *MenuScene) drawOptionLabel(screen *ebiten.Image, idx int) {
+	x, y := m.optionLayoutX(optionCtrlLabelX), m.optionRowScreenY(idx)
 	face := m.game.FontFace(optionItemFontSize)
-	col := uiColorText
-	if selected {
-		col = uiColorSelect
-		drawSelectCursorAligned(screen, face, x-text.Advance("▶ ", face), rowY, col, text.AlignStart, text.AlignCenter)
+	col := keyHintColor(idx == m.optionIndex, true)
+	if idx == m.optionIndex {
+		drawSelectCursorAligned(screen, face, x-text.Advance("▶ ", face), y, col, text.AlignStart, text.AlignCenter)
 	}
-	drawTextAligned(screen, label, face, x, rowY, col, text.AlignStart, text.AlignCenter)
+	drawTextAligned(screen, optionRows[idx].label, face, x, y, col, text.AlignStart, text.AlignCenter)
 }
 
-// drawOptionSliderRow は項目名・スライダー(fillWまで塗る)・パーセントの行を描く。
-func (m *MenuScene) drawOptionSliderRow(screen *ebiten.Image, rowY float64, label string, fillW, knobR float64, percent int, selected bool) {
-	barX := m.optionVolumeBarX()
-	trackY := rowY - volumeTrackH/2
-	vector.FillRect(screen, float32(barX), float32(trackY), float32(volumeBarW), float32(volumeTrackH), color.RGBA{30, 30, 40, 255}, true)
-	if fillW > 0 {
-		vector.FillRect(screen, float32(barX), float32(trackY), float32(fillW), float32(volumeTrackH), uiColorText, true)
-	}
-	vector.FillCircle(screen, float32(barX+fillW), float32(rowY), float32(knobR), uiColorText, true)
-
-	m.drawOptionLabel(screen, rowY, label, selected)
-	drawTextAligned(screen, fmt.Sprintf("%d%%", percent), m.game.FontFace(optionItemFontSize), barX+volumeBarW+volumeBarPercentGap, rowY, uiColorText, text.AlignStart, text.AlignCenter)
-}
-
-func (m *MenuScene) drawVolumeRow(screen *ebiten.Image, rowY float64, label string, volume float64, selected bool) {
+// drawOptionSlider は「項目名 スライダー パーセント」の行を描く。
+func (m *MenuScene) drawOptionSlider(screen *ebiten.Image, idx int) {
+	x, y := m.optionVolumeBarX(), m.optionRowScreenY(idx)
+	value := m.sliderValue(idx)
+	fillW := volumeBarW * value
 	knobR := volumeKnobR
-	if selected {
+	if idx == m.optionIndex && idx != optionIdxBrightness {
 		knobR = volumeKnobRSel
 	}
-	m.drawOptionSliderRow(screen, rowY, label, volumeBarW*volume, knobR, int(volume*100+0.5), selected)
+	fillRect(screen, x, y-volumeTrackH/2, volumeBarW, volumeTrackH, uiColorBarEmpty)
+	fillRect(screen, x, y-volumeTrackH/2, fillW, volumeTrackH, uiColorText)
+	knob := tapRect{x: x + fillW - knobR, y: y - knobR, w: knobR * 2, h: knobR * 2}
+	drawCached(screen, drawSlot{"スライダーのつまみ", idx}, knob, knob, func(dst *ebiten.Image) {
+		vector.FillCircle(dst, float32(x+fillW), float32(y), float32(knobR), uiColorText, true)
+	})
+
+	m.drawOptionLabel(screen, idx)
+	drawTextAligned(screen, fmt.Sprintf("%d%%", sliderPercent(value)), m.game.FontFace(optionItemFontSize), x+volumeBarW+volumeBarPercentGap, y, uiColorText, text.AlignStart, text.AlignCenter)
 }
 
-// drawOptionChoiceRow は「項目名 ◀ 値 ▶」の行を描く。矢印は切り替えられる向きだけ出す。
-func (m *MenuScene) drawOptionChoiceRow(screen *ebiten.Image, rowY float64, label, value string, selected, showLeft, showRight bool) {
-	m.drawOptionLabel(screen, rowY, label, selected)
+// drawOptionChoice は「項目名 ◀ 値 ▶」の行を描く。矢印は切り替えられる向きだけ出す。
+func (m *MenuScene) drawOptionChoice(screen *ebiten.Image, idx int, value string) {
+	m.drawOptionLabel(screen, idx)
 
-	face := m.game.FontFace(optionItemFontSize)
-	drawTextAligned(screen, value, face, m.optionLayoutX(optionValueX), rowY, uiColorText, text.AlignCenter, text.AlignCenter)
+	face, y := m.game.FontFace(optionItemFontSize), m.optionRowScreenY(idx)
+	drawTextAligned(screen, value, face, m.optionLayoutX(optionValueX), y, uiColorText, text.AlignCenter, text.AlignCenter)
 
 	arrowCol := uiColorText
-	if selected {
+	if idx == m.optionIndex {
 		arrowCol = uiColorSelect
 	}
-	if showLeft {
-		drawTextAligned(screen, "◀", face, optionArrowCenterX(m.optionVolumeBarX(), "◀", face, false), rowY, arrowCol, text.AlignCenter, text.AlignCenter)
-	}
-	if showRight {
-		drawTextAligned(screen, "▶", face, optionArrowCenterX(m.optionVolumeBarX(), "▶", face, true), rowY, arrowCol, text.AlignCenter, text.AlignCenter)
+	for _, dir := range optionDirs {
+		if m.optionArrowShown(idx, dir) {
+			drawTextAligned(screen, optionArrowGlyph(dir), face, m.optionArrowX(dir), y, arrowCol, text.AlignCenter, text.AlignCenter)
+		}
 	}
 }
 
@@ -352,240 +343,92 @@ func onOffLabel(on bool) string {
 	return "OFF"
 }
 
-func (m *MenuScene) drawVolumePanel(screen *ebiten.Image) {
-	fullScreen := screen
+func (m *MenuScene) drawOptionPanel(fullScreen *ebiten.Image) {
+	g := m.game
 	viewport := m.optionViewportRect()
-	screen = clipRows(screen, viewport.y, viewport.y+viewport.h)
-
-	var bgmVol, seVol, masterVol float64
-	if m.game.Audio != nil {
-		bgmVol = m.game.Audio.volume
-		seVol = m.game.Audio.seVolume
-		masterVol = m.game.Audio.masterVolume
+	screen := clipRows(fullScreen, viewport.y, viewport.y+viewport.h)
+	layout := m.optionLayout()
+	left := m.optionLayoutX(volumeGroupX)
+	line := func(y float64) { fillRect(screen, left, y, volumeContentW, 1, uiColorText) }
+	heading := func(y float64, label string) {
+		y -= m.optionScroll.offset
+		drawText(screen, label, g.FontFace(optionHeaderFontSize), left, y, uiColorText)
+		line(y + 24)
 	}
 
-	onOptionRow := func(idx int) bool { return m.menuState == menuStateOption && m.optionIndex == idx }
-	onSpeedRow := onOptionRow(optionIdxMessageSpeed)
-	onResetRow := m.optionIndex == optionIdxReset && (m.menuState == menuStateOption ||
-		m.menuState == menuStateOptionResetConfirm || m.menuState == menuStateOptionResetDone)
-	labelX := m.optionLayoutX(volumeGroupX)
-	lineW := volumeContentW
-	lineCol := uiColorText
+	heading(layout.volumeHeading, "音量設定")
+	m.drawOptionSlider(screen, optionIdxMaster)
+	m.drawOptionSlider(screen, optionIdxBGM)
+	m.drawOptionSlider(screen, optionIdxSE)
 
-	headerY := m.optionScreenY(volumePanelY + m.optionPanelHeadingOffset() - 34)
-	drawText(screen, "音量設定", m.game.FontFace(optionHeaderFontSize), labelX, headerY, uiColorText)
-
-	lineY1 := headerY + 24
-	fillRect(screen, labelX, lineY1, lineW, 1, lineCol)
-
-	masterBarY, bgmBarY, seBarY, displayRowY, speedRowY, descRowY, sysHeaderY, cursorRowY, autoSaveRowY, brightnessRowY, resetDividerY, resetY := m.optionRowPositions()
-	masterBarY = m.optionScreenY(masterBarY)
-	bgmBarY = m.optionScreenY(bgmBarY)
-	seBarY = m.optionScreenY(seBarY)
-	displayRowY = m.optionScreenY(displayRowY)
-	speedRowY = m.optionScreenY(speedRowY)
-	descRowY = m.optionScreenY(descRowY)
-	sysHeaderY = m.optionScreenY(sysHeaderY)
-	cursorRowY = m.optionScreenY(cursorRowY)
-	autoSaveRowY = m.optionScreenY(autoSaveRowY)
-	brightnessRowY = m.optionScreenY(brightnessRowY)
-	resetDividerY = m.optionScreenY(resetDividerY)
-	resetY = m.optionScreenY(resetY)
-
-	m.drawVolumeRow(screen, optionVolumeRowCenterY(masterBarY), "全体", masterVol, onOptionRow(optionIdxMaster))
-	m.drawVolumeRow(screen, optionVolumeRowCenterY(bgmBarY), "BGM", bgmVol, onOptionRow(optionIdxBGM))
-	m.drawVolumeRow(screen, optionVolumeRowCenterY(seBarY), "効果音", seVol, onOptionRow(optionIdxSE))
-
-	dispHeaderY := seBarY + volumeBarH + 7 + optionSectionGapY
-	drawText(screen, "表示設定", m.game.FontFace(optionHeaderFontSize), labelX, dispHeaderY, uiColorText)
-
-	lineY2 := dispHeaderY + 24
-	fillRect(screen, labelX, lineY2, lineW, 1, lineCol)
-
-	if m.game.displayModeOptionVisible() {
+	heading(layout.displayHeading, "表示設定")
+	if g.displayModeOptionVisible() {
 		mode := "ウィンドウ"
-		if m.game.Fullscreen {
+		if g.Fullscreen {
 			mode = "フルスクリーン"
 		}
-		m.drawOptionChoiceRow(screen, displayRowY, "画面モード", mode, onOptionRow(optionIdxDisplayMode), true, true)
+		m.drawOptionChoice(screen, optionIdxDisplayMode, mode)
 	}
+	m.drawOptionChoice(screen, optionIdxMessageSpeed, [...]string{"遅い", "普通", "速い"}[g.MessageSpeed])
 
-	speedLabels := [...]string{"遅い", "普通", "速い"}
-	m.drawOptionChoiceRow(screen, speedRowY, "メッセージ速度", speedLabels[m.game.MessageSpeed], onSpeedRow, m.game.MessageSpeed > 0, m.game.MessageSpeed < 2)
-
-	if onSpeedRow {
-		previewFace := m.game.FontFace(optionItemFontSize)
-		previewRunes := []rune(messageSpeedPreviewText)
-		revealCount := m.previewRevealCount()
-		visiblePreview := string(previewRunes[:revealCount])
-
+	face := g.FontFace(optionItemFontSize)
+	if m.optionIndex == optionIdxMessageSpeed {
 		// 全文の幅で左端を決め、そこから通常のメッセージ表示と同じように
 		// 左→右へ1文字ずつ流れる形にする（中央揃えは全文表示時の位置のみ）。
-		fullWidth := text.Advance(messageSpeedPreviewText, previewFace)
-		previewLeftX := m.optionLayoutX(optionRowContentCenterX) - fullWidth/2
-
-		drawText(screen, visiblePreview, previewFace, previewLeftX, descRowY, uiColorText)
+		x := m.optionLayoutX(optionRowContentCenterX) - text.Advance(string(messageSpeedPreview), face)/2
+		drawText(screen, string(messageSpeedPreview[:m.previewRevealCount()]), face, x, layout.preview-m.optionScroll.offset, uiColorText)
 	}
 
-	drawText(screen, "システム設定", m.game.FontFace(optionHeaderFontSize), labelX, sysHeaderY, uiColorText)
+	heading(layout.systemHeading, "システム設定")
+	m.drawOptionChoice(screen, optionIdxCursorMemory, onOffLabel(g.RememberCursor))
+	m.drawOptionChoice(screen, optionIdxAutoSave, onOffLabel(g.AutoSaveEnabled))
+	m.drawOptionSlider(screen, optionIdxBrightness)
 
-	lineY4 := sysHeaderY + 24
-	fillRect(screen, labelX, lineY4, lineW, 1, lineCol)
-
-	m.drawOptionChoiceRow(screen, cursorRowY, "カーソル記憶", onOffLabel(m.game.RememberCursor), onOptionRow(optionIdxCursorMemory), true, true)
-	m.drawOptionChoiceRow(screen, autoSaveRowY, "オートセーブ", onOffLabel(m.game.AutoSaveEnabled), onOptionRow(optionIdxAutoSave), true, true)
-	brightness := clampScreenBrightness(m.game.ScreenBrightness)
-	m.drawOptionSliderRow(screen, brightnessRowY, "画面の明るさ", volumeBarW*float64(brightness)/100, volumeKnobR, brightness, onOptionRow(optionIdxBrightness))
-	fillRect(screen, labelX, resetDividerY, lineW, 1, lineCol)
-
+	line(layout.resetLine - m.optionScroll.offset)
 	resetCol := uiColorText
-	if onResetRow {
+	resetX, resetY := m.optionLayoutX(optionBoxCenterX), m.optionRowScreenY(optionIdxReset)
+	resetLabel := optionRows[optionIdxReset].label
+	if m.optionIndex == optionIdxReset {
 		resetCol = uiColorSelect
+		drawSelectCursor(screen, face, resetX-text.Advance(resetLabel, face)/2-text.Advance("▶ ", face), resetY, resetCol)
 	}
-	resetFace := m.game.FontFace(optionItemFontSize)
-	const resetLabel = "すべてを初期設定に戻す"
-	resetCenterX := m.optionLayoutX(optionBoxCenterX)
-	if onResetRow {
-		labelW := text.Advance(resetLabel, resetFace)
-		drawSelectCursor(screen, resetFace, resetCenterX-labelW/2-text.Advance("▶ ", resetFace), resetY, resetCol)
-	}
-	drawTextAligned(screen, resetLabel, resetFace, resetCenterX, resetY, resetCol, text.AlignCenter, text.AlignStart)
+	drawTextAligned(screen, resetLabel, face, resetX, resetY, resetCol, text.AlignCenter, text.AlignStart)
 
-	if barX, trackY, trackHeight, thumbY, thumbH, ok := m.optionScrollBarGeometry(); ok {
-		fillRect(fullScreen, barX, trackY, scrollBarTrackWidth, trackHeight, scrollBarTrackColor)
-		fillRect(fullScreen, barX, thumbY, scrollBarCursorWidth, thumbH, scrollBarCursorColor)
-	}
+	m.optionScrollBar().draw(fullScreen, m.optionScroll.offset, m.maxOptionScrollOffset(), 1)
 }
 
 func (m *MenuScene) drawMenuDescription(screen *ebiten.Image) {
-	var desc string
+	drawTextAligned(screen, m.menuDescription(), m.game.FontFace(menuDescFontSize), gameWidth-menuDescOffsetX, gameHeight-menuDescOffsetY, uiColorText, text.AlignEnd, text.AlignStart)
+}
 
+// menuDescription は、選んでいる物の説明(画面の右下に出す)。
+func (m *MenuScene) menuDescription() string {
 	if m.showReturnTitleConfirm {
-		desc = menuCommandDescriptions["タイトルに戻る"]
-		if desc == "" {
-			return
-		}
-		x := float64(gameWidth) - menuDescOffsetX
-		y := float64(gameHeight) - menuDescOffsetY
-		drawTextAligned(screen, desc, m.game.FontFace(menuDescFontSize), x, y, uiColorText, text.AlignEnd, text.AlignStart)
-		return
+		return menuCommands[menuCmdTitle].description
 	}
-
 	switch m.menuState {
 	case menuStateMain:
-		if m.menuIndex < 0 || m.menuIndex >= len(m.commands) {
-			return
-		}
-		d, ok := menuCommandDescriptions[m.commands[m.menuIndex]]
-		if !ok {
-			return
-		}
-		desc = d
-
+		return menuCommands[m.menuIndex].description
 	case menuStateSaveSlot, menuStateSaveConfirm, menuStateSaveDone:
-		desc = menuCommandDescriptions["セーブ"]
-
+		return menuCommands[menuCmdSave].description
 	case menuStateLoadSlot, menuStateLoadConfirm:
-		desc = menuCommandDescriptions["ロード"]
-
+		return menuCommands[menuCmdLoad].description
 	case menuStateOption, menuStateOptionResetConfirm, menuStateOptionResetDone:
-		if m.optionIndex == optionIdxReset {
-			return
-		}
-		d, ok := menuOptionDescriptions[m.optionIndex]
-		if !ok {
-			return
-		}
-		desc = d
-
-	case menuStateSkillCharSel:
-		desc = "スキルを使用・確認・強化するキャラクターを選択してください"
+		return optionRows[m.optionIndex].description
 	case menuStateStatus:
-		desc = "キャラクターの詳細なステータスを確認できます"
-
+		return menuCommands[menuCmdStatus].description
+	case menuStateSkillCharSel:
+		return "スキルを使用・確認・強化するキャラクターを選択してください"
 	case menuStateSkillSub, menuStateHealTarget:
-		skills := m.game.CharacterSkills(m.skillCharIndex)
-		if m.skillSubIndex < 0 || m.skillSubIndex >= len(skills) {
-			return
+		data := m.selectedSkillLevel()
+		desc := data.Description
+		if m.skillLevelCursor > m.game.skillLevel(m.skillCharIndex, m.skillSubIndex) {
+			desc += "　長押しで強化"
 		}
-		sk := skills[m.skillSubIndex]
-		if len(sk.Levels) == 0 {
-			return
-		}
-
-		var descText string
-		mpCost := -1
-
-		lv := min(max(m.skillLevelCursor, 1), len(sk.Levels))
-
-		curLv := max(m.game.PlayerSkillLv[m.skillCharIndex][m.skillSubIndex], 1)
-
-		descText = sk.Levels[lv-1].Description
-		mpCost = sk.Levels[lv-1].MPCost
-		if lv > curLv {
-			descText = descText + "　長押しで強化"
-		}
-
-		if mpCost >= 0 {
-			desc = fmt.Sprintf("%s　MP:%d", descText, mpCost)
-		} else {
-			desc = descText
-		}
-
-	case menuStateItemList:
-		items := m.menuItems()
-		if len(items) == 0 {
-			desc = "メニューから使えるアイテムを持っていません"
-			break
-		}
-		if m.itemListIndex < 0 || m.itemListIndex >= len(items) {
-			return
-		}
-		def, ok := GetItemDef(items[m.itemListIndex].ItemID)
-		if !ok {
-			return
-		}
-		desc = def.Description
-
-	case menuStateItemTarget:
-		def, ok := GetItemDef(m.pendingItemID)
-		if !ok {
-			return
-		}
-		desc = def.Description
-
-	default:
-		return
+		return fmt.Sprintf("%s　MP:%d", desc, data.MPCost)
 	}
-
-	if desc == "" {
-		return
+	if len(m.menuItems()) == 0 {
+		return "メニューから使えるアイテムを持っていません"
 	}
-
-	x := float64(gameWidth) - menuDescOffsetX
-	y := float64(gameHeight) - menuDescOffsetY
-	drawTextAligned(screen, desc, m.game.FontFace(menuDescFontSize), x, y, uiColorText, text.AlignEnd, text.AlignStart)
-}
-
-func drawMinimapObjectiveIcon(screen *ebiten.Image, g *Game, ox, oy float64) {
-	icon := g.MinimapObjectiveIconImg
-	iw := float64(icon.Bounds().Dx())
-	ih := float64(icon.Bounds().Dy())
-	op := &ebiten.DrawImageOptions{}
-	op.GeoM.Translate(ox-iw/2, oy-ih/2)
-	screen.DrawImage(icon, op)
-}
-
-func dirToAngle(dir int) float64 {
-	switch dir {
-	case 0:
-		return math.Pi
-	case 1:
-		return -math.Pi / 2
-	case 2:
-		return math.Pi / 2
-	case 3:
-		return 0
-	}
-	return 0
+	return m.selectedItem().Description
 }

@@ -23,7 +23,7 @@ func TestSpdBonus(t *testing.T) {
 // against three identical slimes, placed slowest first at their Spd bonus.
 func TestInitialPlacementNoOverlap(t *testing.T) {
 	spds := []float64{9, 9, 9, 23, 23, 25, 28} // ascending, as initTimelinePositions sorts
-	sp := atbIconSpacing()
+	sp := atbIconSpacing
 	var placed []timelineOccupant
 	for _, spd := range spds {
 		pos := resolveTimelinePos(spdBonus(spd, 9, 28, spdStartBonusMax), spd, placed, sp)

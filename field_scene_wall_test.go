@@ -1,22 +1,24 @@
 package main
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
 
-func newWallTestScene(unlocked bool, keys string) (*FieldScene, TiledObject) {
+func newWallTestScene(t *testing.T, keys string) (*FieldScene, TiledObject) {
 	wallObj := TiledObject{
 		X: 100, Y: 100, Width: 32, Height: 32,
 		Properties: []TiledProperty{
-			{Name: "type", Type: "string", Value: "event"},
-			{Name: "text", Type: "string", Value: "event_wall"},
-			{Name: "keys", Type: "string", Value: keys},
+			{Name: "type", Value: "event"},
+			{Name: "text", Value: "event_wall"},
+			{Name: "keys", Value: keys},
 		},
 	}
 
 	g := &Game{UnlockedWalls: make(map[string]bool), Keys: make(map[string]int)}
-	cfg := DefaultFieldPlayerConfig()
 	s := &FieldScene{
 		game:       g,
-		playerCfg:  cfg,
+		playerCfg:  gamePlayerConfig(t),
 		currentMap: "test_map",
 		tileMap: TiledMap{
 			Width: 100, Height: 100, TileWidth: 16, TileHeight: 16,
@@ -25,14 +27,11 @@ func newWallTestScene(unlocked bool, keys string) (*FieldScene, TiledObject) {
 			},
 		},
 	}
-	if unlocked {
-		g.UnlockedWalls[chestKey(s.currentMap, wallObj)] = true
-	}
 	return s, wallObj
 }
 
 func TestLockedWallBlocksMovementUntilUnlocked(t *testing.T) {
-	s, wallObj := newWallTestScene(false, "鍵a")
+	s, wallObj := newWallTestScene(t, "鍵a")
 
 	cx, cy := wallObj.X+wallObj.Width/2, wallObj.Y+wallObj.Height/2
 	if !s.isWall(cx, cy) {
@@ -46,7 +45,7 @@ func TestLockedWallBlocksMovementUntilUnlocked(t *testing.T) {
 }
 
 func TestExamineWallRequiresAllNamedKeys(t *testing.T) {
-	s, wallObj := newWallTestScene(false, "鍵a,鍵b,鍵c")
+	s, wallObj := newWallTestScene(t, "鍵a,鍵b,鍵c")
 	key := chestKey(s.currentMap, wallObj)
 
 	s.examineWall(wallObj)
@@ -89,8 +88,8 @@ func TestOpenKeyChestGrantsNamedKey(t *testing.T) {
 	obj := TiledObject{
 		X: 0, Y: 0, Width: 32, Height: 32,
 		Properties: []TiledProperty{
-			{Name: "type", Type: "string", Value: "event"},
-			{Name: "text", Type: "string", Value: "event_chest_key_鍵a"},
+			{Name: "type", Value: "event"},
+			{Name: "text", Value: "event_chest_key_鍵a"},
 		},
 	}
 	g := &Game{OpenedChests: make(map[string]bool), Keys: make(map[string]int)}
@@ -114,13 +113,8 @@ func TestOpenKeyChestGrantsNamedKey(t *testing.T) {
 func TestSplitKeyNames(t *testing.T) {
 	got := splitKeyNames(" 鍵a ,鍵b,, 鍵c")
 	want := []string{"鍵a", "鍵b", "鍵c"}
-	if len(got) != len(want) {
+	if !slices.Equal(got, want) {
 		t.Fatalf("got %v, want %v", got, want)
-	}
-	for i := range want {
-		if got[i] != want[i] {
-			t.Fatalf("got %v, want %v", got, want)
-		}
 	}
 }
 
@@ -141,9 +135,9 @@ func TestComputeWallKeyGroups(t *testing.T) {
 				Objects: []TiledObject{
 					{
 						Properties: []TiledProperty{
-							{Name: "type", Type: "string", Value: "event"},
-							{Name: "text", Type: "string", Value: "event_wall"},
-							{Name: "keys", Type: "string", Value: "鍵a,鍵b"},
+							{Name: "type", Value: "event"},
+							{Name: "text", Value: "event_wall"},
+							{Name: "keys", Value: "鍵a,鍵b"},
 						},
 					},
 				},
@@ -160,21 +154,21 @@ func TestComputeWallKeyGroups(t *testing.T) {
 	}
 }
 
-func newLeverWallTestScene(leverID string) (*FieldScene, TiledObject, TiledObject) {
+func newLeverWallTestScene(leverID string, wallProps ...TiledProperty) (*FieldScene, TiledObject, TiledObject) {
 	wallObj := TiledObject{
 		X: 100, Y: 100, Width: 32, Height: 32,
-		Properties: []TiledProperty{
-			{Name: "type", Type: "string", Value: "event"},
-			{Name: "text", Type: "string", Value: "event_wall"},
-			{Name: "lever", Type: "string", Value: leverID},
-		},
+		Properties: append([]TiledProperty{
+			{Name: "type", Value: "event"},
+			{Name: "text", Value: "event_wall"},
+			{Name: "lever", Value: leverID},
+		}, wallProps...),
 	}
 	leverObj := TiledObject{
 		X: 200, Y: 200, Width: 32, Height: 32,
 		Properties: []TiledProperty{
-			{Name: "type", Type: "string", Value: "event"},
-			{Name: "text", Type: "string", Value: "event_lever"},
-			{Name: "id", Type: "string", Value: leverID},
+			{Name: "type", Value: "event"},
+			{Name: "text", Value: "event_lever"},
+			{Name: "id", Value: leverID},
 		},
 	}
 
@@ -240,36 +234,7 @@ func TestPullLeverTogglesUpAndDown(t *testing.T) {
 }
 
 func TestPullLeverNeverPassableWallStaysBlocked(t *testing.T) {
-	leverID := "lever_deco"
-	wallObj := TiledObject{
-		X: 100, Y: 100, Width: 32, Height: 32,
-		Properties: []TiledProperty{
-			{Name: "type", Type: "string", Value: "event"},
-			{Name: "text", Type: "string", Value: "event_wall"},
-			{Name: "lever", Type: "string", Value: leverID},
-			{Name: "levermode", Type: "string", Value: leverModeNever},
-		},
-	}
-	leverObj := TiledObject{
-		X: 200, Y: 200, Width: 32, Height: 32,
-		Properties: []TiledProperty{
-			{Name: "type", Type: "string", Value: "event"},
-			{Name: "text", Type: "string", Value: "event_lever"},
-			{Name: "id", Type: "string", Value: leverID},
-		},
-	}
-
-	g := &Game{RaisedLevers: make(map[string]bool)}
-	s := &FieldScene{
-		game:       g,
-		currentMap: "test_map",
-		tileMap: TiledMap{
-			Width: 100, Height: 100, TileWidth: 16, TileHeight: 16,
-			Layers: []TiledLayer{
-				{Name: "events", Type: "objectgroup", Properties: eventLayerProps, Objects: []TiledObject{wallObj, leverObj}},
-			},
-		},
-	}
+	s, wallObj, leverObj := newLeverWallTestScene("lever_deco", TiledProperty{Name: "levermode", Value: leverModeNever})
 
 	cx, cy := wallObj.X+wallObj.Width/2, wallObj.Y+wallObj.Height/2
 	if !s.isWall(cx, cy) {
@@ -290,10 +255,10 @@ func TestPullLeverOneWayCannotBeLowered(t *testing.T) {
 	leverObj := TiledObject{
 		X: 200, Y: 200, Width: 32, Height: 32,
 		Properties: []TiledProperty{
-			{Name: "type", Type: "string", Value: "event"},
-			{Name: "text", Type: "string", Value: "event_lever"},
-			{Name: "id", Type: "string", Value: "lever_dark1"},
-			{Name: "oneway", Type: "string", Value: "true"},
+			{Name: "type", Value: "event"},
+			{Name: "text", Value: "event_lever"},
+			{Name: "id", Value: "lever_dark1"},
+			{Name: "oneway", Value: "true"},
 		},
 	}
 

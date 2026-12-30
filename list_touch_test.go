@@ -26,117 +26,60 @@ func TestStepListIndexStopsAtEnds(t *testing.T) {
 	}
 }
 
-func TestScrollPositionFromTrackTap(t *testing.T) {
-	tests := []struct {
-		name string
-		y    float64
-		want float64
+func TestScrollBar(t *testing.T) {
+	bar := scrollBar{y: 10, h: 100, thumbH: 20}
+	for _, tt := range []struct {
+		name      string
+		got, want float64
 	}{
-		{name: "top", y: 10, want: 0},
-		{name: "middle", y: 50, want: 3},
-		{name: "bottom", y: 110, want: 8},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := scrollPositionFromTrackTap(tt.y, 10, 100, 20, 8)
-			if got != tt.want {
-				t.Errorf("scrollPositionFromTrackTap(%v) = %v, want %v", tt.y, got, tt.want)
-			}
-		})
+		{"tap top", bar.offsetAt(10, 8), 0},
+		{"tap middle", bar.offsetAt(50, 8), 3},
+		{"tap bottom", bar.offsetAt(110, 8), 8},
+
+		{"thumb top", bar.thumbY(0, 8), 10},
+		{"thumb middle", bar.thumbY(4, 8), 50},
+		{"thumb bottom", bar.thumbY(8, 8), 90},
+		{"thumb below bottom", bar.thumbY(10, 8), 90},
+		{"thumb without scroll range", bar.thumbY(0, 0), 10},
+
+		{"drag moves proportionally", bar.dragged(2, 20, 8), 4},
+		{"drag clamps at start", bar.dragged(0, -20, 8), 0},
+		{"drag clamps at end", bar.dragged(8, 20, 8), 8},
+	} {
+		if tt.got != tt.want {
+			t.Errorf("%s = %v, want %v", tt.name, tt.got, tt.want)
+		}
 	}
 }
 
-func TestScrollBarThumbReachesTrackEnds(t *testing.T) {
-	tests := []struct {
-		name     string
-		position float64
-		max      float64
-		want     float64
-	}{
-		{name: "top", position: 0, max: 8, want: 10},
-		{name: "middle", position: 4, max: 8, want: 50},
-		{name: "bottom", position: 8, max: 8, want: 90},
-		{name: "clamp below bottom", position: 10, max: 8, want: 90},
-		{name: "no scroll range", position: 0, max: 0, want: 10},
+func TestScrollViewEase(t *testing.T) {
+	ease := func(dt float64) float64 {
+		v := scrollView{offset: 2, target: 8}
+		v.ease(dt, 10)
+		return v.offset
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := scrollBarThumbY(10, 100, 20, tt.position, tt.max)
-			if got != tt.want {
-				t.Errorf("scrollBarThumbY(%v, %v) = %v, want %v",
-					tt.position, tt.max, got, tt.want)
-			}
-		})
-	}
-}
-
-func TestScrollPositionAfterTrackDrag(t *testing.T) {
-	tests := []struct {
-		name     string
-		position float64
-		delta    float64
-		want     float64
-	}{
-		{name: "moves proportionally", position: 2, delta: 20, want: 4},
-		{name: "clamps at start", position: 0, delta: -20, want: 0},
-		{name: "clamps at end", position: 8, delta: 20, want: 8},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := scrollPositionAfterTrackDrag(tt.position, tt.delta, 100, 20, 8)
-			if got != tt.want {
-				t.Errorf("scrollPositionAfterTrackDrag(%v, %v) = %v, want %v", tt.position, tt.delta, got, tt.want)
-			}
-		})
-	}
-}
-
-func TestApproachScrollPosition(t *testing.T) {
-	if got := approachScrollPosition(2, 8, 0, 10); got != 2 {
+	if got := ease(0); got != 2 {
 		t.Errorf("zero-dt position = %v, want 2", got)
 	}
-	got := approachScrollPosition(2, 8, 1.0/60, 10)
-	if got <= 2 || got >= 8 {
+	if got := ease(1.0 / 60); got <= 2 || got >= 8 {
 		t.Errorf("smoothed position = %v, want between 2 and 8", got)
 	}
-	if got := approachScrollPosition(2, 8, 1, 10); got != 8 {
+	if got := ease(1); got != 8 {
 		t.Errorf("settled position = %v, want 8", got)
-	}
-}
-
-func TestScrollPositionAfterDragClamps(t *testing.T) {
-	tests := []struct {
-		name     string
-		position float64
-		delta    float64
-		max      float64
-		want     float64
-	}{
-		{name: "fractional move", position: 2, delta: 0.5, max: 8, want: 2.5},
-		{name: "clamps at start", position: 0.25, delta: -1, max: 8, want: 0},
-		{name: "clamps at end", position: 7.5, delta: 1, max: 8, want: 8},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := scrollPositionAfterDrag(tt.position, tt.delta, 0, tt.max)
-			if got != tt.want {
-				t.Errorf("scrollPositionAfterDrag(%v, %v) = %v, want %v", tt.position, tt.delta, got, tt.want)
-			}
-		})
 	}
 }
 
 func TestCapturedScrollDragContinuesOutsideStartBounds(t *testing.T) {
 	drag := dragScrollState{}
-	drag.captureMouse(touchPoint{x: 20, y: 30})
+	drag.capture(pointer{mouse: true}, touchPoint{x: 20, y: 30})
 
-	if got := drag.updateCapturedPointer(touchPoint{x: 24, y: 47}, true); got != 17 {
+	if got := drag.follow(touchPoint{x: 24, y: 47}, true); got != 17 {
 		t.Fatalf("captured drag delta = %v, want 17", got)
 	}
 	if !drag.active {
 		t.Fatal("captured drag became inactive while pointer was held")
 	}
-	if got := drag.updateCapturedPointer(touchPoint{}, false); got != 0 {
+	if got := drag.follow(touchPoint{}, false); got != 0 {
 		t.Fatalf("release delta = %v, want 0", got)
 	}
 	if drag.active || drag.captured {
@@ -149,15 +92,15 @@ func TestCapturedScrollDragContinuesOutsideStartBounds(t *testing.T) {
 
 func TestCapturedScrollTapEndsOnRelease(t *testing.T) {
 	drag := dragScrollState{}
-	drag.captureTouch(1, touchPoint{x: 20, y: 30})
+	drag.capture(pointer{touchID: 1}, touchPoint{x: 20, y: 30})
 
-	drag.updateCapturedPointer(touchPoint{x: 22, y: 34}, true)
-	drag.updateCapturedPointer(touchPoint{}, false)
+	drag.follow(touchPoint{x: 22, y: 34}, true)
+	drag.follow(touchPoint{}, false)
 	if !drag.justTapped {
 		t.Fatal("short captured gesture was not recognized as a tap")
 	}
-	if drag.tapX != 22 || drag.tapY != 34 {
-		t.Errorf("tap point = (%v, %v), want (22, 34)", drag.tapX, drag.tapY)
+	if drag.last != (touchPoint{22, 34}) {
+		t.Errorf("tap point = %v, want (22, 34)", drag.last)
 	}
 }
 
@@ -200,4 +143,3 @@ func TestBattleTapArmResetsOnPhaseChange(t *testing.T) {
 		t.Fatal("相手選びに入り直しても、前の1回目のタップが残っている")
 	}
 }
-

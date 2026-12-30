@@ -8,6 +8,8 @@ import (
 	"testing"
 
 	"github.com/hajimehoshi/ebiten/v2"
+
+	"my-rpg/internal/storysheet"
 )
 
 // loadStoryDialogues must merge every file listed in story/_index.json
@@ -72,8 +74,8 @@ func TestResolveSpeakerPassesThroughUnknownNames(t *testing.T) {
 // convertBossDialogue should carry the per-line expression index through
 // into EventCommand so DrawChara can pick the right sprite-sheet frame.
 func TestConvertBossDialoguePropagatesExpression(t *testing.T) {
-	src := &bossDialogueJSON{
-		Commands: []dialogueCommandJSON{
+	src := &storysheet.Talk{
+		Commands: []storysheet.Command{
 			{Speaker: "リナ", Text: "こんにちは", Expression: 2},
 			{Speaker: "player1", Text: "どうも"},
 		},
@@ -94,8 +96,8 @@ func TestConvertBossDialoguePropagatesExpression(t *testing.T) {
 // resolveSpeaker too, so "player1": 1 in JSON ends up keyed by the
 // player's display name (matching how EventCommand.Speaker is stored).
 func TestConvertBossDialoguePropagatesSpeakerSides(t *testing.T) {
-	src := &bossDialogueJSON{
-		Commands:     []dialogueCommandJSON{{Speaker: "player1", Text: "hi"}},
+	src := &storysheet.Talk{
+		Commands:     []storysheet.Command{{Speaker: "player1", Text: "hi"}},
 		SpeakerSlots: map[string]int{"player1": 1, "リナ": 0},
 	}
 	got := convertBossDialogue(src)
@@ -110,8 +112,8 @@ func TestConvertBossDialoguePropagatesSpeakerSides(t *testing.T) {
 // convertBossDialogue should carry Background through so FieldScene can
 // draw it full-screen instead of the map (see applyDialogue).
 func TestConvertBossDialoguePropagatesBackground(t *testing.T) {
-	src := &bossDialogueJSON{
-		Commands:   []dialogueCommandJSON{{Speaker: "", Text: "むかしむかし……"}},
+	src := &storysheet.Talk{
+		Commands:   []storysheet.Command{{Speaker: "", Text: "むかしむかし……"}},
 		Background: "opening_bg",
 	}
 	got := convertBossDialogue(src)
@@ -181,9 +183,7 @@ func TestOpeningDialogueActivatesMessageBox(t *testing.T) {
 	}()
 
 	s := &FieldScene{game: &Game{}}
-	s.applyDialogue(resolveEventDialogue(storyTextPrefix+"opening", "", false))
-	s.msgIndex = 0
-	s.beginMessage()
+	s.startDialogue(resolveEventDialogue(storyTextPrefix+"opening", "", false))
 
 	if !s.isMsgActive {
 		t.Fatalf("expected the opening dialogue to activate the message box")
@@ -480,7 +480,7 @@ func TestGetCharaImageLoadsRealBossPortrait(t *testing.T) {
 	g := &Game{CharaImgs: map[string]*ebiten.Image{}, charaSlugs: buildCharaSlugs(), charaImgMissing: map[string]bool{}}
 	img := g.GetCharaImage(BossNames[0], 0)
 	if img == nil {
-		t.Fatalf("expected boss1's real portrait (assets/images/talk/portraits/chara_boss1.png) to load")
+		t.Fatalf("expected boss1's real portrait (assets/images/talk/portraits/chara_boss_1.png) to load")
 	}
 }
 

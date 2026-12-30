@@ -120,7 +120,9 @@
             "storageType": "string",
             "type": "enum",
             "values": [
-                "(いつもの)",
+                "(選んでください)",
+                "dungeon",
+                "dungeon_dark",
                 "school",
                 "water"
             ],
@@ -514,6 +516,11 @@
                     "name": "目的地の名前",
                     "type": "string",
                     "value": ""
+                },
+                {
+                    "name": "目的地の順番",
+                    "type": "int",
+                    "value": 0
                 }
             ],
             "name": "ボス",
@@ -588,7 +595,7 @@
                     "name": "戦闘背景",
                     "propertyType": "戦闘背景",
                     "type": "string",
-                    "value": "(いつもの)"
+                    "value": "(選んでください)"
                 },
                 {
                     "name": "入ると全回復",

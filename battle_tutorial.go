@@ -1,7 +1,6 @@
 package main
 
 import (
-	"image/color"
 	"math"
 	"strings"
 
@@ -133,7 +132,7 @@ func battleTutorialBody(kind, page int) string {
 			"ここでコマンドを選びます。\n\n" +
 			"たたかう：ふつうの攻撃\n" +
 			"スキル：MPを消費して特殊な行動\n" +
-			"アイテム：仲間の回復や敵への攻撃に使う道具\n" +
+			"アイテム：仲間の回復などに使う道具\n" +
 			"たいき：4人全員が待機すると大ダメージ\n" +
 			"にげる：戦闘から逃げる"
 	case battleTutorialPageTimeline:
@@ -146,34 +145,25 @@ func battleTutorialBody(kind, page int) string {
 	}
 }
 
-// battleTutorialBox is the rectangular HUD region a tutorial page
-// highlights, in the same coordinate space as the real HUD layout helpers
-// (partyNamePosition, battleSubPanelRect, goalScreenX/trackCenterY). The
-// tutorial's dark overlay is punched through here so the element underneath
-// shows at full brightness, framed with a white border.
-type battleTutorialBox struct {
-	x, y, w, h float64
-}
-
 // gaugeHighlightBox returns the highlight box around the gauge UI element,
 // independent of tutorial page. It's used both to draw the box itself (only
 // on the pages battleTutorialBox calls for) and to anchor the gauge
 // tutorial's body text underneath the gauge on every page, including ones
 // with no visible box.
-func (s *BattleScene) gaugeHighlightBox() *battleTutorialBox {
-	img := s.game.GaugeImg
-	if img == nil {
-		return nil
-	}
-	w := float64(img.Bounds().Dx())
-	h := float64(img.Bounds().Dy())
+func (s *BattleScene) gaugeHighlightBox() *tapRect {
+	b := s.game.GaugeImg.Bounds()
+	w, h := float64(b.Dx()), float64(b.Dy())
 	const pad = 14.0
-	return &battleTutorialBox{gaugeTriX - pad, gaugeTriY - pad, w + pad*2, h + pad*2}
+	return &tapRect{gaugeTriX - pad, gaugeTriY - pad, w + pad*2, h + pad*2}
 }
 
 // battleTutorialBox returns the highlight box for the given tutorial
-// kind/page, or nil if that page has nothing to highlight.
-func (s *BattleScene) battleTutorialBox(kind, page int) *battleTutorialBox {
+// kind/page, or nil if that page has nothing to highlight. It is in the same
+// coordinate space as the real HUD layout helpers (partyNamePosition,
+// battleCommandGrid, trackCenterY). The tutorial's dark overlay is punched
+// through here so the element underneath shows at full brightness, framed with
+// a white border.
+func (s *BattleScene) battleTutorialBox(kind, page int) *tapRect {
 	if kind == battleTutorialKindGauge {
 		if page == battleTutorialGaugePageIntro {
 			return nil
@@ -187,26 +177,19 @@ func (s *BattleScene) battleTutorialBox(kind, page int) *battleTutorialBox {
 		const padTop, padSide, padBottom = 14.0, 18.0, 12.0
 		top := sy - padTop
 		bottom := sy + battleStatusMPBarY + battleStatusBarH + padBottom
-		return &battleTutorialBox{sx - padSide, top, battleStatusBlockW + padSide*2, bottom - top}
+		return &tapRect{sx - padSide, top, battleStatusBlockW + padSide*2, bottom - top}
 
 	case battleTutorialPageCommands:
 		// コマンドのマス全部(画面の右と下の端からははみ出さない)。
 		vp := battleCommandGrid.viewport(len(s.battleCommandList()))
 		const pad = 4.0
 		x, y := vp.x-pad, vp.y-pad
-		return &battleTutorialBox{x, y, min(vp.x+vp.w+pad, gameWidth) - x, min(vp.y+vp.h+pad, gameHeight) - y}
+		return &tapRect{x, y, min(vp.x+vp.w+pad, gameWidth) - x, min(vp.y+vp.h+pad, gameHeight) - y}
 
 	case battleTutorialPageTimeline:
-		centerY := trackCenterY()
-		const edgeMargin = 6.0
-		const vertPad = 56.0
-		top := centerY - vertPad
-		if top < edgeMargin {
-			top = edgeMargin
-		}
-		left := edgeMargin
-		right := gameWidth - edgeMargin
-		return &battleTutorialBox{left, top, right - left, centerY + vertPad - top}
+		const edgeMargin, vertPad = 6.0, 56.0
+		top := max(trackCenterY-vertPad, edgeMargin)
+		return &tapRect{edgeMargin, top, gameWidth - edgeMargin*2, trackCenterY + vertPad - top}
 
 	default:
 		return nil
@@ -218,7 +201,7 @@ func (s *BattleScene) battleTutorialBox(kind, page int) *battleTutorialBox {
 // rather than a flat black scrim, then punches a hard-edged rectangular hole
 // at box so whatever's underneath there shows through at full brightness.
 // overlay is a caller-owned scratch image (reused across frames to avoid
-// reallocating), and dst/overlay must both be gameWidth x gameHeight. The
+// reallocating), and dst/overlay/menuBg must all be gameWidth x gameHeight. The
 // white border framing the hole is drawn separately, directly on screen
 // (see drawBattleTutorial/drawSkillUpgradeTutorial), so its thickness stays
 // a fixed, crisp pixel width instead of being scaled down along with the
@@ -230,23 +213,13 @@ func (s *BattleScene) battleTutorialBox(kind, page int) *battleTutorialBox {
 // of whatever full-brightness content happens to sit underneath. Shared by
 // the battle tutorial and the field scene's skill-upgrade tutorial so both
 // dim their scene identically.
-func dimImageExceptBox(dst *ebiten.Image, overlay *ebiten.Image, menuBg *ebiten.Image, box *battleTutorialBox) {
-	overlay.Clear()
-
-	if menuBg != nil {
-		op := &ebiten.DrawImageOptions{}
-		op.GeoM.Scale(
-			float64(gameWidth)/float64(menuBg.Bounds().Dx()),
-			float64(gameHeight)/float64(menuBg.Bounds().Dy()),
-		)
-		// MenuBgImg has no alpha channel of its own, so without scaling it
-		// down here it would paint over the scene opaquely instead of
-		// tinting it - the dimmed area needs to stay a bit visible.
-		op.ColorScale.ScaleAlpha(0.72)
-		overlay.DrawImage(menuBg, op)
-	} else {
-		overlay.Fill(color.RGBA{0, 0, 0, 180})
-	}
+func dimImageExceptBox(dst *ebiten.Image, overlay *ebiten.Image, menuBg *ebiten.Image, box *tapRect) {
+	// MenuBgImg has no alpha channel of its own, so without scaling it down
+	// here it would paint over the scene opaquely instead of tinting it - the
+	// dimmed area needs to stay a bit visible.
+	op := &ebiten.DrawImageOptions{}
+	op.ColorScale.ScaleAlpha(0.6)
+	overlay.DrawImage(menuBg, op)
 
 	if box != nil {
 		var path vector.Path
@@ -255,19 +228,12 @@ func dimImageExceptBox(dst *ebiten.Image, overlay *ebiten.Image, menuBg *ebiten.
 		path.LineTo(float32(box.x+box.w), float32(box.y+box.h))
 		path.LineTo(float32(box.x), float32(box.y+box.h))
 		path.Close()
-		vector.FillPath(overlay, &path, &vector.FillOptions{}, &vector.DrawPathOptions{
+		vector.FillPath(overlay, &path, nil, &vector.DrawPathOptions{
 			Blend: ebiten.BlendDestinationOut,
 		})
 	}
 
-	dst.DrawImage(overlay, &ebiten.DrawImageOptions{})
-}
-
-func (s *BattleScene) dimSceneExceptBox(dst *ebiten.Image, box *battleTutorialBox) {
-	if s.tutorialOverlayImg == nil {
-		s.tutorialOverlayImg = ebiten.NewImage(gameWidth, gameHeight)
-	}
-	dimImageExceptBox(dst, s.tutorialOverlayImg, s.game.MenuBgImg, box)
+	dst.DrawImage(overlay, nil)
 }
 
 // tutorialInsetScale/X/Y place the dimmed battle frame as a smaller inset
@@ -276,6 +242,7 @@ func (s *BattleScene) dimSceneExceptBox(dst *ebiten.Image, box *battleTutorialBo
 // reference mockups.
 const (
 	tutorialInsetScale = 0.78
+	tutorialInsetX     = (gameWidth - gameWidth*tutorialInsetScale) / 2
 	tutorialInsetY     = 100.0
 
 	// tutorialBoxBorderWidth is the highlight box's outline thickness, drawn
@@ -284,19 +251,17 @@ const (
 	tutorialBoxBorderWidth = 2.0
 )
 
-func tutorialInsetX() float64 {
-	return (gameWidth - gameWidth*tutorialInsetScale) / 2
-}
-
-// toScreen converts box from the unscaled scene's coordinate space into
+// tutorialInset converts box from the unscaled scene's coordinate space into
 // screen space, using the same inset transform the scene itself is drawn
 // with, so UI drawn directly on screen (the border, the body text) can be
 // placed relative to it.
-func (box *battleTutorialBox) toScreen() (x, y, w, h float64) {
-	return box.x*tutorialInsetScale + tutorialInsetX(),
-		box.y*tutorialInsetScale + tutorialInsetY,
-		box.w * tutorialInsetScale,
-		box.h * tutorialInsetScale
+func tutorialInset(box *tapRect) tapRect {
+	return tapRect{
+		x: box.x*tutorialInsetScale + tutorialInsetX,
+		y: box.y*tutorialInsetScale + tutorialInsetY,
+		w: box.w * tutorialInsetScale,
+		h: box.h * tutorialInsetScale,
+	}
 }
 
 const (
@@ -311,29 +276,20 @@ const (
 // 背景のメニュー画像、縮小して中央に置いたシーン、ハイライト枠、見出し。
 // ハイライト枠はシーンを縮小する前ではなく画面座標で描くので、枠の大きさに
 // よらず常に同じ太さ(tutorialBoxBorderWidth)になる。
-func drawTutorialFrame(g *Game, screen, scene *ebiten.Image, box *battleTutorialBox, title string) {
-	if bg := g.MenuBgImg; bg != nil {
-		op := &ebiten.DrawImageOptions{}
-		op.GeoM.Scale(
-			float64(gameWidth)/float64(bg.Bounds().Dx()),
-			float64(gameHeight)/float64(bg.Bounds().Dy()),
-		)
-		screen.DrawImage(bg, op)
-	} else {
-		screen.Fill(color.RGBA{10, 10, 20, 255})
-	}
+func drawTutorialFrame(g *Game, screen, scene *ebiten.Image, box *tapRect, title string) {
+	screen.DrawImage(g.MenuBgImg, nil)
 
 	insetOp := &ebiten.DrawImageOptions{}
 	insetOp.GeoM.Scale(tutorialInsetScale, tutorialInsetScale)
-	insetOp.GeoM.Translate(tutorialInsetX(), tutorialInsetY)
+	insetOp.GeoM.Translate(tutorialInsetX, tutorialInsetY)
 	screen.DrawImage(scene, insetOp)
 
 	if box != nil {
-		bx, by, bw, bh := box.toScreen()
-		vector.StrokeRect(screen, float32(bx), float32(by), float32(bw), float32(bh), tutorialBoxBorderWidth, color.White, true)
+		b := tutorialInset(box)
+		vector.StrokeRect(screen, float32(b.x), float32(b.y), float32(b.w), float32(b.h), tutorialBoxBorderWidth, uiColorBoxLine, true)
 	}
 
-	drawText(screen, title, g.FontFace(44), tutorialTitleX, tutorialTitleY, color.White)
+	drawText(screen, title, g.FontFace(44), tutorialTitleX, tutorialTitleY, uiColorText)
 }
 
 func tutorialBodyLineSpacing(face text.Face) float64 {
@@ -350,24 +306,24 @@ func tutorialBodyLineSpacing(face text.Face) float64 {
 //   - 枠が画面右寄り(コマンドアイコン等)なら、最長行の左端を枠の右端に
 //     揃えて本文を枠の近くへ寄せる。行ごとに右揃えしないのは、コマンド
 //     ページの「：」の列を揃えたままにするため。
-func tutorialBodyOrigin(box *battleTutorialBox, lines []string, face text.Face, lineSpacing float64) (x, y float64) {
+func tutorialBodyOrigin(box *tapRect, lines []string, face text.Face, lineSpacing float64) (x, y float64) {
 	x, y = tutorialBodyDefaultX, tutorialBodyDefaultY
 	if box == nil {
 		return x, y
 	}
-	bx, by, bw, bh := box.toScreen()
-	bottom, right := by+bh, bx+bw
+	b := tutorialInset(box)
+	bottom, right := b.y+b.h, b.x+b.w
 	textHeight := float64(len(lines)) * lineSpacing
 
-	if by+bh/2 < float64(gameHeight)/2 {
-		if by < tutorialBodyDefaultY+textHeight && bottom > tutorialBodyDefaultY {
+	if b.y+b.h/2 < float64(gameHeight)/2 {
+		if b.y < tutorialBodyDefaultY+textHeight && bottom > tutorialBodyDefaultY {
 			y = bottom + tutorialBodyGap
 		}
 	} else {
-		y = max(by-textHeight-tutorialBodyGap, tutorialBodyDefaultY)
+		y = max(b.y-textHeight-tutorialBodyGap, tutorialBodyDefaultY)
 	}
 
-	if (bx+right)/2 > float64(gameWidth)*0.6 {
+	if (b.x+right)/2 > float64(gameWidth)*0.6 {
 		maxLineWidth := 0.0
 		for _, line := range lines {
 			maxLineWidth = max(maxLineWidth, text.Advance(line, face))
@@ -378,11 +334,7 @@ func tutorialBodyOrigin(box *battleTutorialBox, lines []string, face text.Face, 
 }
 
 func (s *BattleScene) drawBattleTutorial(screen *ebiten.Image) {
-	if s.tutorialSceneImg == nil {
-		s.tutorialSceneImg = ebiten.NewImage(gameWidth, gameHeight)
-	}
-	scene := s.tutorialSceneImg
-	scene.Clear()
+	scene := reuseImage(&s.tutorialSceneImg, gameWidth, gameHeight)
 	s.drawBackground(scene)
 	s.drawEnemyHeader(scene)
 	s.drawPartySprites(scene)
@@ -401,20 +353,17 @@ func (s *BattleScene) drawBattleTutorial(screen *ebiten.Image) {
 		s.drawUI(scene)
 	}
 
-	box := s.battleTutorialBox(s.tutorialKind, s.tutorialPage)
-
-	if s.tutorialKind == battleTutorialKindBasics && s.tutorialPage == battleTutorialPageCommands {
+	isCommandsPage := s.tutorialKind == battleTutorialKindBasics && s.tutorialPage == battleTutorialPageCommands
+	if isCommandsPage {
 		// コマンドの枠を見せる(アイテムもこのページでまとめて説明する)。
 		origCmd := s.commandIndex
 		s.commandIndex = cmdNormalAttack
-		origScroll := s.commandScroll
-		s.commandScroll = scrollView{}
 		s.drawCommandPanel(scene)
-		s.commandScroll = origScroll
 		s.commandIndex = origCmd
 	}
 
-	s.dimSceneExceptBox(scene, box)
+	box := s.battleTutorialBox(s.tutorialKind, s.tutorialPage)
+	dimImageExceptBox(scene, reuseImage(&s.tutorialOverlayImg, gameWidth, gameHeight), s.game.MenuBgImg, box)
 
 	drawTutorialFrame(s.game, screen, scene, box, battleTutorialHeadline(s.tutorialKind))
 
@@ -422,46 +371,35 @@ func (s *BattleScene) drawBattleTutorial(screen *ebiten.Image) {
 	lineSpacing := tutorialBodyLineSpacing(bodyFace)
 	lines := strings.Split(battleTutorialBody(s.tutorialKind, s.tutorialPage), "\n")
 
-	isCommandsPage := s.tutorialKind == battleTutorialKindBasics && s.tutorialPage == battleTutorialPageCommands
 	bodyX, bodyY := tutorialBodyOrigin(box, lines, bodyFace, lineSpacing)
 	if box != nil && s.tutorialKind == battleTutorialKindGauge {
 		// The rest of the gauge tutorial always explains the same on-screen
 		// element, so its text stays anchored below the gauge on every page
 		// instead of jumping around with the generic box placement rules.
-		bodyX, bodyY = tutorialBodyDefaultX, tutorialBodyDefaultY
-		if gaugeBox := s.gaugeHighlightBox(); gaugeBox != nil {
-			_, gy, _, gh := gaugeBox.toScreen()
-			bodyY = gy + gh + tutorialBodyGap
-		}
+		gauge := tutorialInset(box)
+		bodyX, bodyY = tutorialBodyDefaultX, gauge.y+gauge.h+tutorialBodyGap
 	}
 
 	// The command list's "ラベル：説明" lines get their labels measured
 	// so every line's "：" lands in the same column, instead of drifting
 	// with each label's own character count.
-	labelDescGap := 0.0
+	labelW := 0.0
 	if isCommandsPage {
-		maxLabelAdvance := 0.0
 		for _, line := range lines {
-			if before, _, ok := strings.Cut(line, "："); ok {
-				if adv := text.Advance(before, bodyFace); adv > maxLabelAdvance {
-					maxLabelAdvance = adv
-				}
+			if label, _, ok := strings.Cut(line, "："); ok {
+				labelW = max(labelW, text.Advance(label, bodyFace))
 			}
 		}
-		labelDescGap = maxLabelAdvance
 	}
 
 	for i, line := range lines {
 		y := bodyY + float64(i)*lineSpacing
-		if isCommandsPage {
-			if idx := strings.Index(line, "："); idx >= 0 {
-				drawText(screen, line[:idx], bodyFace, bodyX, y, color.White)
-
-				drawText(screen, line[idx:], bodyFace, bodyX+labelDescGap, y, color.White)
-				continue
-			}
+		if label, desc, ok := strings.Cut(line, "："); ok && isCommandsPage {
+			drawText(screen, label, bodyFace, bodyX, y, uiColorText)
+			drawText(screen, "："+desc, bodyFace, bodyX+labelW, y, uiColorText)
+			continue
 		}
-		drawText(screen, line, bodyFace, bodyX, y, color.White)
+		drawText(screen, line, bodyFace, bodyX, y, uiColorText)
 	}
 
 	if math.Mod(s.gaugeColorAnimTimer, 1.0) < 0.6 {

@@ -1895,7 +1895,7 @@
          "name":"\u3057\u304b\u3051",
          "objects":[
                 {
-                 "height":64,
+                 "height":32,
                  "id":63,
                  "name":"",
                  "opacity":1,
@@ -1913,12 +1913,12 @@
                  "rotation":0,
                  "type":"\u30c9\u30a2",
                  "visible":true,
-                 "width":160,
-                 "x":2336,
-                 "y":3392
+                 "width":80,
+                 "x":1168,
+                 "y":1696
                 }, 
                 {
-                 "height":64,
+                 "height":32,
                  "id":71,
                  "name":"",
                  "opacity":1,
@@ -1936,12 +1936,12 @@
                  "rotation":0,
                  "type":"\u30c9\u30a2",
                  "visible":true,
-                 "width":160,
-                 "x":1056,
-                 "y":4032
+                 "width":80,
+                 "x":528,
+                 "y":2016
                 }, 
                 {
-                 "height":64,
+                 "height":32,
                  "id":66,
                  "name":"",
                  "opacity":1,
@@ -1959,12 +1959,12 @@
                  "rotation":0,
                  "type":"\u30c9\u30a2",
                  "visible":true,
-                 "width":160,
-                 "x":1952,
-                 "y":576
+                 "width":80,
+                 "x":976,
+                 "y":288
                 }, 
                 {
-                 "height":32,
+                 "height":16,
                  "id":64,
                  "name":"1b\u968e\u6bb51",
                  "opacity":1,
@@ -1978,12 +1978,12 @@
                  "rotation":0,
                  "type":"\u7740\u5730\u70b9",
                  "visible":true,
-                 "width":32,
-                 "x":2400,
-                 "y":3456
+                 "width":16,
+                 "x":1200,
+                 "y":1728
                 }, 
                 {
-                 "height":32,
+                 "height":16,
                  "id":72,
                  "name":"1b3",
                  "opacity":1,
@@ -1997,12 +1997,12 @@
                  "rotation":0,
                  "type":"\u7740\u5730\u70b9",
                  "visible":true,
-                 "width":32,
-                 "x":1120,
-                 "y":4000
+                 "width":16,
+                 "x":560,
+                 "y":2000
                 }, 
                 {
-                 "height":32,
+                 "height":16,
                  "id":67,
                  "name":"1b\u968e\u6bb52",
                  "opacity":1,
@@ -2016,9 +2016,9 @@
                  "rotation":0,
                  "type":"\u7740\u5730\u70b9",
                  "visible":true,
-                 "width":32,
-                 "x":2016,
-                 "y":640
+                 "width":16,
+                 "x":1008,
+                 "y":320
                 }],
          "opacity":1,
          "type":"objectgroup",
@@ -2033,7 +2033,7 @@
          "name":"\u6575",
          "objects":[
                 {
-                 "height":3840,
+                 "height":1920,
                  "id":69,
                  "name":"",
                  "opacity":1,
@@ -2052,9 +2052,9 @@
                  "rotation":0,
                  "type":"\u6575\u304c\u51fa\u308b\u5834\u6240",
                  "visible":true,
-                 "width":1600,
-                 "x":1024,
-                 "y":416
+                 "width":800,
+                 "x":512,
+                 "y":208
                 }],
          "opacity":1,
          "type":"objectgroup",
@@ -2079,7 +2079,7 @@
                          "y":0
                         }, 
                         {
-                         "x":96,
+                         "x":48,
                          "y":0
                         }, 
                         {
@@ -2090,8 +2090,8 @@
                  "type":"",
                  "visible":true,
                  "width":0,
-                 "x":1984,
-                 "y":576
+                 "x":992,
+                 "y":288
                 }, 
                 {
                  "height":0,
@@ -2104,7 +2104,7 @@
                          "y":0
                         }, 
                         {
-                         "x":96,
+                         "x":48,
                          "y":0
                         }, 
                         {
@@ -2115,8 +2115,8 @@
                  "type":"",
                  "visible":true,
                  "width":0,
-                 "x":2368,
-                 "y":3392
+                 "x":1184,
+                 "y":1696
                 }, 
                 {
                  "height":0,
@@ -2129,7 +2129,7 @@
                          "y":0
                         }, 
                         {
-                         "x":96,
+                         "x":48,
                          "y":0
                         }, 
                         {
@@ -2140,8 +2140,8 @@
                  "type":"",
                  "visible":true,
                  "width":0,
-                 "x":1088,
-                 "y":4096
+                 "x":544,
+                 "y":2048
                 }],
          "opacity":1,
          "type":"objectgroup",
@@ -2164,6 +2164,12 @@
          "value":"eeee"
         }, 
         {
+         "name":"\u6226\u95d8\u80cc\u666f",
+         "propertytype":"\u6226\u95d8\u80cc\u666f",
+         "type":"string",
+         "value":"dungeon"
+        }, 
+        {
          "name":"\u66f2",
          "propertytype":"\u66f2",
          "type":"string",
@@ -2171,13 +2177,25 @@
         }],
  "renderorder":"right-down",
  "tiledversion":"1.12.1",
- "tileheight":32,
+ "tileheight":16,
  "tilesets":[
         {
          "firstgid":1,
          "source":"..\/tilesets\/school.tsx"
+        }, 
+        {
+         "firstgid":1045,
+         "source":"..\/tilesets\/desk.tsx"
+        }, 
+        {
+         "firstgid":1046,
+         "source":"..\/tilesets\/mirror.tsx"
+        }, 
+        {
+         "firstgid":2166,
+         "source":"..\/tilesets\/water.tsx"
         }],
- "tilewidth":32,
+ "tilewidth":16,
  "type":"map",
  "version":"1.11",
  "width":96

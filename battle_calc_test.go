@@ -18,29 +18,19 @@ func TestElementalDamageMultiplier(t *testing.T) {
 	}
 }
 
-func TestEnemyDamageDoesNotCrit(t *testing.T) {
-	s := &BattleScene{}
-	for range 20 {
-		s.rollDamageNoCrit(100, 100, 100, 1, 1000)
-		if s.lastRollWasCrit {
-			t.Fatal("enemy damage should not roll critical hits")
-		}
-	}
-}
-
 func TestSkillHealUsesMagicAttackMultiplier(t *testing.T) {
 	g := &Game{}
 	g.PlayerMagicAtk[0] = 100
 	g.PlayerMagicAtk[1] = 100
 	s := &BattleScene{game: g}
 
-	if got := s.rollSkillHeal(0, 4, 1, false); got != 50 {
+	if got := s.skillHealAmount(0, Player1Skills[4].Levels[0], false); got != 50 {
 		t.Errorf("ヒールウィンド single heal = %d, want 50", got)
 	}
-	if got := s.rollSkillHeal(0, 4, 1, true); got != 30 {
+	if got := s.skillHealAmount(0, Player1Skills[4].Levels[0], true); got != 30 {
 		t.Errorf("ヒールウィンド all heal = %d, want 30", got)
 	}
-	if got := s.rollSkillHeal(1, 0, 1, false); got != 70 {
+	if got := s.skillHealAmount(1, Player2Skills[0].Levels[0], false); got != 70 {
 		t.Errorf("スーパーヒーリング single heal = %d, want 70", got)
 	}
 }

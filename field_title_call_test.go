@@ -33,6 +33,11 @@ func TestTitleCallContinuesTalk(t *testing.T) {
 	if _, ok := titleCallText(s.msgTexts[s.msgIndex]); !ok || s.msgBackground != "bg_a" {
 		t.Fatal("タイトルの途中で進んだか、背景が先に変わった")
 	}
+	// 前の場面が見えないよう、明るくなり始めるときにはもう切り替わっている。
+	s.Update(titleCallDuration/2 - titleCallDarkOut + 0.01)
+	if _, ok := titleCallText(s.msgTexts[s.msgIndex]); !ok || s.msgBackground != "bg_b" {
+		t.Fatalf("暗い間に背景が切り替わっていない: %q", s.msgBackground)
+	}
 	runTitleCall(s)
 	if !s.isMsgActive || s.msgTexts[s.msgIndex].Text != "2" || s.msgBackground != "bg_b" {
 		t.Fatalf("会話の続きに戻らない: %d %q", s.msgIndex, s.msgBackground)
@@ -81,7 +86,7 @@ func TestTitleCallAlphas(t *testing.T) {
 	}
 }
 
-// シートで書ける一番長いタイトル(1段18文字、dialoguegenのmaxTitleWidth)も
+// シートで書ける一番長いタイトル(1段18文字、storysheetのmaxTitleWidth)も
 // 画面に収まる。
 func TestTitleCallFits(t *testing.T) {
 	g := gameWithFont(t)

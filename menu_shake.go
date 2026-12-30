@@ -1,8 +1,7 @@
 package main
 
 import (
-	"image/color"
-	"math/rand/v2"
+	"math/rand"
 
 	"github.com/hajimehoshi/ebiten/v2"
 )
@@ -53,13 +52,8 @@ func (m *MenuScene) drawShaken(screen *ebiten.Image, draw func(*ebiten.Image)) {
 		draw(screen)
 		return
 	}
-	if m.shake.buf == nil {
-		m.shake.buf = ebiten.NewImage(gameWidth, gameHeight)
-	} else {
-		m.shake.buf.Clear()
-	}
-	draw(m.shake.buf)
-	screen.Fill(color.Black)
+	draw(reuseImage(&m.shake.buf, gameWidth, gameHeight))
+	screen.Fill(uiColorBlack)
 	op := &ebiten.DrawImageOptions{}
 	op.GeoM.Translate(m.shake.x, m.shake.y)
 	screen.DrawImage(m.shake.buf, op)

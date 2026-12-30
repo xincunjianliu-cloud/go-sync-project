@@ -70,11 +70,11 @@ func TestTargetCursorArrowsSkipAll(t *testing.T) {
 }
 
 func TestSplitAllTarget(t *testing.T) {
-	singles, all := splitAllTarget([]int{0, 2, partySize}, partySize)
+	singles, all := splitAllTarget([]int{0, 2, partySize})
 	if !slices.Equal(singles, []int{0, 2}) || all != partySize {
 		t.Errorf("splitAllTarget = %v, %d", singles, all)
 	}
-	if _, all := splitAllTarget([]int{1}, partySize); all != -1 {
+	if _, all := splitAllTarget([]int{1}); all != -1 {
 		t.Errorf("全体が無いのに all = %d", all)
 	}
 }

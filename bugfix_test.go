@@ -2,7 +2,10 @@ package main
 
 import (
 	"math"
+	"slices"
 	"testing"
+
+	"github.com/hajimehoshi/ebiten/v2"
 )
 
 // カウンターの反撃で最後の敵が倒れても、戦闘が終わってリザルトに進む。
@@ -33,11 +36,11 @@ func TestCounterKillEndsBattle(t *testing.T) {
 // 歩く道順が暗転の始まる時間より短くても、イベントの会話まで進む。
 func TestShortCutsceneRouteReachesMessage(t *testing.T) {
 	for _, dist := range []float64{0, 8, 32, 200} {
-		s := &FieldScene{game: &Game{}, playerCfg: DefaultFieldPlayerConfig()}
+		s := &FieldScene{game: &Game{}, playerCfg: gamePlayerConfig(t)}
 		s.isCutscene = true
 		s.cutsceneRoute = []MoveStep{{Dir: 0, Dist: dist}}
-		s.cutsceneMessage = "テスト"
-		s.cseFadeMode = 1
+		s.applyDialogue(BossDialogue{Commands: []EventCommand{{Text: "テスト"}}})
+		s.cseFadeMode = cseFadeWait
 		for range 60 * 10 {
 			s.Update(1.0 / 60)
 			if s.isMsgActive {
@@ -63,6 +66,12 @@ func TestAutoSaveWaitsForBossClearTalk(t *testing.T) {
 	s.updateAutoSave(1.0 / 60)
 	if s.autoSaveElapsed < autoSaveIntervalSeconds {
 		t.Error("鍵をもらう前に保存した(または保存しようとした)")
+	}
+	s.pendingRooftopKey = false
+	s.skillUpgradeTutorialActive = true
+	s.updateAutoSave(1.0 / 60)
+	if s.autoSaveElapsed < autoSaveIntervalSeconds {
+		t.Error("スキル強化の説明を見る前に保存した(または保存しようとした)")
 	}
 }
 
@@ -153,6 +162,247 @@ func TestLoadSettingsClampsValues(t *testing.T) {
 	for _, v := range []float64{s.BGMVolume, s.SEVolume, s.MasterVolume} {
 		if v < 0 || v > 1 || math.IsNaN(v) {
 			t.Errorf("音量が%v", v)
+		}
+	}
+}
+
+// たいき中に倒れた味方は、技で生き返ってもアイテムで生き返っても、行動順に戻って
+// ゲージが進む。前は、アイテムだとアイコンが左端に止まったままだった。
+func TestReviveAfterWaitDeathReturnsToTimeline(t *testing.T) {
+	item, ok := GetItemDef("phoenix_down")
+	if !ok {
+		t.Fatal("復活のアイテムが無い")
+	}
+	for name, revive := range map[string]func(s *BattleScene){
+		"技":    func(s *BattleScene) { s.revivePlayer(1, 25) },
+		"アイテム": func(s *BattleScene) { s.applyItemToTargetInBattle(item, 1) },
+	} {
+		s := newAutoTestBattle(t, "enemy")
+		s.enterWaitStance(1)
+		s.applyEnemyHit(pendingEnemyHit{target: 1, dmg: 99999}, &enemyHitSounds{})
+		if !s.deadWaitStuck[1] {
+			t.Fatalf("%s: たいき中に倒れた扱いになっていない", name)
+		}
+		revive(s)
+		if s.game.PlayerHP[1] <= 0 || !s.actorOnTrack(1) || s.playerPose[1] == poseDead {
+			t.Errorf("%s: 行動順に戻っていない(HP=%d, 左端に固定=%v, 姿=%d)", name, s.game.PlayerHP[1], s.deadWaitStuck[1], s.playerPose[1])
+		}
+	}
+}
+
+// たいきしていた時点に巻き戻しても、巻き戻しをした本人のたいきは解けていて、
+// また番が回ってくる。ほかの人のたいきは元に戻る。
+func TestRewindReleasesActorsOwnWait(t *testing.T) {
+	s := newAutoTestBattle(t, "enemy")
+	s.enterWaitStance(1)
+	s.enterWaitStance(2)
+	s.captureRewindSnapshot()
+	s.rewindSnapshot.valid = true
+	s.startAutoBattle() // オートにすると、たいきが解ける。
+	s.game.BattleAuto = false
+	s.openPlayerMenu(1)
+	s.executeRewind()
+	if s.waitStance[1] || len(s.waitOrder) != 1 || s.waitOrder[0] != 2 || !s.waitStance[2] {
+		t.Fatalf("たいきの状態がおかしい: %v 順番%v", s.waitStance, s.waitOrder)
+	}
+	before := s.atbGauge[1]
+	s.tickATB(0.1)
+	if s.atbGauge[1] <= before {
+		t.Errorf("巻き戻しをした味方のゲージが進まない(%v)", s.atbGauge[1])
+	}
+}
+
+// 全滅したら、最後の攻撃で倒れた味方も倒れた姿になる。
+func TestDefeatShowsEveryoneFallen(t *testing.T) {
+	s := newAutoTestBattle(t, "enemy")
+	s.game.PlayerHP = [partySize]int{}
+	s.checkBattleEnd()
+	s.Update(1.0 / 60)
+	for i, pose := range s.playerPose {
+		if pose != poseDead {
+			t.Errorf("%sが倒れた姿になっていない(姿=%d)", PlayerNames[i], pose)
+		}
+	}
+}
+
+// 鍵の宝箱ができる前のセーブ(keysが無い)から始めても、鍵の宝箱を開けられる。
+func TestOldSaveCanOpenKeyChest(t *testing.T) {
+	const path = "save_test_old_keys.json"
+	if err := writeRuntimeFile(path, []byte(`{"current_map":"`+startMapPath+`","player_lv":[1,1,1,1]}`)); err != nil {
+		t.Fatal(err)
+	}
+	data, err := loadGameFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &FieldScene{game: &Game{}, currentMap: startMapPath}
+	s.game.applySaveData(data)
+	s.openKeyChest(TiledObject{ID: 1}, "鍵a")
+	if s.game.Keys["鍵a"] != 1 {
+		t.Errorf("鍵 = %v", s.game.Keys)
+	}
+}
+
+// たいきが解けて止まっている味方は、止まる時間がちょうど0になったときも、行動順の左端に戻る。
+func TestWaitCancelHoldEndsExactlyAtZero(t *testing.T) {
+	s := newAutoTestBattle(t, "enemy")
+	s.enterWaitStance(1)
+	s.cancelWaitAfterDeath()
+	s.waitCancelHold[1] = 0.5
+	s.Update(0.5)
+	if s.waitCancelHold[1] != 0 || s.atbGauge[1] >= atbMax {
+		t.Errorf("止まる時間 = %v, ゲージ = %v", s.waitCancelHold[1], s.atbGauge[1])
+	}
+}
+
+// 扉が開いた揺れは、知らせの窓が出ている間も止まり、画面がずれたままにならない。
+func TestScreenShakeEndsBehindPopup(t *testing.T) {
+	s := &FieldScene{game: &Game{}, screenShakeTimer: doorOpenShakeDuration}
+	s.openCenterMessagePopupTimed("テスト", 10)
+	for range 60 {
+		s.Update(1.0 / 60)
+	}
+	if s.screenShakeX != 0 || s.screenShakeY != 0 || s.screenShakeTimer > 0 {
+		t.Errorf("揺れが残っている(x%v y%v 残り%v秒)", s.screenShakeX, s.screenShakeY, s.screenShakeTimer)
+	}
+}
+
+// イベントの暗転の間は、歩き終わっていても「調べる」のボタンを出さない。
+func TestNoPromptDuringEventFade(t *testing.T) {
+	s := &FieldScene{game: &Game{}, nearExamineEvent: true}
+	if s.promptLabel() == "" {
+		t.Fatal("ふだんは出る")
+	}
+	for _, mode := range []int{cseFadeWait, cseFadeDarken, cseFadeHold, cseFadeBrighten} {
+		s.cseFadeMode = mode
+		if got := s.promptLabel(); got != "" {
+			t.Errorf("暗転(%d)の間に「%s」が出ている", mode, got)
+		}
+	}
+}
+
+// ミニマップの案内は、ドアの四角の真ん中を指す(目的地の印と同じ)。
+func TestObjectiveDoorIsCenterOfDoor(t *testing.T) {
+	if err := BuildObjectiveAndMapIndex(); err != nil {
+		t.Fatal(err)
+	}
+	tmap, err := loadTiledMap(startMapPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var want []mapDoor
+	for obj, p := range eventObjects(tmap.Layers) {
+		if to := p["targetmap"]; to != "" {
+			want = append(want, mapDoor{to, obj.X + obj.Width/2, obj.Y + obj.Height/2})
+		}
+	}
+	if got := mapConnectionGraph[startMapPath]; len(want) == 0 || !slices.Equal(got, want) {
+		t.Errorf("ドア = %v, want %v", got, want)
+	}
+}
+
+// 「敵が出る場所」の敵は、マップのチェックと同じ区切り(「、」「，」でもよい)で読む。
+func TestEncounterNamesAcceptFullWidthComma(t *testing.T) {
+	names := splitKeyNames("スライム1、スライム2， スライム3")
+	for range 50 {
+		for _, name := range rollEncounter(names, 3) {
+			if !slices.Contains(names, name) || len(names) != 3 {
+				t.Fatalf("%q が出た(%q から)", name, names)
+			}
+		}
+	}
+	if got := rollEncounter(splitKeyNames("、"), 3); got != nil {
+		t.Errorf("敵がいない場所から %q が出た", got)
+	}
+}
+
+// 小数の計算の誤差で、1少なく切り捨てない。
+func TestPercentMathDoesNotLoseOne(t *testing.T) {
+	if got := modifiedStat(100, 15, 0); got != 115 {
+		t.Errorf("100の15%%アップ = %d", got)
+	}
+	if got := (SkillLevelData{HealMultiplierSingle: 0.7}).healAmount(90, false); got != 63 {
+		t.Errorf("90の0.7倍の回復 = %d", got)
+	}
+	for n := range 101 {
+		if got := percent(float64(n) / 100); got != n {
+			t.Errorf("%d/100 = %d％", n, got)
+		}
+	}
+}
+
+// 全体に使っても、その前に1人を選んだときの相手は忘れない。
+func TestAllTargetKeepsLastSingleTarget(t *testing.T) {
+	s := newAutoTestBattle(t, "enemy")
+	data := SkillLevelData{Target: TargetBoth, Ally: true}
+	s.waitingActor, s.pendingSkill = 0, 1
+	for _, c := range []struct{ choose, want int }{{2, 2}, {partySize, 2}, {1, 1}} {
+		s.healTargetIndex = c.choose
+		if !s.executeAllySkill(0, data) {
+			t.Fatal("技を使えない")
+		}
+		s.waitingActor = 0
+		if got := s.lastHealTarget[0]; got != c.want {
+			t.Errorf("%dを選んだ後に覚えている相手 = %d, want %d", c.choose, got, c.want)
+		}
+	}
+}
+
+// 背景だけで中身の無い会話は開かず、背景も残さない(残ると、敵と出会う演出の後ろに出る)。
+func TestEmptyTalkLeavesNoBackground(t *testing.T) {
+	s := &FieldScene{game: &Game{}}
+	s.startDialogue(BossDialogue{Background: "黒背景", Commands: []EventCommand{{Speaker: systemSpeaker, Text: cmdStopBGM}}})
+	if s.isMsgActive || s.msgBackground != "" {
+		t.Errorf("開いた = %v, 背景 = %q", s.isMsgActive, s.msgBackground)
+	}
+}
+
+// メニューを開くと、スティックから指を離したことになる。
+func TestReleaseStickForgetsTouch(t *testing.T) {
+	s := &FieldScene{stickPointer: &pointer{touchID: 3}, stickDX: 50}
+	s.releaseStick()
+	if s.stickDX != 0 || s.stickDY != 0 || s.stickPointer != nil {
+		t.Error("スティックが倒れたままになっている")
+	}
+}
+
+// エンディングで終わる会話が始まったら、スタッフロールを先に読み込んでおく。
+func TestEndingPreparedDuringTalk(t *testing.T) {
+	assetStore.release(creditsPath)
+	defer assetStore.release(creditsPath)
+	g := &Game{}
+	g.prefetchDialogueAssets(BossDialogue{Commands: []EventCommand{{Speaker: systemSpeaker, Text: cmdStartEnding}}})
+	assetStore.mu.Lock()
+	defer assetStore.mu.Unlock()
+	if assetStore.jobs[creditsPath] == nil {
+		t.Error("会話の間に読み込みが始まっていない")
+	}
+}
+
+// drawCached は、中身か場所が変わったときだけ描き直す。
+func TestDrawCachedRedrawsOnlyOnChange(t *testing.T) {
+	screen, slot := ebiten.NewImage(100, 100), drawSlot{name: "テスト"}
+	defer delete(cachedDrawings, slot)
+	drawn := 0
+	for i, c := range []struct {
+		area  tapRect
+		state int
+		want  int
+	}{
+		{tapRect{x: 10, y: 20, w: 30, h: 40}, 1, 1},
+		{tapRect{x: 10, y: 20, w: 30, h: 40}, 1, 1},
+		{tapRect{x: 10, y: 20, w: 30, h: 40}, 2, 2},
+		{tapRect{x: 10.5, y: 20, w: 30, h: 40}, 2, 3},
+		{tapRect{x: 10.5, y: 20, w: 30, h: 40}, 2, 3},
+	} {
+		drawCached(screen, slot, c.area, c.state, func(dst *ebiten.Image) {
+			drawn++
+			if b := dst.Bounds(); b.Min.X != 10 || b.Min.Y != 20 || b.Max.X != int(math.Ceil(c.area.x+c.area.w)) || b.Max.Y != 60 {
+				t.Errorf("%d回目: 描く範囲 = %v", i, b)
+			}
+		})
+		if drawn != c.want {
+			t.Errorf("%d回目までに描いた回数 = %d, want %d", i+1, drawn, c.want)
 		}
 	}
 }

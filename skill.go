@@ -176,6 +176,19 @@ func (d SkillLevelData) powerAt(tg int, isAll bool) int {
 	return power
 }
 
+func (d SkillLevelData) healMultiplier(isAll bool) float64 {
+	if isAll {
+		return d.HealMultiplierAll
+	}
+	return d.HealMultiplierSingle
+}
+
+// healAmount is the HP one target recovers when the caster's magic attack is
+// magicAtk. The small extra keeps 90*0.7 (62.999...) from losing a point.
+func (d SkillLevelData) healAmount(magicAtk int, isAll bool) int {
+	return max(int(float64(magicAtk)*d.healMultiplier(isAll)+1e-6), 1)
+}
+
 // knockbackAt is how far the skill pushes enemies back while the synergy
 // gauge is at level tg.
 func (d SkillLevelData) knockbackAt(tg int) float64 {
@@ -252,17 +265,15 @@ var legacySkillNameAliases = [partySize]map[string]string{
 	nil,
 }
 
-// skillLevelsByName は位置で持っているスキルレベルを、order(キャラ)の並びに
+// skillLevelsByName は位置で持っているスキルレベルを、order[キャラ]の並びに
 // 従ってスキル名→レベルに直す。セーブデータはこの形でも保存し、スキルの
 // 並び順を変えてもレベルが別のスキルに移らないようにする。
-func skillLevelsByName(lv [partySize][8]int, order func(c int) []string) [partySize]map[string]int {
+func skillLevelsByName(lv [partySize][8]int, order [partySize][]string) [partySize]map[string]int {
 	var out [partySize]map[string]int
 	for c := range partySize {
 		out[c] = map[string]int{}
-		for j, name := range order(c) {
-			if j < len(lv[c]) {
-				out[c][name] = lv[c][j]
-			}
+		for j, name := range order[c] {
+			out[c][name] = lv[c][j]
 		}
 	}
 	return out
@@ -286,49 +297,36 @@ func skillLevelsFromNames(byName [partySize]map[string]int) [partySize][8]int {
 					}
 				}
 			}
-			if ok && lv >= 1 && j < len(out[c]) {
-				out[c][j] = lv
+			if ok {
+				out[c][j] = max(lv, 1)
 			}
 		}
 	}
 	return out
 }
 
-func currentSkillOrder(c int) []string {
-	names := make([]string, len(characterSkillSets[c]))
-	for j, sk := range characterSkillSets[c] {
-		names[j] = sk.Name
+func currentSkillOrder() (order [partySize][]string) {
+	for c, skills := range characterSkillSets {
+		for _, sk := range skills {
+			order[c] = append(order[c], sk.Name)
+		}
 	}
-	return names
-}
-
-func legacySkillOrderOf(c int) []string {
-	return legacySkillOrder[c]
+	return order
 }
 
 func (g *Game) CharacterSkills(charIdx int) []SkillDef {
-	if charIdx < 0 || charIdx >= len(characterSkillSets) {
-		return nil
-	}
 	return characterSkillSets[charIdx]
 }
 
 func (g *Game) IsSkillUnlocked(charIdx, skillIdx int) bool {
 	skills := g.CharacterSkills(charIdx)
-	if skillIdx < 0 || skillIdx >= len(skills) {
-		return false
-	}
-	if charIdx < 0 || charIdx >= len(g.PlayerLv) {
-		return false
-	}
-	return g.PlayerLv[charIdx] >= skills[skillIdx].UnlockLevel
+	return skillIdx >= 0 && skillIdx < len(skills) && g.PlayerLv[charIdx] >= skills[skillIdx].UnlockLevel
 }
 
-func nextUnlockedSkillIndex(g *Game, charIdx, from, direction, skillCount int) int {
-	if direction == 0 {
-		return from
-	}
-	for idx := from + direction; idx >= 0 && idx < skillCount; idx += direction {
+// nextUnlockedSkillIndex は、fromからdirection(+1/-1)の向きで次に覚えているスキル。
+// 無ければfromのまま。
+func nextUnlockedSkillIndex(g *Game, charIdx, from, direction int) int {
+	for idx := from + direction; idx >= 0 && idx < len(g.CharacterSkills(charIdx)); idx += direction {
 		if g.IsSkillUnlocked(charIdx, idx) {
 			return idx
 		}
@@ -336,44 +334,27 @@ func nextUnlockedSkillIndex(g *Game, charIdx, from, direction, skillCount int) i
 	return from
 }
 
-// SkillUpgradeCost is the SP needed to upgrade sk from currentLv to
-// currentLv+1, or -1 if it can't go higher.
-func SkillUpgradeCost(sk SkillDef, currentLv int) int {
-	if currentLv < 1 {
-		currentLv = 1
-	}
-	if currentLv >= MaxSkillLevel || currentLv >= len(sk.Levels) {
-		return -1
-	}
-	return sk.Levels[currentLv].UpgradeSP
-}
-
 const MaxSkillLevel = 3
 
+// skillLevel は、スキルを何レベルまで上げたか(1〜MaxSkillLevel)。
+func (g *Game) skillLevel(charIdx, skillIdx int) int {
+	return max(1, min(g.PlayerSkillLv[charIdx][skillIdx], MaxSkillLevel))
+}
+
 func (g *Game) CanUpgradeSkill(charIdx, skillIdx int) bool {
-	if charIdx < 0 || charIdx >= partySize {
-		return false
-	}
-	skills := g.CharacterSkills(charIdx)
-	if skillIdx < 0 || skillIdx >= len(skills) {
-		return false
-	}
-	cost := SkillUpgradeCost(skills[skillIdx], g.PlayerSkillLv[charIdx][skillIdx])
-	if cost < 0 {
-		return false
-	}
-	return g.PlayerSP[charIdx] >= cost
+	lv := g.skillLevel(charIdx, skillIdx)
+	return lv < MaxSkillLevel && g.PlayerSP[charIdx] >= g.CharacterSkills(charIdx)[skillIdx].Levels[lv].UpgradeSP
 }
 
 func (g *Game) UpgradeSkill(charIdx, skillIdx int) bool {
 	if !g.CanUpgradeSkill(charIdx, skillIdx) {
 		return false
 	}
-	sk := g.CharacterSkills(charIdx)[skillIdx]
-	currentLv := max(g.PlayerSkillLv[charIdx][skillIdx], 1)
-	g.PlayerSP[charIdx] -= SkillUpgradeCost(sk, currentLv)
-	g.PlayerSkillLv[charIdx][skillIdx] = currentLv + 1
-	g.addPlayerStats(charIdx, sk.Levels[currentLv].StatBonus)
+	lv := g.skillLevel(charIdx, skillIdx)
+	next := g.CharacterSkills(charIdx)[skillIdx].Levels[lv]
+	g.PlayerSP[charIdx] -= next.UpgradeSP
+	g.PlayerSkillLv[charIdx][skillIdx] = lv + 1
+	g.addPlayerStats(charIdx, next.StatBonus)
 	return true
 }
 
@@ -386,10 +367,7 @@ func (g *Game) SkillStatBonus(charIdx int) PlayerStats {
 func skillStatBonus(charIdx int, levels [8]int) PlayerStats {
 	var total PlayerStats
 	for i, sk := range characterSkillSets[charIdx] {
-		if i >= len(levels) {
-			break
-		}
-		for lv := 2; lv <= levels[i] && lv <= len(sk.Levels); lv++ {
+		for lv := 2; lv <= min(levels[i], len(sk.Levels)); lv++ {
 			total = total.add(sk.Levels[lv-1].StatBonus)
 		}
 	}
@@ -422,19 +400,6 @@ func (g *Game) addPlayerStats(charIdx int, b PlayerStats) {
 	g.PlayerMagicDef[charIdx] += b.MagicDef
 	g.PlayerSpd[charIdx] += b.Spd
 	g.PlayerLuck[charIdx] += b.Luck
-}
-
-func (g *Game) CurrentSkillLevelData(charIdx, skillIdx int) SkillLevelData {
-	skills := g.CharacterSkills(charIdx)
-	if skillIdx < 0 || skillIdx >= len(skills) {
-		return SkillLevelData{}
-	}
-	levels := skills[skillIdx].Levels
-	if len(levels) == 0 {
-		return SkillLevelData{}
-	}
-	lv := min(max(g.PlayerSkillLv[charIdx][skillIdx], 1), len(levels))
-	return levels[lv-1]
 }
 
 // StatKind identifies which stat a Buff or Debuff modifies. statIconOrder
@@ -495,7 +460,7 @@ func effectStats(t EffectType) (stats []StatKind, isBuff bool, ok bool) {
 
 // modifiedStat is base with up% and down% applied, never below 0.
 func modifiedStat(base, up, down int) int {
-	return max(int(float64(base)*(1.0+float64(up)/100.0-float64(down)/100.0)), 0)
+	return max(base*(100+up-down)/100, 0)
 }
 
 // DebuffPercent is how much list lowers t: its strongest debuff.

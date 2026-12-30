@@ -2,8 +2,10 @@ package main
 
 import (
 	"errors"
+	"slices"
 	"sync"
 	"testing"
+	"time"
 )
 
 // blockingFetcher はテスト用の取得関数。gateを閉じるまで最初の取得を止め、
@@ -54,13 +56,8 @@ func TestAssetLoaderFetchesByPriority(t *testing.T) {
 	want := []string{"first", "rest", "field-a", "field-b", "battle", "audio"}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if len(f.order) != len(want) {
+	if !slices.Equal(f.order, want) {
 		t.Fatalf("order = %v, want %v", f.order, want)
-	}
-	for i := range want {
-		if f.order[i] != want[i] {
-			t.Fatalf("order = %v, want %v", f.order, want)
-		}
 	}
 }
 
@@ -117,7 +114,7 @@ func newCapTestAudio() *AudioManager {
 	return &AudioManager{
 		pcmCache:   map[string][]byte{},
 		pcmLoading: map[string]bool{},
-		pcmFailed:  map[string]bool{},
+		pcmFailed:  map[string]time.Time{},
 	}
 }
 
@@ -172,11 +169,11 @@ func TestChangeSceneWhenTierReadyWaitsForBattleTier(t *testing.T) {
 }
 
 // 「はじめから」(フィールド段階)は戦闘段階の読み込みを待たないこと。
-func TestChangeSceneWhenReadyNeedsOnlyFieldTier(t *testing.T) {
+func TestChangeSceneWhenTierReadyNeedsOnlyFieldTier(t *testing.T) {
 	field := &stubScene{"field"}
 	g := newLoadingTestGame(&stubScene{"title"})
 	g.heavyTierReady[assetTierField] = true
-	g.ChangeSceneWhenReady(func() Scene { return field }, 0.1)
+	g.ChangeSceneWhenTierReady(assetTierField, func() Scene { return field }, 0.1)
 	runFrames(g, 10)
 	if g.currentScene != field {
 		t.Fatalf("currentScene=%v, want field without waiting for the battle tier", g.currentScene)

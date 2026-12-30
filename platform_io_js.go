@@ -36,16 +36,21 @@ func writeRuntimeFileAtomic(path string, data []byte) error {
 func callLocalStorage(method string, args ...any) (value js.Value, err error) {
 	defer func() {
 		if recovered := recover(); recovered != nil {
-			switch jsErr := recovered.(type) {
-			case js.Error:
-				err = fmt.Errorf("localStorage.%s: %v", method, jsErr)
-			default:
+			jsErr, ok := recovered.(js.Error)
+			if !ok {
 				panic(recovered)
 			}
+			err = fmt.Errorf("localStorage.%s: %v", method, jsErr)
 		}
 	}()
-	value = js.Global().Get("localStorage").Call(method, args...)
-	return value, nil
+	// 保存を禁止しているブラウザでは、localStorageに触っただけで例外になる
+	// (nullのこともある)。Getで起きた例外はrecoverでは受け止められず、ゲームごと
+	// 止まるので、受け止められるCallで取り出す。
+	storage := js.Global().Get("Reflect").Call("get", js.Global(), "localStorage")
+	if !storage.Truthy() {
+		return js.Null(), fmt.Errorf("localStorage.%s: 使えません", method)
+	}
+	return storage.Call(method, args...), nil
 }
 
 // saveRuntimePNG はpixelsをPNGにしてpathへ保存する(サムネイル用)。
@@ -68,11 +73,7 @@ func saveRuntimePNG(path string, pixels []byte, width, height int) {
 
 		blobReady := make(chan js.Value, 1)
 		callback := js.FuncOf(func(this js.Value, args []js.Value) any {
-			if len(args) == 0 {
-				blobReady <- js.Null()
-			} else {
-				blobReady <- args[0]
-			}
+			blobReady <- args[0]
 			return nil
 		})
 		canvas.Call("toBlob", callback, "image/png")

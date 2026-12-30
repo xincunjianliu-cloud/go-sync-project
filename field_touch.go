@@ -14,10 +14,10 @@ import (
 const (
 	// touchPadCenterX/Y is the resting position shown before the player
 	// touches down. The stick itself floats to wherever the player
-	// actually places their thumb within touchStickZone*, so they don't
+	// actually places their thumb within stickZone, so they don't
 	// need to look down and hit an exact spot.
 	touchPadCenterX = 110.0
-	touchPadCenterY = float64(gameHeight) - 110.0
+	touchPadCenterY = gameHeight - 110.0
 	stickBaseR      = 70.0
 	stickKnobR      = 32.0
 	stickDeadzone   = 8.0
@@ -28,18 +28,12 @@ const (
 	// analog-feeling control while the rest of the throw is "free".
 	stickWalkFullAtRatio = 0.5
 
-	// Touches starting anywhere in this zone (the left third of the
-	// screen, ending before the 「調べる」 prompt at the bottom center) spawn
-	// the stick right under the thumb.
-	touchStickZoneX = 340.0
-	touchStickZoneY = 0.0
-
-	touchActionX = float64(gameWidth) - 96.0
-	touchActionY = float64(gameHeight) - 96.0
+	touchActionX = gameWidth - 96.0
+	touchActionY = gameHeight - 96.0
 	touchActionR = 50.0
 
 	touchMenuSize        = 72.0
-	touchMenuCenterX     = float64(gameWidth) - touchMenuSize/2 - 16.0
+	touchMenuCenterX     = gameWidth - touchMenuSize/2 - 16.0
 	touchMenuCenterY     = touchMenuSize/2 + 16.0
 	touchMenuKeyGapY     = 4.0
 	touchMenuBorderWidth = 4.0
@@ -49,15 +43,65 @@ const (
 	promptTapMargin      = 10.0
 )
 
-type touchPoint struct{ x, y float64 }
+var (
+	// Touches starting anywhere in stickZone (the left third of the
+	// screen, ending before the 「調べる」 prompt at the bottom center) spawn
+	// the stick right under the thumb.
+	stickZone = tapRect{w: 340, h: gameHeight}
 
-const touchStickNoTouch ebiten.TouchID = -1
+	touchMenuRect = tapRect{
+		x: touchMenuCenterX - touchMenuSize/2, y: touchMenuCenterY - touchMenuSize/2,
+		w: touchMenuSize, h: touchMenuSize,
+	}
+)
+
+type touchPoint struct{ x, y float64 }
 
 var fieldMobileControlsEnabled bool
 
+// pointer は画面を押している指か、マウスの左ボタン(mouse=true)。
+type pointer struct {
+	touchID ebiten.TouchID
+	mouse   bool
+}
+
+// justPressedPointers は、このフレームに押し始めた指とマウス。
+func justPressedPointers() []pointer {
+	var out []pointer
+	for _, id := range inpututil.AppendJustPressedTouchIDs(nil) {
+		out = append(out, pointer{touchID: id})
+	}
+	if inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft) {
+		out = append(out, pointer{mouse: true})
+	}
+	return out
+}
+
+func (p pointer) held() bool {
+	if p.mouse {
+		return ebiten.IsMouseButtonPressed(ebiten.MouseButtonLeft)
+	}
+	return slices.Contains(ebiten.AppendTouchIDs(nil), p.touchID)
+}
+
+func (p pointer) pos() touchPoint {
+	x, y := ebiten.CursorPosition()
+	if !p.mouse {
+		x, y = ebiten.TouchPosition(p.touchID)
+	}
+	return touchPoint{float64(x), float64(y)}
+}
+
+// activeTouchPoints は今押している所(指とマウス)。
 func activeTouchPoints() []touchPoint {
-	touches, mouse := activeTouchAndMousePoints()
-	return append(touches, mouse...)
+	var pts []touchPoint
+	for _, id := range ebiten.AppendTouchIDs(nil) {
+		pts = append(pts, pointer{touchID: id}.pos())
+	}
+	if mouse := (pointer{mouse: true}); mouse.held() {
+		pts = append(pts, mouse.pos())
+	}
+	return pts
 }
 
 func justPressedTouchPoints() []touchPoint {
@@ -65,204 +109,87 @@ func justPressedTouchPoints() []touchPoint {
 	return append(touches, mouse...)
 }
 
-func justPressedTouchAndMousePoints() (touches []touchPoint, mouse []touchPoint) {
-	for _, id := range inpututil.AppendJustPressedTouchIDs(nil) {
-		x, y := ebiten.TouchPosition(id)
-		touches = append(touches, touchPoint{float64(x), float64(y)})
-	}
-	if inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft) {
-		x, y := ebiten.CursorPosition()
-		mouse = append(mouse, touchPoint{float64(x), float64(y)})
-	}
-	return touches, mouse
-}
-
-func activeTouchAndMousePoints() (touches []touchPoint, mouse []touchPoint) {
-	for _, id := range ebiten.AppendTouchIDs(nil) {
-		x, y := ebiten.TouchPosition(id)
-		touches = append(touches, touchPoint{float64(x), float64(y)})
-	}
-	if ebiten.IsMouseButtonPressed(ebiten.MouseButtonLeft) {
-		x, y := ebiten.CursorPosition()
-		mouse = append(mouse, touchPoint{float64(x), float64(y)})
+func justPressedTouchAndMousePoints() (touches, mouse []touchPoint) {
+	for _, p := range justPressedPointers() {
+		if p.mouse {
+			mouse = append(mouse, p.pos())
+		} else {
+			touches = append(touches, p.pos())
+		}
 	}
 	return touches, mouse
-}
-
-func (p touchPoint) inRect(x, y, w, h float64) bool {
-	return p.x >= x && p.x < x+w && p.y >= y && p.y < y+h
-}
-
-func (p touchPoint) inCircle(cx, cy, r float64) bool {
-	dx, dy := p.x-cx, p.y-cy
-	return dx*dx+dy*dy <= r*r
-}
-
-func touchIDStillHeld(id ebiten.TouchID) bool {
-	return slices.Contains(ebiten.AppendTouchIDs(nil), id)
-}
-
-func pointInStickZone(x, y float64) bool {
-	return x >= 0 && x < touchStickZoneX && y >= touchStickZoneY && y < float64(gameHeight)
 }
 
 // stickOriginForTouch clamps the touch-down point so the whole stick base
 // stays on screen, letting the joystick float to wherever the thumb lands.
-func stickOriginForTouch(x, y float64) (float64, float64) {
-	margin := stickBaseR + 6.0
-	if x < margin {
-		x = margin
+func stickOriginForTouch(p touchPoint) touchPoint {
+	const margin = stickBaseR + 6
+	return touchPoint{
+		x: max(margin, min(p.x, stickZone.w)),
+		y: max(margin, min(p.y, gameHeight-margin)),
 	}
-	if x > touchStickZoneX {
-		x = touchStickZoneX
-	}
-	if y < margin {
-		y = margin
-	}
-	if y > float64(gameHeight)-margin {
-		y = float64(gameHeight) - margin
-	}
-	return x, y
-}
-
-// promptHit は、(x, y)が表示中の「調べる」などの文字の上かを返す。
-// marginは指で押すときに見た目より広く受け付ける幅。
-func (s *FieldScene) promptHit(x, y, margin float64) bool {
-	if s.promptLabel() == "" {
-		return false
-	}
-	r := s.promptRect()
-	if r.w == 0 {
-		return false
-	}
-	return touchPoint{x, y}.inRect(r.x-margin, r.y-margin, r.w+2*margin, r.h+2*margin)
 }
 
 // promptPressed は「調べる」などの文字がタップかクリックされたかを返す。
 func (s *FieldScene) promptPressed() bool {
-	touches, mouse := justPressedTouchAndMousePoints()
-	for _, p := range touches {
-		if s.promptHit(p.x, p.y, promptTapMargin) {
-			return true
-		}
-	}
-	for _, p := range mouse {
-		if s.promptHit(p.x, p.y, 0) {
-			return true
-		}
-	}
-	return false
+	return s.promptLabel() != "" && s.promptRect().justPressed(promptTapMargin)
 }
 
-func (s *FieldScene) setStickFromPoint(x, y float64) {
-	dx := x - s.touchStickOriginX
-	dy := y - s.touchStickOriginY
+// tiltStick はスティックをpのほうへ倒す(倒せるのは台の端まで)。
+func (s *FieldScene) tiltStick(p touchPoint) {
+	dx, dy := p.x-s.stickOrigin.x, p.y-s.stickOrigin.y
+	scale := 1.0
 	if dist := math.Hypot(dx, dy); dist > stickBaseR {
-		scale := stickBaseR / dist
-		dx *= scale
-		dy *= scale
+		scale = stickBaseR / dist
 	}
-	s.touchStickActive = true
-	s.touchStickDX = dx
-	s.touchStickDY = dy
+	s.stickDX, s.stickDY = dx*scale, dy*scale
 }
 
 func (s *FieldScene) releaseStick() {
-	s.touchStickTouchID = touchStickNoTouch
-	s.touchStickUseMouse = false
-	s.touchStickActive = false
-	s.touchStickDX = 0
-	s.touchStickDY = 0
-	s.touchStickOriginX = touchPadCenterX
-	s.touchStickOriginY = touchPadCenterY
+	s.stickPointer = nil
+	s.stickDX, s.stickDY = 0, 0
 }
 
 func (s *FieldScene) updateTouchStick() {
-	if !fieldMobileControlsEnabled {
-		s.releaseStick()
+	if s.stickPointer != nil && fieldMobileControlsEnabled && s.stickPointer.held() {
+		s.tiltStick(s.stickPointer.pos())
 		return
 	}
-
-	if s.touchStickTouchID != touchStickNoTouch {
-		if touchIDStillHeld(s.touchStickTouchID) {
-			x, y := ebiten.TouchPosition(s.touchStickTouchID)
-			s.setStickFromPoint(float64(x), float64(y))
-			return
-		}
-		s.releaseStick()
-	} else if s.touchStickUseMouse {
-		if ebiten.IsMouseButtonPressed(ebiten.MouseButtonLeft) {
-			x, y := ebiten.CursorPosition()
-			s.setStickFromPoint(float64(x), float64(y))
-			return
-		}
-		s.releaseStick()
+	s.releaseStick()
+	if !fieldMobileControlsEnabled {
+		return
 	}
-
-	for _, id := range inpututil.AppendJustPressedTouchIDs(nil) {
-		x, y := ebiten.TouchPosition(id)
-		if pointInStickZone(float64(x), float64(y)) {
-			s.touchStickTouchID = id
-			s.touchStickOriginX, s.touchStickOriginY = stickOriginForTouch(float64(x), float64(y))
-			s.setStickFromPoint(float64(x), float64(y))
+	for _, p := range justPressedPointers() {
+		if pos := p.pos(); stickZone.contains(pos) {
+			s.stickPointer = &p
+			s.stickOrigin = stickOriginForTouch(pos)
+			s.tiltStick(pos)
 			return
 		}
 	}
-	if inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft) {
-		x, y := ebiten.CursorPosition()
-		if pointInStickZone(float64(x), float64(y)) {
-			s.touchStickUseMouse = true
-			s.touchStickOriginX, s.touchStickOriginY = stickOriginForTouch(float64(x), float64(y))
-			s.setStickFromPoint(float64(x), float64(y))
-		}
-	}
-}
-
-func (s *FieldScene) touchMoveDir() (dx, dy int) {
-	if !s.touchStickActive {
-		return 0, 0
-	}
-	switch {
-	case s.touchStickDX > stickDeadzone:
-		dx = 1
-	case s.touchStickDX < -stickDeadzone:
-		dx = -1
-	}
-	switch {
-	case s.touchStickDY > stickDeadzone:
-		dy = 1
-	case s.touchStickDY < -stickDeadzone:
-		dy = -1
-	}
-	return dx, dy
 }
 
 const dashThreshold = stickBaseR - 10
 
 func (s *FieldScene) touchStickDash() bool {
-	if !s.touchStickActive {
-		return false
-	}
-	return math.Hypot(s.touchStickDX, s.touchStickDY) >= dashThreshold
+	return math.Hypot(s.stickDX, s.stickDY) >= dashThreshold
 }
 
 // touchStickSpeedScale gives analog control near the center of the stick:
 // a light push moves slowly and precisely, while anything past
 // stickWalkFullAtRatio of the radius already moves at full walk speed.
 func (s *FieldScene) touchStickSpeedScale() float64 {
-	if !s.touchStickActive {
-		return 0
-	}
-	dist := math.Hypot(s.touchStickDX, s.touchStickDY)
-	if dist <= stickDeadzone {
-		return 0
-	}
-	fullAt := stickBaseR * stickWalkFullAtRatio
-	if dist >= fullAt {
-		return 1
-	}
-	t := (dist - stickDeadzone) / (fullAt - stickDeadzone)
+	const fullAt = stickBaseR * stickWalkFullAtRatio
+	t := (math.Hypot(s.stickDX, s.stickDY) - stickDeadzone) / (fullAt - stickDeadzone)
+	t = max(0, min(t, 1))
 	return t * t * (3 - 2*t)
+}
+
+// touchesActionButton は、pointsのどれかが右下の丸ボタンの上か。marginは広げる幅。
+func touchesActionButton(points []touchPoint, margin float64) bool {
+	return slices.ContainsFunc(points, func(p touchPoint) bool {
+		return math.Hypot(p.x-touchActionX, p.y-touchActionY) <= touchActionR+margin
+	})
 }
 
 func fieldTouchActionPressed() bool {
@@ -270,140 +197,116 @@ func fieldTouchActionPressed() bool {
 		return false
 	}
 	touches, mouse := justPressedTouchAndMousePoints()
-	for _, p := range touches {
-		if p.inCircle(touchActionX, touchActionY, touchActionR+touchActionTapMargin) {
-			return true
-		}
-	}
-	for _, p := range mouse {
-		if p.inCircle(touchActionX, touchActionY, touchActionR) {
-			return true
-		}
-	}
-	return false
+	return touchesActionButton(touches, touchActionTapMargin) || touchesActionButton(mouse, 0)
 }
 
 func fieldTouchMenuPressed() bool {
-	x, y, w, h := touchMenuCenterX-touchMenuSize/2, touchMenuCenterY-touchMenuSize/2, touchMenuSize, touchMenuSize
-	touches, mouse := justPressedTouchAndMousePoints()
-	m := touchMenuTapMargin
-	for _, p := range touches {
-		if p.inRect(x-m, y-m, w+2*m, h+2*m) {
-			return true
-		}
-	}
-	for _, p := range mouse {
-		if p.inRect(x, y, w, h) {
-			return true
-		}
-	}
-	return false
+	return touchMenuRect.justPressed(touchMenuTapMargin)
 }
 
-func drawStickArrow(screen *ebiten.Image, cx, cy, ux, uy float64, clr color.Color) {
-	tipDist := stickBaseR - 10
-	baseDist := tipDist - stickArrowSize
-	tipX, tipY := cx+ux*tipDist, cy+uy*tipDist
-	baseX, baseY := cx+ux*baseDist, cy+uy*baseDist
-	px, py := -uy, ux
-	halfW := stickArrowSize * 0.55
+// drawStickArrow はスティックの台の端に、(ux, uy)の向きの三角を描く。
+func drawStickArrow(screen *ebiten.Image, cx, cy, ux, uy float64) {
+	const (
+		tip   = stickBaseR - 10
+		base  = tip - stickArrowSize
+		halfW = stickArrowSize * 0.55
+	)
+	fillTriPath(screen, uiColorText, [][2]float64{
+		{cx + ux*tip, cy + uy*tip},
+		{cx + ux*base - uy*halfW, cy + uy*base + ux*halfW},
+		{cx + ux*base + uy*halfW, cy + uy*base - ux*halfW},
+	})
+}
 
-	var path vector.Path
-	path.MoveTo(float32(tipX), float32(tipY))
-	path.LineTo(float32(baseX+px*halfW), float32(baseY+py*halfW))
-	path.LineTo(float32(baseX-px*halfW), float32(baseY-py*halfW))
-	path.Close()
-
-	var cs ebiten.ColorScale
-	cs.ScaleWithColor(clr)
-	vector.FillPath(screen, &path, &vector.FillOptions{}, &vector.DrawPathOptions{AntiAlias: true, ColorScale: cs})
+// drawRingOutline は輪の線を描く。
+func drawRingOutline(screen *ebiten.Image, cx, cy, radius float64, col color.Color) {
+	var ring vector.Path
+	const segs = 40
+	for i := range segs + 1 {
+		ang := float64(i) / segs * 2 * math.Pi
+		ring.LineTo(float32(cx+radius*math.Cos(ang)), float32(cy+radius*math.Sin(ang)))
+	}
+	op := &vector.DrawPathOptions{AntiAlias: true}
+	op.ColorScale.ScaleWithColor(col)
+	vector.StrokePath(screen, &ring, &vector.StrokeOptions{Width: 2}, op)
 }
 
 // drawRestingStickHint shows a light, unobtrusive marker at the default
 // stick position so the player still has a visual anchor, even though a
 // touch anywhere in the movement zone will spawn the stick right there.
 func drawRestingStickHint(screen *ebiten.Image) {
-	drawRingOutline(screen, touchPadCenterX, touchPadCenterY, stickBaseR*0.7, color.NRGBA{255, 255, 255, 70})
-	vector.FillCircle(screen, float32(touchPadCenterX), float32(touchPadCenterY), float32(stickKnobR*0.5), color.NRGBA{255, 255, 255, 60}, true)
+	area := tapRect{x: touchPadCenterX - stickBaseR, y: touchPadCenterY - stickBaseR, w: stickBaseR * 2, h: stickBaseR * 2}
+	drawCached(screen, drawSlot{name: "スティックの置き場所"}, area, nil, func(dst *ebiten.Image) {
+		drawRingOutline(dst, touchPadCenterX, touchPadCenterY, stickBaseR*0.7, uiColorFaint)
+		vector.FillCircle(dst, touchPadCenterX, touchPadCenterY, stickKnobR*0.5, uiColorFaint, true)
+	})
 }
 
 func (s *FieldScene) drawActiveStick(screen *ebiten.Image) {
-	cx, cy := s.touchStickOriginX, s.touchStickOriginY
-	dashing := s.touchStickDash()
-
-	baseColor := color.NRGBA{0, 0, 0, 150}
-	arrowColor := color.NRGBA{255, 255, 255, 210}
-	knobColor := color.NRGBA{255, 255, 255, 255}
-	if dashing {
-		knobColor = color.NRGBA{255, 214, 110, 255}
+	cx, cy := s.stickOrigin.x, s.stickOrigin.y
+	vector.FillCircle(screen, float32(cx), float32(cy), stickBaseR, uiColorVeil, true)
+	drawRingOutline(screen, cx, cy, stickBaseR, uiColorFaint)
+	for dir := range 4 {
+		dx, dy := dirVector(dir)
+		drawStickArrow(screen, cx, cy, dx, dy)
 	}
 
-	vector.FillCircle(screen, float32(cx), float32(cy), float32(stickBaseR), baseColor, true)
-	drawRingOutline(screen, cx, cy, stickBaseR, color.NRGBA{255, 255, 255, 90})
-
-	drawStickArrow(screen, cx, cy, 0, -1, arrowColor)
-	drawStickArrow(screen, cx, cy, 0, 1, arrowColor)
-	drawStickArrow(screen, cx, cy, -1, 0, arrowColor)
-	drawStickArrow(screen, cx, cy, 1, 0, arrowColor)
-
-	knobX := cx + s.touchStickDX
-	knobY := cy + s.touchStickDY
-	if dashing {
-		vector.FillCircle(screen, float32(knobX), float32(knobY), float32(stickKnobR+4), color.NRGBA{255, 214, 110, 70}, true)
+	knobX, knobY := float32(cx+s.stickDX), float32(cy+s.stickDY)
+	knobColor := uiColorText
+	if s.touchStickDash() {
+		knobColor = uiColorSelect
+		vector.FillCircle(screen, knobX, knobY, stickKnobR+4, scaleAlpha(knobColor, 0.27), true)
 	}
-	vector.FillCircle(screen, float32(knobX), float32(knobY), float32(stickKnobR), knobColor, true)
+	vector.FillCircle(screen, knobX, knobY, stickKnobR, knobColor, true)
 }
 
 // drawActionButton は右下の丸ボタンを描く。litは「調べる」などができるとき。
 func drawActionButton(screen *ebiten.Image, pressed, lit bool) {
-	fillColor := color.NRGBA{255, 255, 255, 60}
-	ringAlpha := uint8(160)
+	fillColor := uiColorFaint
+	ringColor := uiColorHalf
 	if lit {
-		fillColor.A = 130
-		ringAlpha = 255
+		fillColor = uiColorHalf
+		ringColor.A = 255
 	}
 	if pressed {
 		fillColor.A += 80
-		ringAlpha = max(ringAlpha, 230)
+		ringColor.A = max(ringColor.A, 230)
 	}
-	vector.FillCircle(screen, float32(touchActionX), float32(touchActionY), float32(touchActionR), fillColor, true)
-	drawRingOutline(screen, touchActionX, touchActionY, touchActionR, color.NRGBA{255, 255, 255, ringAlpha})
+	const half = touchActionR + 2 // 輪の線の太さの分だけ広げる
+	area := tapRect{x: touchActionX - half, y: touchActionY - half, w: half * 2, h: half * 2}
+	drawCached(screen, drawSlot{name: "右下の丸ボタン"}, area, [2]bool{pressed, lit}, func(dst *ebiten.Image) {
+		vector.FillCircle(dst, touchActionX, touchActionY, touchActionR, fillColor, true)
+		drawRingOutline(dst, touchActionX, touchActionY, touchActionR, ringColor)
+	})
 }
 
 func drawHamburgerMenuButton(screen *ebiten.Image, game *Game) {
-	x, y, w, h := touchMenuCenterX-touchMenuSize/2, touchMenuCenterY-touchMenuSize/2, touchMenuSize, touchMenuSize
-	fillRect(screen, x, y, w, h, color.NRGBA{0, 0, 0, 170})
-	vector.StrokeRect(screen, float32(x), float32(y), float32(w), float32(h), touchMenuBorderWidth, color.White, false)
+	r := touchMenuRect
+	fillRect(screen, r.x, r.y, r.w, r.h, uiColorBoxFill)
+	vector.StrokeRect(screen, float32(r.x), float32(r.y), float32(r.w), float32(r.h), touchMenuBorderWidth, uiColorBoxLine, false)
 
-	barW := touchMenuSize * 0.6
-	barH := touchMenuSize * 0.09
-	barX := touchMenuCenterX - barW/2
-	for _, dy := range []float64{-touchMenuSize * 0.1875, 0, touchMenuSize * 0.1875} {
-		barY := touchMenuCenterY + dy - barH/2
-		fillRect(screen, barX, barY, barW, barH, color.NRGBA{255, 255, 255, 220})
+	const (
+		barW  = touchMenuSize * 0.6
+		barH  = touchMenuSize * 0.09
+		stepY = touchMenuSize * 0.1875
+	)
+	for _, dy := range []float64{-stepY, 0, stepY} {
+		fillRect(screen, touchMenuCenterX-barW/2, touchMenuCenterY+dy-barH/2, barW, barH, uiColorText)
 	}
 
 	if !game.MobileMode {
-		drawKeyCap(screen, game, "M", ctrlLabelFontSize, touchMenuCenterX, touchMenuCenterY+touchMenuSize/2+touchMenuKeyGapY, keyHintColor(false, true), text.AlignCenter, text.AlignStart)
+		drawKeyCap(screen, game, "M", ctrlLabelFontSize, touchMenuCenterX, r.y+r.h+touchMenuKeyGapY, keyHintColor(false, true), text.AlignCenter, text.AlignStart)
 	}
 }
 
-func (s *FieldScene) drawTouchControls(screen *ebiten.Image, showPad bool, showActionButton bool) {
-	if showPad {
-		if s.touchStickActive {
+// drawTouchControls はスマホの、スティック(showStickのとき)と右下の丸ボタンを描く。
+func (s *FieldScene) drawTouchControls(screen *ebiten.Image, showStick bool) {
+	if showStick {
+		if s.stickPointer != nil {
 			s.drawActiveStick(screen)
 		} else {
 			drawRestingStickHint(screen)
 		}
 	}
-
-	if showActionButton {
-		pressed := false
-		for _, p := range activeTouchPoints() {
-			if p.inCircle(touchActionX, touchActionY, touchActionR) {
-				pressed = true
-			}
-		}
-		drawActionButton(screen, pressed, s.promptLabel() != "")
-	}
+	drawActionButton(screen, touchesActionButton(activeTouchPoints(), 0), s.promptLabel() != "")
 }

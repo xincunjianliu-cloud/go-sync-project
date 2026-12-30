@@ -1,25 +1,13 @@
 package main
 
-import "slices"
+import (
+	"fmt"
+	"slices"
+)
 
-// hitTestSkillNameRows はタップされたスキル名の行を、スキルの添字で返す。
-// 一覧は覚えているスキルだけを上から詰めて並べている。
-func (m *MenuScene) hitTestSkillNameRows(rowCount int) (int, bool) {
-	rects := make([]tapRect, rowCount)
-	for i := range rowCount {
-		y := skillRowStartY + float64(i)*skillRowGapY
-		rects[i] = tapRect{
-			x: skillNameX - 4,
-			y: y - skillRowGapY/2,
-			w: skillLevelStartX - skillNameX,
-			h: skillRowGapY,
-		}
-	}
-	row, ok := hitTestTapRects(rects)
-	if !ok {
-		return 0, false
-	}
-	return m.game.SkillAtDisplayRow(m.skillCharIndex, row)
+// selectedSkillLevel は、スキル画面で選んでいるレベルの中身。
+func (m *MenuScene) selectedSkillLevel() SkillLevelData {
+	return m.game.CharacterSkills(m.skillCharIndex)[m.skillSubIndex].Levels[m.skillLevelCursor-1]
 }
 
 // skillLevelCellRect はskillIdx番目のスキルのレベルlvのマスのタップ範囲。
@@ -29,54 +17,38 @@ func (m *MenuScene) skillLevelCellRect(skillIdx, lv int) tapRect {
 	return tapRect{x: x - skillLevelGapX/2, y: y - skillRowGapY/2, w: skillLevelGapX, h: skillRowGapY}
 }
 
-func (m *MenuScene) hitTestAnySkillLevelCell(skills []SkillDef) (int, int, bool) {
+// hitTestSkills は、押したスキルとレベル。名前を押したときのレベルは0。
+func (m *MenuScene) hitTestSkills() (skillIdx, lv int, ok bool) {
 	var rects []tapRect
-	var rows, lvs []int
-	for row, sk := range skills {
+	var cells [][2]int
+	for i, sk := range m.game.CharacterSkills(m.skillCharIndex) {
 		// 覚えていないスキルは一覧に出ていない（詰めた行が次のスキルと重なる）。
-		if !m.isSkillRowUnlocked(row) {
+		if !m.game.IsSkillUnlocked(m.skillCharIndex, i) {
 			continue
 		}
 		for lv := 1; lv <= len(sk.Levels); lv++ {
-			rects = append(rects, m.skillLevelCellRect(row, lv))
-			rows = append(rows, row)
-			lvs = append(lvs, lv)
+			rects = append(rects, m.skillLevelCellRect(i, lv))
+			cells = append(cells, [2]int{i, lv})
 		}
+		name := m.skillLevelCellRect(i, 1)
+		name.x, name.w = skillNameX-4, skillLevelStartX-skillNameX
+		rects = append(rects, name)
+		cells = append(cells, [2]int{i, 0})
 	}
-	idx, ok := hitTestTapRects(rects)
+	hit, ok := hitTestTapRects(rects)
 	if !ok {
 		return 0, 0, false
 	}
-	return rows[idx], lvs[idx], true
+	return cells[hit][0], cells[hit][1], true
 }
 
-func (m *MenuScene) isSkillLevelCellHeld(rowIndex, lv int) bool {
-	r := m.skillLevelCellRect(rowIndex, lv)
-	return slices.ContainsFunc(activeTouchPoints(), r.contains)
+func (m *MenuScene) selectedSkillCellHeld() bool {
+	return slices.ContainsFunc(activeTouchPoints(), m.skillLevelCellRect(m.skillSubIndex, m.skillLevelCursor).contains)
 }
 
-func (m *MenuScene) isSkillRowUnlocked(skillIdx int) bool {
-	return m.game.IsSkillUnlocked(m.skillCharIndex, skillIdx)
-}
-
-func (m *MenuScene) firstUnlockedSkillIndex(charIdx int, skills []SkillDef) int {
-	for i := range skills {
-		if m.game.IsSkillUnlocked(charIdx, i) {
-			return i
-		}
-	}
-	return 0
-}
-
-func (m *MenuScene) reachableSkillLevel(charIdx, skillIdx int) int {
-	skills := m.game.CharacterSkills(charIdx)
-	if skillIdx < 0 || skillIdx >= len(skills) {
-		return 1
-	}
-	curLv := max(m.game.PlayerSkillLv[charIdx][skillIdx], 1)
-	maxLv := len(skills[skillIdx].Levels)
-	reachable := min(curLv+1, maxLv)
-	return reachable
+// reachableSkillLevel は、カーソルを置ける一番上のレベル(今のレベルの1つ上まで)。
+func (m *MenuScene) reachableSkillLevel(skillIdx int) int {
+	return min(m.game.skillLevel(m.skillCharIndex, skillIdx)+1, MaxSkillLevel)
 }
 
 func (m *MenuScene) updateSkillCharSel() {
@@ -89,97 +61,69 @@ func (m *MenuScene) updateSkillCharSel() {
 		m.game.LastSkillCharIndex = m.skillCharIndex
 		m.game.Audio.PlaySEByKey("cursor")
 	}
-	tapped := false
-	if idx, ok := m.hitTestPartyRows(false); ok {
+	idx, tapped := m.hitTestPartyRows(false)
+	if !tapped {
+		idx = m.skillCharIndex
+	}
+	if tapped || isConfirmKeyPressed() {
 		if idx != m.skillCharIndex {
 			m.game.Audio.PlaySEByKey("cursor")
 		}
-		m.skillCharIndex = idx
-		m.game.LastSkillCharIndex = m.skillCharIndex
-		tapped = true
+		m.game.Audio.PlaySEByKey("decide")
+		m.enterSkillCharacter(idx)
 	}
-	if !isConfirmKeyPressed() && !tapped {
-		return
-	}
-	m.game.Audio.PlaySEByKey("decide")
-	m.enterSkillCharacter(m.skillCharIndex)
 }
 
 func (m *MenuScene) enterSkillCharacter(idx int) {
+	g := m.game
 	m.skillCharIndex = idx
-	m.game.LastSkillCharIndex = idx
+	g.LastSkillCharIndex = idx
 
-	skills := m.game.CharacterSkills(m.skillCharIndex)
-	m.skillSubIndex = m.game.rememberedIndex(m.game.LastSkillSubIndex)
-	if m.skillSubIndex < 0 || m.skillSubIndex >= len(skills) || !m.game.IsSkillUnlocked(m.skillCharIndex, m.skillSubIndex) {
-		m.skillSubIndex = m.firstUnlockedSkillIndex(m.skillCharIndex, skills)
+	m.skillSubIndex = g.rememberedIndex(g.LastSkillSubIndex)
+	if !g.IsSkillUnlocked(idx, m.skillSubIndex) {
+		m.skillSubIndex, _ = g.SkillAtDisplayRow(idx, 0)
 	}
-	curLv := max(m.game.PlayerSkillLv[m.skillCharIndex][m.skillSubIndex], 1)
-	m.skillLevelCursor = m.game.rememberedIndex(m.game.LastSkillLevelCursor)
-	reachable := m.reachableSkillLevel(m.skillCharIndex, m.skillSubIndex)
-	if m.skillLevelCursor < 1 || m.skillLevelCursor > reachable {
-		m.skillLevelCursor = curLv
+	m.skillLevelCursor = g.rememberedIndex(g.LastSkillLevelCursor)
+	if m.skillLevelCursor < 1 || m.skillLevelCursor > m.reachableSkillLevel(m.skillSubIndex) {
+		m.skillLevelCursor = g.skillLevel(idx, m.skillSubIndex)
 	}
-
 	m.upgradeProgress = 0
 	m.upgradeHoldArmed = false
 	m.menuState = menuStateSkillSub
 }
 
-func (m *MenuScene) trySkillLevelConfirm(skills []SkillDef, skillIdx, lv int) {
-	data := skills[skillIdx].Levels[lv-1]
-	caster := m.skillCharIndex
-	switch {
-	case !data.IsHeal:
-		m.game.Audio.PlaySEByKey("error")
-	case !m.game.IsSkillUnlocked(caster, skillIdx):
-		m.game.Audio.PlaySEByKey("error")
-	case m.game.PlayerHP[caster] <= 0:
-		m.game.Audio.PlaySEByKey("error")
-	case m.game.PlayerMP[caster] < data.MPCost:
-		m.game.Audio.PlaySEByKey("error")
-	default:
-		m.game.Audio.PlaySEByKey("decide")
-		m.pendingSkill = skillIdx + 1
-		m.pendingSkillLevel = lv
-		m.healTargetIndex = initialMenuHealTarget(m.game, data)
-		m.menuState = menuStateHealTarget
+// moveSkillCursor は、カーソルをスキルskillIdxのレベルlvに置く。別のスキルに
+// 移ったら、長押しはやり直しになる。
+func (m *MenuScene) moveSkillCursor(skillIdx, lv int) {
+	if skillIdx == m.skillSubIndex && lv == m.skillLevelCursor {
+		return
 	}
+	if skillIdx != m.skillSubIndex {
+		m.upgradeProgress = 0
+		m.upgradeHoldArmed = false
+		m.skillSubIndex = skillIdx
+		m.game.LastSkillSubIndex = skillIdx
+	}
+	m.skillLevelCursor = lv
+	m.game.LastSkillLevelCursor = lv
+	m.game.Audio.PlaySEByKey("cursor")
 }
 
-func initialMenuHealTarget(g *Game, data SkillLevelData) int {
-	if data.Target == TargetAll {
-		return partySize
+// useSelectedSkill は、選んでいるスキルが回復で、使えるなら、使う相手を選び始める。
+func (m *MenuScene) useSelectedSkill() {
+	data := m.selectedSkillLevel()
+	if !data.IsHeal || m.game.PlayerHP[m.skillCharIndex] <= 0 || m.game.PlayerMP[m.skillCharIndex] < data.MPCost {
+		m.game.Audio.PlaySEByKey("error")
+		return
 	}
-	return firstValidTarget(0, partySize, func(i int) bool {
-		if data.ReviveHPPercent > 0 {
-			return g.PlayerHP[i] <= 0
-		}
-		return g.PlayerHP[i] > 0
-	})
+	m.game.Audio.PlaySEByKey("decide")
+	m.targetIndex = menuHealTargetOptions(m.game, data)[0]
+	m.menuState = menuStateHealTarget
 }
 
+// menuHealTargetOptions は、回復スキルの対象として選べる味方と「全体」(partySize)。
 func menuHealTargetOptions(g *Game, data SkillLevelData) []int {
-	options := make([]int, 0, partySize+1)
-	if data.Target != TargetAll {
-		for i := range partySize {
-			valid := g.PlayerHP[i] > 0
-			if data.ReviveHPPercent > 0 {
-				valid = g.PlayerHP[i] <= 0
-			}
-			if valid {
-				options = append(options, i)
-			}
-		}
-	}
-	if data.Target == TargetAll || data.Target == TargetBoth {
-		options = append(options, partySize)
-	}
-	return options
-}
-
-func (m *MenuScene) upgradeBlocked(skillIdx int) bool {
-	return !m.game.CanUpgradeSkill(m.skillCharIndex, skillIdx)
+	return partyTargetOptions(data.Target, func(i int) bool { return g.PlayerHP[i] > 0 })
 }
 
 func (m *MenuScene) updateSkillSub() {
@@ -195,220 +139,142 @@ func (m *MenuScene) updateSkillSub() {
 		m.enterSkillCharacter(idx)
 		return
 	}
-	skills := m.game.CharacterSkills(m.skillCharIndex)
-	n := len(skills)
-	if n == 0 {
-		return
+
+	skillIdx, lv, tapped := m.hitTestSkills()
+	switch curLv := m.game.skillLevel(m.skillCharIndex, skillIdx); {
+	case !tapped:
+	case lv == 0: // 名前
+		tapped = false
+		if skillIdx != m.skillSubIndex {
+			m.moveSkillCursor(skillIdx, curLv)
+			return
+		}
+	default:
+		lv = min(lv, m.reachableSkillLevel(skillIdx))
+		moved := skillIdx != m.skillSubIndex
+		if moved {
+			m.moveSkillCursor(skillIdx, lv)
+		} else if lv != m.skillLevelCursor {
+			m.upgradeProgress = 0
+			m.skillLevelCursor = lv
+			m.game.LastSkillLevelCursor = lv
+		}
+		if lv <= curLv {
+			m.useSelectedSkill()
+			return
+		}
+		if moved {
+			return
+		}
+		m.upgradeHoldArmed = true
 	}
 
-	curLv := max(m.game.PlayerSkillLv[m.skillCharIndex][m.skillSubIndex], 1)
-	maxLv := len(skills[m.skillSubIndex].Levels)
-	reachable := min(curLv+1, maxLv)
-
-	tappedLvConfirm := false
-	if rowT, lvT, ok := m.hitTestAnySkillLevelCell(skills); ok && m.isSkillRowUnlocked(rowT) {
-		rowReachable := m.reachableSkillLevel(m.skillCharIndex, rowT)
-		if lvT > rowReachable {
-			lvT = rowReachable
-		}
-		if rowT != m.skillSubIndex {
-			m.skillSubIndex = rowT
-			m.skillLevelCursor = lvT
-			m.upgradeProgress = 0
-			m.upgradeHoldArmed = false
-			m.game.LastSkillSubIndex = m.skillSubIndex
-			m.game.LastSkillLevelCursor = m.skillLevelCursor
-			m.game.Audio.PlaySEByKey("cursor")
-			if lvT <= max(m.game.PlayerSkillLv[m.skillCharIndex][rowT], 1) {
-				m.trySkillLevelConfirm(skills, rowT, lvT)
-			}
-			return
-		}
-		if lvT != m.skillLevelCursor {
-			m.upgradeProgress = 0
-			m.upgradeHoldArmed = false
-		}
-		m.skillLevelCursor = lvT
-		m.game.LastSkillLevelCursor = m.skillLevelCursor
-		tappedLvConfirm = true
-		if lvT > curLv && m.isSkillLevelCellHeld(m.skillSubIndex, lvT) {
-			m.upgradeHoldArmed = true
-		}
-		if lvT <= curLv {
-			m.trySkillLevelConfirm(skills, m.skillSubIndex, lvT)
-			return
-		}
-	} else if rowT, ok := m.hitTestSkillNameRows(n); ok && m.isSkillRowUnlocked(rowT) {
-		if rowT != m.skillSubIndex {
-			m.skillSubIndex = rowT
-			m.skillLevelCursor = max(m.game.PlayerSkillLv[m.skillCharIndex][rowT], 1)
-			m.upgradeProgress = 0
-			m.upgradeHoldArmed = false
-			m.game.LastSkillSubIndex = m.skillSubIndex
-			m.game.LastSkillLevelCursor = m.skillLevelCursor
-			m.game.Audio.PlaySEByKey("cursor")
-			return
-		}
-	}
-
-	heldTouch := m.isSkillLevelCellHeld(m.skillSubIndex, m.skillLevelCursor)
-	if !isConfirmKeyDown() && !heldTouch {
+	held := isConfirmKeyDown() || m.selectedSkillCellHeld()
+	if !held {
 		m.upgradeHoldArmed = true
 		m.upgradeProgress = 0
 	}
 	if isBackPressed() {
 		m.game.Audio.PlaySEByKey("cancel")
 		m.menuState = menuStateSkillCharSel
-		m.upgradeHoldArmed = false
 		return
 	}
 	if dir := menuStepY(); dir != 0 {
-		next := nextUnlockedSkillIndex(m.game, m.skillCharIndex, m.skillSubIndex, dir, n)
+		next := nextUnlockedSkillIndex(m.game, m.skillCharIndex, m.skillSubIndex, dir)
 		if next != m.skillSubIndex {
-			m.skillSubIndex = next
-			m.skillLevelCursor = max(m.game.PlayerSkillLv[m.skillCharIndex][m.skillSubIndex], 1)
-			m.upgradeProgress = 0
-			m.upgradeHoldArmed = false
-			m.game.LastSkillSubIndex = m.skillSubIndex
-			m.game.LastSkillLevelCursor = m.skillLevelCursor
-			m.game.Audio.PlaySEByKey("cursor")
+			m.moveSkillCursor(next, m.game.skillLevel(m.skillCharIndex, next))
 		}
 		return
 	}
-	levelIdx := m.skillLevelCursor - 1
-	if moveListIndex(&levelIdx, menuStepX(), reachable) {
-		m.skillLevelCursor = levelIdx + 1
-		m.game.LastSkillLevelCursor = m.skillLevelCursor
-		m.game.Audio.PlaySEByKey("cursor")
+	reachable := m.reachableSkillLevel(m.skillSubIndex)
+	m.moveSkillCursor(m.skillSubIndex, max(1, min(m.skillLevelCursor+menuStepX(), reachable)))
+	if digit, ok := pressedDigitKey(); ok {
+		m.moveSkillCursor(m.skillSubIndex, min(digit, reachable))
 	}
-	if dg, ok := pressedDigitKey(); ok {
-		if dg > reachable {
-			dg = reachable
+
+	if m.skillLevelCursor <= m.game.skillLevel(m.skillCharIndex, m.skillSubIndex) {
+		if isConfirmKeyPressed() {
+			m.useSelectedSkill()
 		}
-		if dg != m.skillLevelCursor {
-			m.skillLevelCursor = dg
-			m.game.LastSkillLevelCursor = m.skillLevelCursor
-			m.game.Audio.PlaySEByKey("cursor")
-		}
-	}
-	skillIdx := m.skillSubIndex
-	lv := m.skillLevelCursor
-	if lv <= curLv {
-		if !isConfirmKeyPressed() && !tappedLvConfirm {
-			return
-		}
-		m.trySkillLevelConfirm(skills, skillIdx, lv)
 		return
 	}
-	if m.upgradeBlocked(m.skillSubIndex) {
+	if !m.game.CanUpgradeSkill(m.skillCharIndex, m.skillSubIndex) {
 		m.upgradeProgress = 0
-		if isConfirmKeyPressed() || tappedLvConfirm {
+		if isConfirmKeyPressed() || tapped {
 			m.game.Audio.PlaySEByKey("error")
 		}
 		return
 	}
-	if !m.upgradeHoldArmed || (!isConfirmKeyDown() && !heldTouch) {
+	if !m.upgradeHoldArmed || !held {
 		m.upgradeProgress = 0
 		return
 	}
 	m.upgradeProgress += 1.0 / (1.5 * 60.0)
-	if m.upgradeProgress < 1 {
-		return
+	if m.upgradeProgress >= 1 {
+		m.upgradeSelectedSkill()
 	}
+}
+
+// upgradeSelectedSkill は、選んでいるスキルを強化して、知らせの窓を開く。
+func (m *MenuScene) upgradeSelectedSkill() {
 	m.upgradeProgress = 0
-	if m.game.UpgradeSkill(m.skillCharIndex, m.skillSubIndex) {
-		m.skillLevelCursor = m.game.PlayerSkillLv[m.skillCharIndex][m.skillSubIndex]
-		m.game.LastSkillLevelCursor = m.skillLevelCursor
-		m.game.Audio.PlaySEByKey("skill_level_up")
-		m.triggerLevelUpShake()
-		m.upgradeHoldArmed = false
+	m.upgradeHoldArmed = false
+	m.game.UpgradeSkill(m.skillCharIndex, m.skillSubIndex)
+	m.game.Audio.PlaySEByKey("skill_level_up")
+	m.triggerLevelUpShake()
+	name := m.game.CharacterSkills(m.skillCharIndex)[m.skillSubIndex].Name
+	m.upgradeMsg = skillUpgradeMessage(name, m.game.skillLevel(m.skillCharIndex, m.skillSubIndex))
+	lockDialogInput(&m.inputLockTicks)
+}
+
+func skillUpgradeMessage(name string, lv int) string {
+	return fmt.Sprintf("%sのレベル%dが解放されました", name, lv)
+}
+
+// upgradeMsgShown は、強化の知らせの窓が出ているか。上がったレベルの数字が窓に
+// 隠れないよう、強化したときの揺れが収まってから出す。
+func (m *MenuScene) upgradeMsgShown() bool {
+	return m.upgradeMsg != "" && m.shake.timer <= 0
+}
+
+func (m *MenuScene) updateUpgradeMsg() {
+	if m.upgradeMsgShown() && pollMessageDialog(m.game, &m.inputLockTicks) {
+		m.upgradeMsg = ""
 	}
 }
 
 func (m *MenuScene) updateHealTarget() {
 	if isBackPressed() {
 		m.game.Audio.PlaySEByKey("cancel")
-		m.pendingSkill = 0
 		m.menuState = menuStateSkillSub
 		return
 	}
-	skillIdx := m.pendingSkill - 1
-	skills := m.game.CharacterSkills(m.skillCharIndex)
-	if skillIdx < 0 || skillIdx >= len(skills) {
-		return
-	}
-	lv := min(max(m.pendingSkillLevel, 1), len(skills[skillIdx].Levels))
-	data := skills[skillIdx].Levels[lv-1]
-
+	data := m.selectedSkillLevel()
 	options := menuHealTargetOptions(m.game, data)
-	if len(options) == 0 {
-		return
+	if !slices.Contains(options, m.targetIndex) {
+		m.targetIndex = options[0]
 	}
-	if !slices.Contains(options, m.healTargetIndex) {
-		m.healTargetIndex = options[0]
-	}
-	if singles, all := splitAllTarget(options, partySize); moveTargetCursor(&m.healTargetIndex, menuStepY(), allTargetSide(), singles, all) {
+	singles, all := splitAllTarget(options)
+	if moveTargetCursor(&m.targetIndex, menuStepY(), menuPressX(), singles, all) {
 		m.game.Audio.PlaySEByKey("cursor")
 	}
-	tappedIdx, tappedOk := m.hitTestPartyRows(data.Target == TargetAll || data.Target == TargetBoth)
-	tapped := tapArmSelectOrConfirm(tappedIdx, tappedOk, &m.healTargetIndex, &m.tapArmed, m.game.Audio)
-	if !isConfirmKeyPressed() && !tapped {
+	tappedIdx, tappedOk := m.hitTestPartyRows(all >= 0)
+	if !tapArmSelectOrConfirm(tappedIdx, tappedOk, &m.targetIndex, &m.tapArmed, m.game.Audio) && !isConfirmKeyPressed() {
 		return
 	}
+
 	caster := m.skillCharIndex
-
-	if m.pendingSkill > 0 {
-		skillIdx := m.pendingSkill - 1
-		lv := max(m.pendingSkillLevel, 1)
-		skills := m.game.CharacterSkills(caster)
-		data := skills[skillIdx].Levels[lv-1]
-		cost := data.MPCost
-
-		if m.game.PlayerHP[caster] <= 0 || m.game.PlayerMP[caster] < cost {
-			m.game.Audio.PlaySEByKey("error")
-			m.pendingSkill = 0
-			m.menuState = menuStateSkillSub
-			return
-		}
-
-		if m.healTargetIndex != partySize && m.game.PlayerHP[m.healTargetIndex] <= 0 {
-			m.game.Audio.PlaySEByKey("error")
-			return
-		}
-
-		healAmount := m.game.menuHealAmount(caster, data.HealMultiplierSingle)
-		if m.healTargetIndex == partySize {
-			healAmount = m.game.menuHealAmount(caster, data.HealMultiplierAll)
-		}
-		if !m.game.menuHealCanApply(m.healTargetIndex, healAmount) {
-			m.game.Audio.PlaySEByKey("error")
-			return
-		}
-
-		m.game.PlayerMP[caster] -= cost
-		if m.healTargetIndex == partySize {
-			for i := range partySize {
-				m.game.healPartyMember(i, healAmount)
-			}
-		} else {
-			m.game.healPartyMember(m.healTargetIndex, healAmount)
-		}
-		m.game.Audio.PlaySEByKey("menu_heal")
+	if m.game.PlayerMP[caster] < data.MPCost {
+		m.game.Audio.PlaySEByKey("error")
+		m.menuState = menuStateSkillSub
+		return
 	}
-}
-
-func (g *Game) menuHealCanApply(target, amount int) bool {
-	if amount <= 0 {
-		return false
+	amount := data.healAmount(m.game.PlayerMagicAtk[caster], m.targetIndex == partySize)
+	if m.game.menuHealGain(m.targetIndex, amount) == 0 {
+		m.game.Audio.PlaySEByKey("error")
+		return
 	}
-	if target == partySize {
-		for i := range partySize {
-			if g.PlayerHP[i] > 0 && g.PlayerHP[i] < g.PlayerMaxHP[i] {
-				return true
-			}
-		}
-		return false
-	}
-	return target >= 0 && target < partySize &&
-		g.PlayerHP[target] > 0 && g.PlayerHP[target] < g.PlayerMaxHP[target]
+	m.game.PlayerMP[caster] -= data.MPCost
+	m.game.healParty(m.targetIndex, amount)
+	m.game.Audio.PlaySEByKey("menu_heal")
 }

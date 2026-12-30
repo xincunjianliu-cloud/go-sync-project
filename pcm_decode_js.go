@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"math"
+	"sync"
 	"syscall/js"
 	"time"
 )
@@ -19,21 +20,28 @@ const pcmConvertChunkFrames = 32 * 1024
 
 var noopPromiseCatch = js.FuncOf(func(this js.Value, args []js.Value) any { return nil })
 
+// pcmDecodeContext はdecodeAudioDataを呼ぶためのOfflineAudioContext(使えない
+// ブラウザではnull)。音を鳴らすわけではないので、全部の曲・効果音で1つを使い回す。
+// OfflineAudioContextのサンプルレートに合わせてリサンプリングされる。
+var pcmDecodeContext = sync.OnceValue(func() js.Value {
+	for _, name := range []string{"OfflineAudioContext", "webkitOfflineAudioContext"} {
+		if ctor := js.Global().Get(name); ctor.Truthy() {
+			return ctor.New(2, 1, sampleRate)
+		}
+	}
+	return js.Null()
+})
+
 // decodeMP3ToPCM はmp3をブラウザ組み込みのデコーダ(Web Audio APIの
 // decodeAudioData)で44.1kHz・16bitステレオのPCMへ変換する。
 // Go製のmp3デコーダをwasm上で動かすと1曲(約2.5分)あたり十数秒CPUを
 // 占有し、その間ゲーム全体が固まっていた。decodeAudioDataはブラウザの
 // 別スレッドでネイティブに動くため、数百ms程度で終わりメインスレッドも塞がない。
 func decodeMP3ToPCM(data []byte) ([]byte, error) {
-	ctor := js.Global().Get("OfflineAudioContext")
-	if !ctor.Truthy() {
-		ctor = js.Global().Get("webkitOfflineAudioContext")
-	}
-	if !ctor.Truthy() {
+	ctx := pcmDecodeContext()
+	if !ctx.Truthy() {
 		return decodeMP3ToPCMGo(data)
 	}
-	// OfflineAudioContextのサンプルレートに合わせてリサンプリングされる。
-	ctx := ctor.New(2, 1, sampleRate)
 
 	u8 := js.Global().Get("Uint8Array").New(len(data))
 	js.CopyBytesToJS(u8, data)
@@ -48,11 +56,7 @@ func decodeMP3ToPCM(data []byte) ([]byte, error) {
 	})
 	defer success.Release()
 	failure := js.FuncOf(func(this js.Value, args []js.Value) any {
-		msg := "unknown error"
-		if len(args) > 0 && args[0].Truthy() {
-			msg = args[0].Call("toString").String()
-		}
-		decodeErr = fmt.Errorf("decodeAudioData失敗: %s", msg)
+		decodeErr = fmt.Errorf("decodeAudioData失敗: %s", jsErrorText(args))
 		close(done)
 		return nil
 	})
@@ -77,8 +81,8 @@ func decodeMP3ToPCM(data []byte) ([]byte, error) {
 	}
 
 	pcm := make([]byte, frames*4)
-	lbuf := make([]byte, pcmConvertChunkFrames*4)
-	rbuf := make([]byte, pcmConvertChunkFrames*4)
+	bufBytes := min(frames, pcmConvertChunkFrames) * 4
+	lbuf, rbuf := make([]byte, bufBytes), make([]byte, bufBytes)
 	u8Ctor := js.Global().Get("Uint8Array")
 	sliceStart := time.Now()
 	for off := 0; off < frames; off += pcmConvertChunkFrames {

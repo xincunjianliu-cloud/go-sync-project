@@ -55,12 +55,6 @@ func TestHorizontalTriangleGlyphDirections(t *testing.T) {
 	if triangleLit(rightTriangleRune, 9, 1, w, h) {
 		t.Fatal("right triangle should narrow toward the top")
 	}
-	if !triangleLit(leftTriangleRune, 1, 5, w, h) {
-		t.Fatal("left triangle should include its tip on the left")
-	}
-	if triangleLit(leftTriangleRune, 1, 1, w, h) {
-		t.Fatal("left triangle should narrow toward the top")
-	}
 
 	if !triangleLit(downTriangleRune, 5, 1, w, h) {
 		t.Fatal("down triangle should include its tip at the top")

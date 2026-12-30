@@ -27,7 +27,7 @@ import (
 const (
 	mapsDir     = "assets/maps"
 	tilesetsDir = "assets/tilesets"
-	tileSize    = 32
+	tileSize    = 16 // 等倍。ゲームが2倍に描く
 	defaultW    = 120
 	defaultH    = 40
 )
@@ -81,7 +81,7 @@ func run(args []string) error {
 		return err
 	}
 	fmt.Printf("%s を作りました(%d×%dマス)。\n", outPath, w, h)
-	fmt.Println("Tiledで開いて、「マップ」→「マッププロパティ」で地名を書き、ほかのマップとドアでつないでください。")
+	fmt.Println("Tiledで開いて、「マップ」→「マップのプロパティ...」で地名を書いて戦闘背景を選び、ほかのマップとドアでつないでください。")
 	return nil
 }
 

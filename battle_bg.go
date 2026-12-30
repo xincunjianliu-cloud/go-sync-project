@@ -9,15 +9,12 @@ import (
 // 戦闘背景の決め方:
 //
 //  1. ボス戦で、bossBattleBgにそのボスの専用背景がある → それを使う
-//  2. 戦闘が始まったマップに"battlebg"プロパティがある → それを使う
-//  3. どちらもない → battle_bg.png(BattleBgImg)を使う
+//  2. なければ、戦闘が始まったマップの「戦闘背景」("battlebg"プロパティ)を使う
 //
-// 背景は「景色の種類」ごとに1枚用意し、似た場所のマップでは同じ名前を
-// 指定して使い回す(例: 学校の中のマップはどれも"school")。画像は
-// assets/images/battle/bg/<名前>.png に置く。
-
-// defaultBattleBgPath はいつもの戦闘背景(上の3)の画像。
-const defaultBattleBgPath = "assets/images/battle/bg/battle_bg.png"
+// 戦闘背景は、どのマップでも必ず選ぶ(map_check.goが確かめる)。背景は「景色の種類」
+// ごとに1枚用意し、似た場所のマップでは同じ名前を指定して使い回す(例: 学校の中の
+// マップはどれも"school")。画像は assets/images/battle/bg/<名前>.png に、等倍
+// (480×270)で置く。画面にはpixelArtScale倍で描く。
 
 // bossBattleBg は専用の戦闘背景を持つボス(ボス番号。boss_NのN)と、その
 // 背景の名前。話の区切りになる大事なボスだけ書く。書いていないボスは、
@@ -42,7 +39,7 @@ func bossBattleBgKey(idx int) (string, bool) {
 }
 
 // battleBgKey はmapPathのマップで起きる、enemyTypeの戦闘の背景の名前を返す
-// (無ければ""。battle_bg.pngを使う)。
+// (無ければ"")。
 func battleBgKey(mapPath, enemyType string) string {
 	if idx, ok := bossIndexFromEnemyType(enemyType); ok {
 		if key, ok := bossBattleBgKey(idx); ok {
@@ -74,7 +71,6 @@ func (g *Game) mapBattleBgKeys(tmap TiledMap) []string {
 
 // prepareBattleBgs はkeysの背景のうち、まだのものを優先度prioで裏で
 // デコードし始め、全部終わって(成功・失敗どちらでも)いるかを返す。
-// 失敗した(画像が無い)背景はbattle_bg.pngで代わりに描く。
 func (g *Game) prepareBattleBgs(keys []string, prio int) bool {
 	ready := true
 	for _, key := range keys {
@@ -91,23 +87,20 @@ func (g *Game) prepareBattleBgs(keys []string, prio int) bool {
 			if g.battleBgImgs == nil {
 				g.battleBgImgs = map[string]*ebiten.Image{}
 			}
-			if g.battleBgImgs[key] == nil {
-				g.battleBgImgs[key] = img
-			}
+			g.battleBgImgs[key] = img
 		}, nil)
 	}
 	return ready
 }
 
-// battleBgImage はこの戦闘で描く背景を返す。ふつうはロード地点やボス戦の
-// 開始前に読み込み済み。万一まだなら裏で読み込みを始め、それまでは
-// battle_bg.pngで描く。
+// battleBgImage はこの戦闘で描く背景を返す。画像を読めなければnil。
 func (s *BattleScene) battleBgImage() *ebiten.Image {
-	if key := battleBgKey(s.originMap, s.enemyType); key != "" {
-		if img := s.game.battleBgImgs[key]; img != nil {
-			return img
-		}
-		s.game.prepareBattleBgs([]string{key}, prioUrgent)
-	}
-	return s.game.BattleBgImg
+	return s.game.battleBgImgs[battleBgKey(s.originMap, s.enemyType)]
+}
+
+// readyToReveal は、背景の画像がそろったか。ふつうはロード地点やボス戦の開始前に読み込み
+// 済みで、まだのとき(お試しモードの最初の戦闘など)だけ、暗転したまま待つ。
+func (s *BattleScene) readyToReveal() bool {
+	key := battleBgKey(s.originMap, s.enemyType)
+	return key == "" || s.game.prepareBattleBgs([]string{key}, prioUrgent)
 }

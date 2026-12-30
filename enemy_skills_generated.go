@@ -53,7 +53,7 @@ var enemySkillTable = map[string]EnemySkill{
 	"電波障害":         {Name: "電波障害", Target: TargetAll, Element: ElemMagicNone, Power: 200, ReturnPosition: 0},
 	"電波点滅閃光":       {Name: "電波点滅閃光", Target: TargetSingle, Element: ElemMagicNone, Power: 270, ReturnPosition: 20},
 	"割れる":          {Name: "割れる", Target: TargetSingle, Element: ElemPhysicalNone, Power: 100, ReturnPosition: 50},
-	"怪しい液体":        {Name: "怪しい液体", Target: TargetSingle, Element: ElemPhysicalNone, Power: 0, ReturnPosition: 30, Effects: []SkillEffect{{Type: EffectDebuffDefBoth, Percent: 10, Seconds: 15}}},
+	"怪しい液体":        {Name: "怪しい液体", Target: TargetSingle, Element: ElemPhysicalNone, Power: 0, ReturnPosition: 30, Effects: []SkillEffect{{Type: EffectDebuffDefBoth, Percent: 20, Seconds: 15}}},
 	"分裂":           {Name: "分裂", Target: TargetSingle, Element: ElemPhysicalNone, Power: 100, ReturnPosition: 50},
 	"明らかに危険な液体":    {Name: "明らかに危険な液体", Target: TargetAll, Element: ElemPhysicalNone, Power: 100, ReturnPosition: 30, Effects: []SkillEffect{{Type: EffectDebuffDefBoth, Percent: 50, Seconds: 7}}},
 	"崩壊破片":         {Name: "崩壊破片", Target: TargetAll, Element: ElemPhysicalNone, Power: 100, ReturnPosition: 50},

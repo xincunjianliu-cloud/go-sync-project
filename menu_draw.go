@@ -29,7 +29,7 @@ const (
 	menuStatusIconOffsetY = 38.0
 )
 
-// 術者の印（assets/images/menu/ui/術者の印.png と 術者選択中.png）を置く位置。
+// 術者の印（assets/images/menu/ui/caster_mark.png と caster_select.png）を置く位置。
 // 顔アイコンの左上からのずれ。2枚とも同じ位置に置く。
 // 素材の大きさを変えたら、ここで位置を合わせる。
 const (
@@ -57,34 +57,11 @@ const (
 )
 
 func drawMenuBgFrame(screen *ebiten.Image) {
-	w := menuLineWidth
-
-	fillRect(screen, menuFrameLeft, menuFrameTop, menuFrameRight-menuFrameLeft, w, uiColorMenuLine)
-	fillRect(screen, menuFrameLeft, menuFrameBottom-w, menuFrameRight-menuFrameLeft, w, uiColorMenuLine)
-	fillRect(screen, menuFrameLeft, menuFrameTop, w, menuFrameBottom-menuFrameTop, uiColorMenuLine)
-	fillRect(screen, menuFrameRight-w, menuFrameTop, w, menuFrameBottom-menuFrameTop, uiColorMenuLine)
-
-	fillRect(screen, menuFrameDividerX-w/2, menuFrameTop, w, menuFrameBottom-menuFrameTop, uiColorMenuLine)
-
-	fillRect(screen, menuFrameLeft, menuFrameDividerY-w/2, menuFrameDividerX-menuFrameLeft+w/2, w, uiColorMenuLine)
+	const w = menuLineWidth
+	strokeRectInside(screen, tapRect{x: menuFrameLeft, y: menuFrameTop, w: menuFrameRight - menuFrameLeft, h: menuFrameBottom - menuFrameTop}, w, uiColorBoxLine)
+	fillRect(screen, menuFrameDividerX-w/2, menuFrameTop, w, menuFrameBottom-menuFrameTop, uiColorBoxLine)
+	fillRect(screen, menuFrameLeft, menuFrameDividerY-w/2, menuFrameDividerX-menuFrameLeft+w/2, w, uiColorBoxLine)
 }
-
-const (
-	confirmPanelW           = 480.0
-	confirmPanelH           = 190.0
-	confirmPanelBorderWidth = 2.0
-	confirmFontSize         = 22.0
-
-	confirmImageOffsetX = 0.0
-	confirmImageOffsetY = 0.0
-
-	confirmTextOffsetX = 0.0
-	confirmTextOffsetY = 35.0
-
-	confirmChoiceOffsetX = 0.0
-	confirmChoiceStartY  = 108.0
-	confirmChoiceGap     = 32.0
-)
 
 func (m *MenuScene) drawCommandList(screen *ebiten.Image) {
 	cmdFace := m.game.FontFace(cmdListFontSize)
@@ -92,33 +69,14 @@ func (m *MenuScene) drawCommandList(screen *ebiten.Image) {
 	// 黄色は「今操作しているところ」だけ。コマンドを決めて中（アイテム一覧・
 	// スキル・確認画面など）に入ったら、決めたコマンドは▶ごと白で残す。
 	operating := m.menuState == menuStateMain && !m.showReturnTitleConfirm
-	for i, cmdName := range m.commands {
+	for i, cmd := range menuCommands {
 		baseX, baseY := cmdListStartX, cmdListStartY+float64(i)*cmdListRowGapY
-		col := uiColorText
+		col := keyHintColor(operating && i == m.menuIndex, true)
 		if i == m.menuIndex {
-			if operating {
-				col = uiColorSelect
-			}
 			drawSelectCursor(screen, cmdFace, baseX, baseY, col)
 		}
-		drawText(screen, cmdName, cmdFace, baseX+cmdArrowGap, baseY, col)
+		drawText(screen, cmd.name, cmdFace, baseX+cmdArrowGap, baseY, col)
 	}
-}
-
-// allTargetRowState は、メニューの「全体」の箱を出すか(allowed)と、選ばれて
-// いるか(selected)。箱は対象を選んでいるときだけ、それも全体を選べるスキル・
-// アイテムのときだけ出す(スキルやアイテムを選んでいる間は出さない)。
-func (m *MenuScene) allTargetRowState() (allowed, selected bool) {
-	if !slices.Contains(m.menuTargetOptions(), partySize) {
-		return false, false
-	}
-	switch m.menuState {
-	case menuStateHealTarget:
-		return true, m.healTargetIndex == partySize
-	case menuStateItemTarget:
-		return true, m.itemTargetIndex == partySize
-	}
-	return false, false
 }
 
 // menuTargetOptions は、いま対象を選んでいるスキル・アイテムの対象の一覧
@@ -126,19 +84,9 @@ func (m *MenuScene) allTargetRowState() (allowed, selected bool) {
 func (m *MenuScene) menuTargetOptions() []int {
 	switch m.menuState {
 	case menuStateHealTarget:
-		skills := m.game.CharacterSkills(m.skillCharIndex)
-		skillIdx := m.pendingSkill - 1
-		if skillIdx < 0 || skillIdx >= len(skills) {
-			return nil
-		}
-		lv := min(max(m.pendingSkillLevel, 1), len(skills[skillIdx].Levels))
-		return menuHealTargetOptions(m.game, skills[skillIdx].Levels[lv-1])
+		return menuHealTargetOptions(m.game, m.selectedSkillLevel())
 	case menuStateItemTarget:
-		def, ok := GetItemDef(m.pendingItemID)
-		if !ok {
-			return nil
-		}
-		return itemTargetOptions(m.game, def)
+		return itemTargetOptions(m.game, m.selectedItem())
 	}
 	return nil
 }
@@ -163,247 +111,150 @@ const drawAllTargetRowBoxW = 180.0
 const drawAllTargetRowYOffset = 6.0
 
 // allTargetRowBox returns the menu "全体" box (also used by the 全快 button,
-// which takes the same slot while the "全体" row is hidden): drawAllTargetRowBoxW
-// wide, centered on the span from the party icon's left edge to the right end
-// of the HP/MP bars drawn by drawStatusBox. centerY is the row's text line
-// (the box's vertical centre).
-func (m *MenuScene) allTargetRowBox(statusX float64) (box tapRect, centerY float64) {
-	top := menuStatusStartY + partySize*menuStatusSpacingY - drawAllTargetRowYOffset - drawAllTargetRowBoxTopAbove
+// which takes the same slot while the "全体" row is hidden), centered on the
+// span from the party icon's left edge to the right end of the HP/MP bars
+// drawn by drawStatusBox.
+func (m *MenuScene) allTargetRowBox() tapRect {
 	iconW := float64(m.game.PartyIconImgs[0].Bounds().Dx())
-	spanLeft := statusX - iconW + menuStatusIconOffsetX
-	spanRight := statusX + statusBlockW
-	boxW := drawAllTargetRowBoxW
+	centerX := menuStatusOffsetX + (menuStatusIconOffsetX-iconW+statusBlockW)/2
 	return tapRect{
-		x: (spanLeft+spanRight)/2 - boxW/2,
-		y: top,
-		w: boxW,
+		x: centerX - drawAllTargetRowBoxW/2,
+		y: menuStatusStartY + partySize*menuStatusSpacingY - drawAllTargetRowYOffset - drawAllTargetRowBoxTopAbove,
+		w: drawAllTargetRowBoxW,
 		h: drawAllTargetRowBoxH,
-	}, top + drawAllTargetRowBoxH/2
+	}
 }
 
-func (m *MenuScene) drawAllTargetRow(screen *ebiten.Image, statusX float64) {
-	allowed, selected := m.allTargetRowState()
-	if !allowed {
+// drawAllTargetRow は「全体」の箱を描く。対象を選んでいるときだけ、それも全体を
+// 選べるスキル・アイテムのときだけ出す。
+func (m *MenuScene) drawAllTargetRow(screen *ebiten.Image) {
+	singles, all := splitAllTarget(m.menuTargetOptions())
+	if all < 0 {
 		return
 	}
+	selected := m.targetIndex == partySize
+	col := keyHintColor(selected, true)
+	box := m.allTargetRowBox()
+	centerY := box.y + box.h/2
+	drawUIBox(screen, box, selected)
 
-	box, y := m.allTargetRowBox(statusX)
-
-	col := uiColorText
-	boxFillCol := color.RGBA{45, 45, 55, 200}
-	if selected {
-		col = uiColorSelect
-		boxFillCol = color.RGBA{41, 58, 94, 220}
-	}
-
-	fillRect(screen, box.x, box.y, box.w, box.h, boxFillCol)
-
-	// 中身(PCで切り替えられるときは→キーと「全体」、それ以外は「全体」だけ)を
+	// 中身(1人と全体を切り替えられるときは→キーと「全体」、それ以外は「全体」だけ)を
 	// まとまりで箱の真ん中にそろえ、選択中の手はその左に出す。
-	left := drawAllTargetCenteredContents(screen, m.game, box, y, menuAllTargetLabelFontSize, col, m.allTargetKeyUsable())
-
+	left := drawAllTargetCenteredContents(screen, m.game, box, centerY, menuAllTargetLabelFontSize, col, len(singles) > 0)
 	if selected {
-		const bw = 2.0
-		strokeRectInside(screen, box, bw, col)
-
-		drawSelectCursorAligned(screen, m.game.FontFace(menuAllTargetLabelFontSize), left-6, y, col, text.AlignEnd, text.AlignCenter)
+		drawSelectCursorAligned(screen, m.game.FontFace(menuAllTargetLabelFontSize), left-6, centerY, col, text.AlignEnd, text.AlignCenter)
 	}
-}
-
-// allTargetKeyUsable は、いまの対象選択で、ショートカットキーで「全体」と
-// 1人を切り替えられるか(1人も全体も選べるとき)。
-func (m *MenuScene) allTargetKeyUsable() bool {
-	singles, all := splitAllTarget(m.menuTargetOptions(), partySize)
-	return all >= 0 && len(singles) > 0
-}
-
-// drawOptionScreen はオプション画面と、初期設定に戻すときの確認を描く。
-func (m *MenuScene) drawOptionScreen(screen *ebiten.Image) {
-	m.drawVolumePanel(screen)
-	switch m.menuState {
-	case menuStateOptionResetConfirm:
-		drawConfirmDialog(screen, m.game, "設定を初期値に戻しますか？", m.confirmIndex, confirmImageOffsetX)
-	case menuStateOptionResetDone:
-		drawConfirmDialog(screen, m.game, "初期設定に戻しました", 0, confirmImageOffsetX, false)
-	}
-}
-
-func (m *MenuScene) drawReturnTitleConfirm(screen *ebiten.Image) {
-	if m.showReturnTitleConfirm {
-		drawConfirmDialog(screen, m.game, "タイトル画面に戻りますか？\n※現在までの進行状況は失われます。", m.confirmIndex, confirmImageOffsetX)
-	}
-}
-
-func (m *MenuScene) Draw(screen *ebiten.Image) {
-	m.drawShaken(screen, m.drawContent)
 }
 
 func (m *MenuScene) drawContent(screen *ebiten.Image) {
 	if m.titleOptions {
-		screen.Fill(titleBackgroundColor)
-		drawBackButton(screen, m.game)
-
+		screen.Fill(uiColorBackdrop)
 		drawText(screen, "オプション", m.game.FontFace(titleMenuHeadingFontSize), titleMenuHeadingX, titleMenuHeadingY, uiColorText)
-
-		m.drawOptionScreen(screen)
-		m.drawMenuDescription(screen)
-		return
+	} else {
+		screen.DrawImage(m.game.MenuBgImg, nil)
+		drawMenuBgFrame(screen)
+		m.drawCommandList(screen)
 	}
-
-	op := &ebiten.DrawImageOptions{}
-	op.GeoM.Scale(
-		float64(gameWidth)/float64(m.game.MenuBgImg.Bounds().Dx()),
-		float64(gameHeight)/float64(m.game.MenuBgImg.Bounds().Dy()),
-	)
-	screen.DrawImage(m.game.MenuBgImg, op)
-	drawMenuBgFrame(screen)
-
 	drawBackButton(screen, m.game)
 
 	switch m.menuState {
-
 	case menuStateStatus:
-		m.drawCommandList(screen)
 		m.drawStatusScreen(screen)
-		m.drawReturnTitleConfirm(screen)
-		m.drawMenuDescription(screen)
-		return
-
 	case menuStateSaveSlot, menuStateLoadSlot, menuStateSaveConfirm, menuStateLoadConfirm, menuStateSaveDone:
-		m.drawCommandList(screen)
-		drawSlotList(screen, m.game, m.slotIndex, m.slotData, m.slotThumbs, m.slotScroll.offset, slotCardStartX, slotCardStartY, m.saveMode)
-		switch m.menuState {
-		case menuStateSaveConfirm:
-			drawConfirmDialog(screen, m.game, "セーブしますか？\n※すでにセーブデータがある場合は上書きされます。", m.confirmIndex, confirmImageOffsetX)
-		case menuStateLoadConfirm:
-			drawConfirmDialog(screen, m.game, "ロードしますか？\n※現在までの進行状況は失われます。", m.confirmIndex, confirmImageOffsetX)
-		case menuStateSaveDone:
-			drawConfirmDialog(screen, m.game, m.saveResultMsg, 0, confirmImageOffsetX, false)
-		default:
-			m.drawReturnTitleConfirm(screen)
-		}
-		m.drawMenuDescription(screen)
-		return
-
+		m.slots.draw(screen, m.game)
 	case menuStateOption, menuStateOptionResetConfirm, menuStateOptionResetDone:
-		m.drawCommandList(screen)
-		m.drawOptionScreen(screen)
-		m.drawReturnTitleConfirm(screen)
-		m.drawMenuDescription(screen)
+		m.drawOptionPanel(screen)
+	default:
+		m.drawPartyRows(screen)
+		m.drawAllTargetRow(screen)
+		m.drawAutoHealButton(screen)
+		switch m.menuState {
+		case menuStateSkillSub, menuStateHealTarget:
+			m.drawSkillSubMenu(screen)
+		case menuStateItemList, menuStateItemTarget:
+			m.drawItemListMenu(screen)
+		default:
+			m.drawMinimap(screen)
+		}
+	}
+	m.drawDialog(screen)
+	m.drawMenuDescription(screen)
+}
+
+// drawDialog は、開いている確認などの窓を描く。
+func (m *MenuScene) drawDialog(screen *ebiten.Image) {
+	if m.showReturnTitleConfirm {
+		drawConfirmDialog(screen, m.game, "タイトル画面に戻りますか？\n※現在までの進行状況は失われます。", m.confirmIndex)
 		return
 	}
+	if m.upgradeMsgShown() {
+		drawMessageDialog(screen, m.game, m.upgradeMsg)
+		return
+	}
+	switch m.menuState {
+	case menuStateSaveConfirm:
+		drawConfirmDialog(screen, m.game, "セーブしますか？\n※すでにセーブデータがある場合は上書きされます。", m.confirmIndex)
+	case menuStateLoadConfirm:
+		drawConfirmDialog(screen, m.game, "ロードしますか？\n※現在までの進行状況は失われます。", m.confirmIndex)
+	case menuStateSaveDone:
+		drawMessageDialog(screen, m.game, m.saveResultMsg)
+	case menuStateOptionResetConfirm:
+		drawConfirmDialog(screen, m.game, "設定を初期値に戻しますか？", m.confirmIndex)
+	case menuStateOptionResetDone:
+		drawMessageDialog(screen, m.game, "初期設定に戻しました")
+	}
+}
 
-	statusX := menuStatusOffsetX
-	m.drawCommandList(screen)
-
-	for i := range 4 {
-		itemY := menuStatusStartY + float64(i)*menuStatusSpacingY
-
-		isDead := m.game.PlayerHP[i] <= 0
-
-		textColor := uiColorText
-		inSkillCharMode := m.menuState == menuStateSkillCharSel ||
-			m.menuState == menuStateSkillSub
-		selectedSkillChar := i == m.skillCharIndex &&
-			(inSkillCharMode || m.menuState == menuStateHealTarget)
-		committedSkillChar := i == m.skillCharIndex &&
-			(m.menuState == menuStateSkillSub || m.menuState == menuStateHealTarget)
+func (m *MenuScene) drawPartyRows(screen *ebiten.Image) {
+	choosingTarget := m.menuState == menuStateHealTarget || m.menuState == menuStateItemTarget
+	// 名前・カーソル・レベルはすべて同じフォント(partyNameFontSize、
+	// battle_types.go)で描く。
+	face := m.game.FontFace(partyNameFontSize)
+	for i := range partySize {
+		x, y := menuStatusOffsetX, menuStatusStartY+float64(i)*menuStatusSpacingY
+		dead := m.game.PlayerHP[i] <= 0
 		// 術者の名前が黄色なのは術者を選んでいる間だけ。決めた後(スキル選択中)は白。
-		if selectedSkillChar && m.menuState == menuStateSkillCharSel {
-			textColor = uiColorSelect
+		selected := m.menuState == menuStateSkillCharSel && i == m.skillCharIndex ||
+			choosingTarget && (i == m.targetIndex || m.targetIndex == partySize)
+		col := uiColorText
+		switch {
+		case dead:
+			col = dimColor(uiColorText, uiDownedScale)
+		case selected:
+			col = uiColorSelect
 		}
-		if m.menuState == menuStateHealTarget &&
-			(m.healTargetIndex == i || m.healTargetIndex == partySize) {
-			textColor = uiColorSelect
-		}
-		if m.menuState == menuStateItemTarget &&
-			(m.itemTargetIndex == i || m.itemTargetIndex == partySize) {
-			textColor = uiColorSelect
-		}
-		if isDead {
-			textColor = uiColorDead
-		}
-		img := m.game.PartyIconImgs[i]
-		iw := float64(img.Bounds().Dx())
-		ih := float64(img.Bounds().Dy())
-		iconX := statusX - iw + menuStatusIconOffsetX
-		iconY := itemY - ih/2 + menuStatusIconOffsetY
-		// 術者の印は素材。決めた後は術者の印.png、選んでいる途中のカーソル位置は
-		// 術者選択中.png。どちらも顔アイコンの左上を基準に置き、
-		// アイコン・名前・HP/MPより奥に描く。
-		var markImg *ebiten.Image
-		if committedSkillChar {
-			markImg = m.game.MenuCasterMarkImg
-		} else if selectedSkillChar {
-			markImg = m.game.MenuCasterSelectImg
-		}
-		if markImg != nil {
-			markOp := &ebiten.DrawImageOptions{}
-			markOp.GeoM.Translate(iconX+menuCasterMarkOffsetX, iconY+menuCasterMarkOffsetY)
-			screen.DrawImage(markImg, markOp)
-		}
+
+		icon := m.game.PartyIconImgs[i]
 		iconOp := &ebiten.DrawImageOptions{}
-		iconOp.GeoM.Translate(iconX, iconY)
-		if isDead {
-			iconOp.ColorScale.ScaleAlpha(0.4)
+		iconOp.GeoM.Translate(
+			x-float64(icon.Bounds().Dx())+menuStatusIconOffsetX,
+			y-float64(icon.Bounds().Dy())/2+menuStatusIconOffsetY)
+		// 術者の印は素材。決めた後はcaster_mark.png、選んでいる途中のカーソル位置は
+		// caster_select.png。どちらも顔アイコンの左上を基準に置き、
+		// アイコン・名前・HP/MPより奥に描く。
+		if i == m.skillCharIndex {
+			markOp := &ebiten.DrawImageOptions{GeoM: iconOp.GeoM}
+			markOp.GeoM.Translate(menuCasterMarkOffsetX, menuCasterMarkOffsetY)
+			switch m.menuState {
+			case menuStateSkillCharSel:
+				screen.DrawImage(m.game.MenuCasterSelectImg, markOp)
+			case menuStateSkillSub, menuStateHealTarget:
+				screen.DrawImage(m.game.MenuCasterMarkImg, markOp)
+			}
 		}
-		screen.DrawImage(img, iconOp)
-
-		cursorOn := (m.menuState == menuStateSkillCharSel && m.skillCharIndex == i) ||
-			(m.menuState == menuStateHealTarget &&
-				(m.healTargetIndex == i || m.healTargetIndex == partySize)) ||
-			(m.menuState == menuStateItemTarget &&
-				(m.itemTargetIndex == i || m.itemTargetIndex == partySize))
-		// 名前・カーソル・レベルはすべて同じフォント(partyNameFontSize、
-		// battle_types.go)と同じ基準（partyNameOffsetX/Y、常に0、縦方向の
-		// アラインも指定しない＝バトルの名前と同じ既定値）
-		// をstatusX/itemYに適用しただけの位置（個別の位置調整はしない）。
-		nameFace := m.game.FontFace(partyNameFontSize)
-		nameX := statusX + partyNameOffsetX
-		nameY := itemY + partyNameOffsetY
-
-		if cursorOn {
-			drawSelectCursor(screen, nameFace, nameX-text.Advance("▶ ", nameFace), nameY, textColor)
+		if dead {
+			iconOp.ColorScale.Scale(uiDownedScale, uiDownedScale, uiDownedScale, 1)
 		}
+		screen.DrawImage(icon, iconOp)
 
-		drawText(screen, PlayerNames[i], nameFace, nameX, nameY, textColor)
-
-		drawTextAligned(screen, fmt.Sprintf("Lv %d", m.game.PlayerLv[i]), nameFace, statusX+menuStatusLevelX, itemY+partyNameOffsetY, textColor, text.AlignEnd, text.AlignStart)
-
-		valueColor := uiColorText
-		if isDead {
-			valueColor = uiColorDead
+		if selected {
+			drawSelectCursor(screen, face, x-text.Advance("▶ ", face), y, uiColorSelect)
 		}
+		drawText(screen, PlayerNames[i], face, x, y, col)
+		drawTextAligned(screen, fmt.Sprintf("Lv %d", m.game.PlayerLv[i]), face, x+menuStatusLevelX, y, col, text.AlignEnd, text.AlignStart)
 
-		// 倒れている仲間は色(valueColorと灰色のバー)だけで暗くする。さらに薄くすると
-		// 数字が背景に沈んで読めない。
-		drawStatusBox(screen, m.game, menuStatusLayout, statusX, itemY, statusBlockW,
-			m.game.PlayerHP[i], m.game.PlayerMaxHP[i],
-			m.game.PlayerMP[i], m.game.PlayerMaxMP[i],
-			1, valueColor, isDead)
+		drawStatusBox(screen, m.game, menuStatusLayout, i, x, y, statusBlockW, 1)
 	}
-
-	m.drawAllTargetRow(screen, statusX)
-	m.drawAutoHealButton(screen, statusX)
-
-	skillPanelVisible := m.menuState == menuStateSkillSub || m.menuState == menuStateHealTarget
-	itemPanelVisible := m.menuState == menuStateItemList || m.menuState == menuStateItemTarget
-
-	if !skillPanelVisible && !itemPanelVisible {
-		m.drawMinimap(screen)
-	}
-
-	if skillPanelVisible {
-		m.drawSkillSubMenu(screen)
-	}
-
-	if itemPanelVisible {
-		m.drawItemListMenu(screen)
-	}
-
-	m.drawReturnTitleConfirm(screen)
-
-	m.drawMenuDescription(screen)
 }
 
 const (
@@ -414,12 +265,11 @@ const (
 
 	skillLevelStartX       = 703.0
 	skillLevelGapX         = 90.0
-	skillLevelOffsetY      = 0.0
 	skillLevelFontSize     = 50.0
 	skillLevelArrowOffsetX = 30.0
-	skillGaugeOffsetY      = 20.0
+	skillGaugeOffsetY      = 21.0
 	skillGaugeWidth        = 40.0
-	skillGaugeHeight       = 10.0
+	skillGaugeHeight       = 8.0
 	skillRequiredSPOffsetX = 23.0
 	skillRequiredSPOffsetY = 16.0
 	skillBottomFontSize    = 18.0
@@ -429,124 +279,73 @@ const (
 	skillSPHeaderY = 20.0
 )
 
-// dimMenuColor は操作していない側の一覧を沈ませる色（不透明のまま暗くする）。
-func dimMenuColor(c color.RGBA) color.RGBA {
-	const k = dimMenuScale
-	return color.RGBA{uint8(float64(c.R) * k), uint8(float64(c.G) * k), uint8(float64(c.B) * k), c.A}
-}
-
-// dimMenuScale は沈ませるときの明るさ（元の色の何倍にするか）。画像（鍵など）にも使う。
-const dimMenuScale = 0.4
-
-// 鍵（assets/images/menu/ui/鍵.png）の位置。未解放のレベルの数字の中心に画像の中心を
-// 合わせたうえでのずれ。
-const (
-	skillLockOffsetX = 0.0
-	skillLockOffsetY = 0.0
-)
-
 func (m *MenuScene) drawSkillSubMenu(screen *ebiten.Image) {
-	drawTextAligned(screen, fmt.Sprintf("所持SP: %d", m.game.PlayerSP[m.skillCharIndex]), m.game.FontFace(skillSPHeaderFontSize), skillSPHeaderX, skillSPHeaderY, uiColorText, text.AlignEnd, text.AlignStart)
-
-	skills := m.game.CharacterSkills(m.skillCharIndex)
+	p := m.skillCharIndex
+	drawTextAligned(screen, fmt.Sprintf("所持SP: %d", m.game.PlayerSP[p]), m.game.FontFace(skillSPHeaderFontSize), skillSPHeaderX, skillSPHeaderY, uiColorText, text.AlignEnd, text.AlignStart)
 
 	// 回復する相手を選んでいる間は、決めたスキルとレベルだけ白で残して一覧を沈ませる。
 	// 黄色は「今操作しているところ」＝パーティ側の▶だけにする。
 	choosingTarget := m.menuState == menuStateHealTarget
-	chosenSkill, chosenLv := m.pendingSkill-1, max(m.pendingSkillLevel, 1)
-	shade := func(c color.RGBA, chosen bool) color.RGBA {
-		if !choosingTarget {
+	shade := func(c color.RGBA, selected bool) color.RGBA {
+		switch {
+		case !choosingTarget:
 			return c
-		}
-		if chosen {
+		case selected:
 			return uiColorText
 		}
-		return dimMenuColor(c)
+		return dimColor(c, uiDimScale)
 	}
 
-	for i, sk := range skills {
-		if len(sk.Levels) == 0 {
+	nameFace, levelFace := m.game.FontFace(skillNameFontSize), m.game.FontFace(skillLevelFontSize)
+	for i, sk := range m.game.CharacterSkills(p) {
+		if !m.game.IsSkillUnlocked(p, i) {
 			continue
 		}
-		if !m.game.IsSkillUnlocked(m.skillCharIndex, i) {
-			continue
-		}
-		curLv := min(max(m.game.PlayerSkillLv[m.skillCharIndex][i], 1), len(sk.Levels))
-
-		rowCenterY := skillRowStartY + float64(m.game.SkillDisplayRow(m.skillCharIndex, i))*skillRowGapY
+		curLv := m.game.skillLevel(p, i)
+		y := skillRowStartY + float64(m.game.SkillDisplayRow(p, i))*skillRowGapY
 		rowSelected := i == m.skillSubIndex
 
-		curData := sk.Levels[curLv-1]
-		usable := curData.IsHeal && m.game.PlayerMP[m.skillCharIndex] >= curData.MPCost
-
-		nameCol := uiColorText
-		if !usable {
-			nameCol = uiColorDisabled
-		}
-		if rowSelected {
-			if usable {
-				nameCol = uiColorSelect
-			}
-		}
-
-		nameFace := m.game.FontFace(skillNameFontSize)
-		drawTextAligned(screen, sk.Name, nameFace, skillNameX, rowCenterY, shade(nameCol, i == chosenSkill), text.AlignStart, text.AlignCenter)
+		// メニューで使えるのは、MPが足りる回復だけ。名前は、使えるレベルが1つも無いときだけ灰色。
+		usable := func(data SkillLevelData) bool { return data.IsHeal && m.game.PlayerMP[p] >= data.MPCost }
+		nameCol := keyHintColor(rowSelected, slices.ContainsFunc(sk.Levels[:curLv], usable))
+		drawTextAligned(screen, sk.Name, nameFace, skillNameX, y, shade(nameCol, rowSelected), text.AlignStart, text.AlignCenter)
 
 		for lv := 1; lv <= len(sk.Levels); lv++ {
-			numX := skillLevelStartX + float64(lv-1)*skillLevelGapX
-			col := uiColorLockedLevel
-			label := fmt.Sprintf("%d", lv)
-			if lv <= curLv {
-				col = uiColorText
-				if !usable {
-					col = uiColorDisabled
-				}
-			}
-
+			x := skillLevelStartX + float64(lv-1)*skillLevelGapX
 			selected := rowSelected && lv == m.skillLevelCursor
-			chosen := i == chosenSkill && lv == chosenLv
-			if selected && usable && lv <= curLv {
-				col = uiColorSelect
+			levelCol := uiColorLocked
+			if lv <= curLv {
+				levelCol = keyHintColor(selected, usable(sk.Levels[lv-1]))
 			}
-
-			numCenterY := rowCenterY + skillLevelOffsetY
-			drawTextAligned(screen, label, m.game.FontFace(skillLevelFontSize), numX, numCenterY, shade(col, chosen), text.AlignCenter, text.AlignCenter)
-
-			if lv > curLv && m.game.SkillLockImg != nil {
-				// 未解放のレベルの数字の上に鍵の素材（鍵.png）を重ねる。数字の中心が基準。
-				lock := m.game.SkillLockImg
-				lockOp := &ebiten.DrawImageOptions{}
-				lockOp.GeoM.Translate(
-					numX-float64(lock.Bounds().Dx())/2+skillLockOffsetX,
-					numCenterY-float64(lock.Bounds().Dy())/2+skillLockOffsetY)
-				if choosingTarget {
-					lockOp.ColorScale.Scale(dimMenuScale, dimMenuScale, dimMenuScale, 1)
-				}
-				screen.DrawImage(lock, lockOp)
-			}
-
+			drawTextAligned(screen, fmt.Sprint(lv), levelFace, x, y, shade(levelCol, selected), text.AlignCenter, text.AlignCenter)
 			if lv > curLv {
-				gaugeX := numX - skillGaugeWidth/2
-				gaugeY := numCenterY + skillGaugeOffsetY
-				fillRect(screen, gaugeX, gaugeY, skillGaugeWidth, skillGaugeHeight, shade(color.RGBA{45, 45, 55, 255}, false))
-				gaugeRatio := 0.0
+				progress := 0.0
 				if selected {
-					gaugeRatio = m.upgradeProgress
+					progress = m.upgradeProgress
 				}
-				fillRect(screen, gaugeX, gaugeY, skillGaugeWidth*gaugeRatio, skillGaugeHeight, uiColorSelect)
+				m.drawLockedLevel(screen, x, y, sk.Levels[lv-1].UpgradeSP, progress, shade)
 			}
-
-			if lv > curLv {
-				requiredSP := "-"
-				if cost := SkillUpgradeCost(sk, lv-1); cost > 0 {
-					requiredSP = fmt.Sprintf("%d", cost)
-				}
-				drawText(screen, requiredSP, m.game.FontFace(skillBottomFontSize), numX+skillRequiredSPOffsetX, numCenterY+skillRequiredSPOffsetY, shade(uiColorLocked, false))
-			}
-
 			if selected {
-				drawSelectCursorAligned(screen, m.game.FontFace(skillNameFontSize), numX-skillLevelArrowOffsetX, numCenterY, shade(uiColorSelect, chosen), text.AlignStart, text.AlignCenter)
+				drawSelectCursorAligned(screen, nameFace, x-skillLevelArrowOffsetX, y, shade(uiColorSelect, true), text.AlignStart, text.AlignCenter)
 			}
 		}
 	}
+}
+
+// drawLockedLevel は、まだ上げていないレベルの数字(真ん中が(x, y))に、鍵の素材
+// (skill_lock.png)と、長押しのゲージと、いるSPを重ねる。
+func (m *MenuScene) drawLockedLevel(screen *ebiten.Image, x, y float64, requiredSP int, progress float64, shade func(color.RGBA, bool) color.RGBA) {
+	lock := m.game.SkillLockImg
+	op := &ebiten.DrawImageOptions{}
+	op.GeoM.Translate(x-float64(lock.Bounds().Dx())/2, y-float64(lock.Bounds().Dy())/2)
+	if m.menuState == menuStateHealTarget {
+		op.ColorScale.Scale(uiDimScale, uiDimScale, uiDimScale, 1)
+	}
+	screen.DrawImage(lock, op)
+
+	gaugeX, gaugeY := x-skillGaugeWidth/2, y+skillGaugeOffsetY
+	fillRect(screen, gaugeX, gaugeY, skillGaugeWidth, skillGaugeHeight, shade(uiColorBarEmpty, false))
+	fillRect(screen, gaugeX, gaugeY, skillGaugeWidth*progress, skillGaugeHeight, uiColorSelect)
+
+	drawText(screen, fmt.Sprint(requiredSP), m.game.FontFace(skillBottomFontSize), x+skillRequiredSPOffsetX, y+skillRequiredSPOffsetY, shade(uiColorLocked, false))
 }

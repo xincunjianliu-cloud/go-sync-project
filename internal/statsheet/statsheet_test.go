@@ -79,7 +79,7 @@ func TestLoad(t *testing.T) {
 	want := []EnemySkill{
 		{Name: "体当たり", Power: 115, CT: 95},
 		{Name: "噛みつき", Power: 105, All: true, Magic: true, CT: 60, Knockback: 20, Repeat: true,
-			Debuffs: []Debuff{{Stat: "物防", Percent: 10, Seconds: 10}}},
+			Debuffs: []StatEffect{{Stat: "物防", Percent: 10, Seconds: 10}}},
 	}
 	if !reflect.DeepEqual(d.EnemySkills, want) {
 		t.Errorf("skills = %+v\nwant %+v", d.EnemySkills, want)

@@ -5,8 +5,6 @@ import (
 	"slices"
 
 	"github.com/hajimehoshi/ebiten/v2"
-	"github.com/hajimehoshi/ebiten/v2/inpututil"
-	"github.com/hajimehoshi/ebiten/v2/text/v2"
 )
 
 type tapRect struct {
@@ -49,7 +47,14 @@ func moveAmongOptions(current *int, delta int, options []int) bool {
 }
 
 func (r tapRect) contains(p touchPoint) bool {
-	return p.inRect(r.x, r.y, r.w, r.h)
+	return p.x >= r.x && p.x < r.x+r.w && p.y >= r.y && p.y < r.y+r.h
+}
+
+// justPressed は四角を今押したか。指で押したときは、touchMarginだけ外側でもよい。
+func (r tapRect) justPressed(touchMargin float64) bool {
+	touches, mouse := justPressedTouchAndMousePoints()
+	wide := tapRect{x: r.x - touchMargin, y: r.y - touchMargin, w: r.w + touchMargin*2, h: r.h + touchMargin*2}
+	return slices.ContainsFunc(touches, wide.contains) || slices.ContainsFunc(mouse, r.contains)
 }
 
 func wheelDeltaInViewport(viewport tapRect) float64 {
@@ -72,20 +77,16 @@ func wheelNotches(wheelY float64, web bool) float64 {
 	return wheelY
 }
 
+// hitTestTapRects は、今押した四角の番号。
 func hitTestTapRects(rects []tapRect) (int, bool) {
-	idx, _, ok := hitTestTapRectsWithPoint(rects)
-	return idx, ok
-}
-
-func hitTestTapRectsWithPoint(rects []tapRect) (int, touchPoint, bool) {
 	for _, p := range justPressedTouchPoints() {
 		for i, r := range rects {
 			if r.contains(p) {
-				return i, p, true
+				return i, true
 			}
 		}
 	}
-	return -1, touchPoint{}, false
+	return -1, false
 }
 
 // tapSelectOrConfirm はタップ位置の項目を選択・確定するための二段階方式の
@@ -117,10 +118,8 @@ func tapArmSelectOrConfirm(tappedIdx int, tappedOk bool, currentIdx *int, armed 
 	return confirm
 }
 
-func tapArmButtonConfirm(pressed bool, armed *bool, audio *AudioManager) bool {
-	if !pressed {
-		return false
-	}
+// tapArmButtonConfirm はボタン1つだけのときの tapArmSelectOrConfirm。押したときに呼ぶ。
+func tapArmButtonConfirm(armed *bool, audio *AudioManager) bool {
 	confirm := *armed
 	if !confirm {
 		audio.PlaySEByKey("cursor")
@@ -129,134 +128,77 @@ func tapArmButtonConfirm(pressed bool, armed *bool, audio *AudioManager) bool {
 	return confirm
 }
 
+// dragScrollState は、指かマウスで一覧やスクロールバーをつかんで動かす操作。
 type dragScrollState struct {
-	active         bool
-	lastX, lastY   float64
+	captured       bool // つかんでいる(pointerが離れるまで)
+	pointer        pointer
+	last           touchPoint // 最後の位置。離したあとも残る
 	startMoveTotal float64
-	captured       bool
-	pointerTouchID ebiten.TouchID
-	pointerIsMouse bool
 
-	velocity float64
+	active     bool // この一覧を操作している最中
+	velocity   float64
+	justTapped bool // ほとんど動かさずに今離した(lastがその場所)
 
-	justTapped bool
-	tapX, tapY float64
-
+	// suppressUntilRelease は、画面が変わる前から押しっぱなしの指を離すまで受け付けない。
 	suppressUntilRelease bool
 }
 
 const (
-	scrollFriction       = 0.90
-	tapMoveThreshold     = 12.0
-	scrollEaseRate       = 18.0
-	scrollSettleDistance = 0.1
+	scrollFriction   = 0.90
+	tapMoveThreshold = 12.0
 )
 
-func (d *dragScrollState) update(left, top, w, h float64) float64 {
+// update は1フレーム分の操作を進めて、縦に動いた長さを返す。つかめるのはareaの中だけで、
+// つかんだあとは外に出てもよい。
+func (d *dragScrollState) update(area tapRect) float64 {
 	d.justTapped = false
 	if d.suppressUntilRelease {
-		d.active = len(ebiten.AppendTouchIDs(nil)) > 0 || ebiten.IsMouseButtonPressed(ebiten.MouseButtonLeft)
-		if !d.active {
-			d.suppressUntilRelease = false
-		}
+		d.active = len(activeTouchPoints()) > 0
+		d.suppressUntilRelease = d.active
 		return 0
 	}
-
 	if d.captured {
-		point, held := d.capturedPointerPosition()
-		return d.updateCapturedPointer(point, held)
+		return d.follow(d.pointer.pos(), d.pointer.held())
 	}
-
 	d.active = false
-	for _, id := range inpututil.AppendJustPressedTouchIDs(nil) {
-		x, y := ebiten.TouchPosition(id)
-		point := touchPoint{float64(x), float64(y)}
-		if point.inRect(left, top, w, h) {
-			d.captureTouch(id, point)
-			return 0
-		}
-	}
-	if inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft) {
-		x, y := ebiten.CursorPosition()
-		point := touchPoint{float64(x), float64(y)}
-		if point.inRect(left, top, w, h) {
-			d.captureMouse(point)
+	for _, p := range justPressedPointers() {
+		if pos := p.pos(); area.contains(pos) {
+			d.capture(p, pos)
+			break
 		}
 	}
 	return 0
 }
 
-func (d *dragScrollState) captureTouch(id ebiten.TouchID, point touchPoint) {
-	d.captured = true
-	d.pointerTouchID = id
-	d.pointerIsMouse = false
-	d.active = true
-	d.lastX, d.lastY = point.x, point.y
+func (d *dragScrollState) capture(p pointer, pos touchPoint) {
+	d.captured, d.active = true, true
+	d.pointer = p
+	d.last = pos
 	d.startMoveTotal = 0
 	d.velocity = 0
 }
 
-func (d *dragScrollState) captureMouse(point touchPoint) {
-	d.captured = true
-	d.pointerIsMouse = true
-	d.active = true
-	d.lastX, d.lastY = point.x, point.y
-	d.startMoveTotal = 0
-	d.velocity = 0
+// follow はつかんでいる指のあとを追う。離したら(held=false)終わる。
+func (d *dragScrollState) follow(pos touchPoint, held bool) float64 {
+	d.captured, d.active = held, held
+	if !held {
+		d.justTapped = d.startMoveTotal < tapMoveThreshold
+		return 0
+	}
+	delta := pos.y - d.last.y
+	d.startMoveTotal += math.Abs(delta) + math.Abs(pos.x-d.last.x)
+	d.last = pos
+	return delta
 }
 
-func (d *dragScrollState) capturedPointerPosition() (touchPoint, bool) {
-	if d.pointerIsMouse {
-		if !ebiten.IsMouseButtonPressed(ebiten.MouseButtonLeft) {
-			return touchPoint{}, false
-		}
-		x, y := ebiten.CursorPosition()
-		return touchPoint{float64(x), float64(y)}, true
-	}
-	for _, id := range ebiten.AppendTouchIDs(nil) {
-		if id == d.pointerTouchID {
-			x, y := ebiten.TouchPosition(id)
-			return touchPoint{float64(x), float64(y)}, true
-		}
-	}
-	return touchPoint{}, false
-}
-
-func (d *dragScrollState) updateCapturedPointer(point touchPoint, held bool) float64 {
-	if held {
-		delta := point.y - d.lastY
-		d.startMoveTotal += math.Abs(delta) + math.Abs(point.x-d.lastX)
-		d.lastX, d.lastY = point.x, point.y
-		d.active = true
-		return delta
-	}
-
-	d.active = false
-	d.captured = false
-	if d.startMoveTotal < tapMoveThreshold {
-		d.justTapped = true
-		d.tapX, d.tapY = d.lastX, d.lastY
-	}
-	return 0
-}
-
-func (d *dragScrollState) cancel() {
-	d.active = false
-	d.captured = false
-	d.justTapped = false
-}
-
-func (d *dragScrollState) step(x, y, w, h float64) float64 {
-	delta := d.update(x, y, w, h)
+// step はupdateと同じだが、離したあともしばらく同じ向きにすべらせる。
+func (d *dragScrollState) step(area tapRect) float64 {
+	delta := d.update(area)
 	if d.active {
 		d.velocity = delta
 		return delta
 	}
-	if d.justTapped {
-		d.velocity = 0
-		return 0
-	}
-	if math.Abs(d.velocity) < 0.4 {
+	if d.justTapped || math.Abs(d.velocity) < 0.4 {
 		d.velocity = 0
 		return 0
 	}
@@ -266,85 +208,6 @@ func (d *dragScrollState) step(x, y, w, h float64) float64 {
 
 const wheelScrollPxPerNotch = 60.0
 
-func scrollPositionFromTrackTap(tapY, trackY, trackHeight, thumbHeight, maxPosition float64) float64 {
-	moveRange := max(trackHeight-thumbHeight, 0)
-	if moveRange == 0 || maxPosition <= 0 {
-		return 0
-	}
-	thumbY := max(trackY, min(tapY-thumbHeight/2, trackY+moveRange))
-	return (thumbY - trackY) / moveRange * maxPosition
-}
-
-func scrollPositionAfterTrackDrag(position, delta, trackHeight, thumbHeight, maxPosition float64) float64 {
-	moveRange := max(trackHeight-thumbHeight, 0)
-	if delta != 0 && moveRange > 0 && maxPosition > 0 {
-		position += delta / moveRange * maxPosition
-	}
-	return max(0, min(position, maxPosition))
-}
-
 func scrollPositionByWheel(position, wheelY, maxPosition, pixelsPerPositionUnit float64) float64 {
-	if pixelsPerPositionUnit <= 0 {
-		return max(0, min(position, maxPosition))
-	}
 	return max(0, min(position-wheelY*wheelScrollPxPerNotch/pixelsPerPositionUnit, maxPosition))
-}
-
-func scrollPositionAfterDrag(position, delta, minPosition, maxPosition float64) float64 {
-	return max(minPosition, min(position+delta, maxPosition))
-}
-
-func scrollBarHitbox(x, y, width, height, horizontalPadding float64) tapRect {
-	return tapRect{
-		x: x - horizontalPadding,
-		y: y,
-		w: width + horizontalPadding*2,
-		h: height,
-	}
-}
-
-func scrollBarThumbY(trackY, trackHeight, thumbHeight, position, maxPosition float64) float64 {
-	moveRange := max(trackHeight-thumbHeight, 0)
-	if maxPosition <= 0 {
-		return trackY
-	}
-	ratio := max(0, min(position/maxPosition, 1))
-	return trackY + ratio*moveRange
-}
-
-func updateScrollBarPosition(drag *dragScrollState, hitbox tapRect, thumbHeight, position, maxPosition float64) (float64, bool, bool) {
-	if hitbox.w <= 0 || hitbox.h <= 0 {
-		drag.cancel()
-		return position, false, false
-	}
-
-	delta := drag.update(hitbox.x, hitbox.y, hitbox.w, hitbox.h)
-	changed := false
-	if drag.justTapped {
-		position = scrollPositionFromTrackTap(drag.tapY, hitbox.y, hitbox.h, thumbHeight, maxPosition)
-		changed = true
-	} else if delta != 0 {
-		next := scrollPositionAfterTrackDrag(position, delta, hitbox.h, thumbHeight, maxPosition)
-		changed = next != position
-		position = next
-	}
-	return position, changed, drag.active || drag.justTapped
-}
-
-func approachScrollPosition(position, target, dt, maxPosition float64) float64 {
-	position = max(0, min(position, maxPosition))
-	target = max(0, min(target, maxPosition))
-	if dt <= 0 {
-		return position
-	}
-	position += (target - position) * (1 - math.Exp(-scrollEaseRate*dt))
-	if math.Abs(target-position) < scrollSettleDistance {
-		return target
-	}
-	return position
-}
-
-func centeredTextRect(centerX, y float64, label string, face text.Face, height float64) tapRect {
-	w := text.Advance(label, face)
-	return tapRect{x: centerX - w/2 - 10, y: y - 4, w: w + 20, h: height}
 }

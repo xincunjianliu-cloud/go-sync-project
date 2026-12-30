@@ -213,6 +213,7 @@ func TestEnemyEmptiesGauge(t *testing.T) {
 		t.Errorf("TP = %d, 段階 %d", s.gaugePoint, s.gaugeStage)
 	}
 }
+
 func TestEnemySkillSetsHPToOne(t *testing.T) {
 	s := useEnemySkill(t, "心を失った悪魔", func(s *BattleScene) { s.game.PlayerHP[1] = 1; s.game.PlayerHP[2] = 0 })
 	if s.game.PlayerHP != [partySize]int{1, 1, 0, 1} {

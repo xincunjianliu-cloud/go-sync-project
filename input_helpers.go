@@ -21,12 +21,17 @@ func isFieldMenuOpenKeyPressed() bool {
 // Alt+Enterはフルスクリーン切り替え(updateFullscreenShortcut)に使うので、
 // Altを押している間のEnterは決定にしない。
 func isConfirmKeyPressed() bool {
+	return isConfirmKeyboardPressed() || fieldTouchActionPressed()
+}
+
+// isConfirmKeyboardPressed は決定のキーだけ。右下の丸いボタンを出していない画面では、
+// ボタンのあった場所を触っても決定にならないように、こちらを使う。
+func isConfirmKeyboardPressed() bool {
 	enter := !isAltKeyDown() && (inpututil.IsKeyJustPressed(ebiten.KeyEnter) ||
 		inpututil.IsKeyJustPressed(ebiten.KeyNumpadEnter))
 	return enter ||
 		inpututil.IsKeyJustPressed(ebiten.KeySpace) ||
-		inpututil.IsKeyJustPressed(ebiten.KeyZ) ||
-		fieldTouchActionPressed()
+		inpututil.IsKeyJustPressed(ebiten.KeyZ)
 }
 
 func isConfirmKeyDown() bool {
@@ -50,9 +55,9 @@ func isBackPressed() bool {
 	return isEscapePressed() || isTouchBackPressed()
 }
 
+// 左右を分けて調べる(IsKeyJustPressedは、左右をまとめたKeyControlでは働かない)。
 func isSkipKeyPressed() bool {
-	return inpututil.IsKeyJustPressed(ebiten.KeyControl) ||
-		inpututil.IsKeyJustPressed(ebiten.KeyControlLeft) ||
+	return inpututil.IsKeyJustPressed(ebiten.KeyControlLeft) ||
 		inpututil.IsKeyJustPressed(ebiten.KeyControlRight)
 }
 
@@ -65,8 +70,7 @@ func isLogTogglePressed() bool {
 }
 
 func isDashTogglePressed() bool {
-	return inpututil.IsKeyJustPressed(ebiten.KeyShift) ||
-		inpututil.IsKeyJustPressed(ebiten.KeyShiftLeft) ||
+	return inpututil.IsKeyJustPressed(ebiten.KeyShiftLeft) ||
 		inpututil.IsKeyJustPressed(ebiten.KeyShiftRight)
 }
 

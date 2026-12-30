@@ -8,10 +8,10 @@ import "slices"
 // 全部やる。dealtは味方に与えたダメージの合計(吸い取りの元になる)。使った敵が
 // 味方の反撃で倒れていれば何もしない。
 func (s *BattleScene) applyEnemySkillToEnemies(skill EnemySkill, slot, dealt int) {
-	if slot < 0 || slot >= len(s.enemies) || s.enemies[slot].HP <= 0 {
+	e := &s.enemies[slot]
+	if e.HP <= 0 {
 		return
 	}
-	e := &s.enemies[slot]
 	healed := false
 	heal := func(i, amount int) {
 		if amount > 0 {
@@ -45,7 +45,7 @@ func (s *BattleScene) applyEnemySkillToEnemies(skill EnemySkill, slot, dealt int
 		s.consumeAllGaugePoints()
 	}
 	s.enemyLoseHP(slot, skill.SelfLoss+e.MaxHP*skill.SelfLossPercent/100)
-	if healed && s.game.Audio != nil {
+	if healed {
 		s.game.Audio.PlaySEByKey("skill_heal")
 	}
 }
@@ -62,11 +62,9 @@ func (s *BattleScene) applyEnemyPartyEffects(sounds *enemyHitSounds) {
 		evaded := false
 		if n := slices.IndexFunc(s.pendingEnemyHits, func(h pendingEnemyHit) bool { return h.target == i }); n >= 0 {
 			evaded = s.pendingEnemyHits[n].evaded
-		} else if evaded = s.rollIsEvade(s.game.PlayerLuck[i]); evaded {
+		} else if evaded = s.rollIsEvade(i); evaded {
 			sounds.evade = true
-			s.evadeOffsetX[i] = evadeDodgeShiftX
-			x, y := s.partyPopPosition(i)
-			s.spawnDamagePop(DamagePop{X: x, Y: y, Vy: -180.0, IsMiss: true})
+			s.dodge(i)
 		}
 		if !evaded {
 			s.applySkillEffects(effects, false, i, false)
@@ -79,8 +77,7 @@ func (s *BattleScene) applyEnemyPartyEffects(sounds *enemyHitSounds) {
 func (s *BattleScene) healEnemy(slot, amount int) {
 	e := &s.enemies[slot]
 	e.HP = min(e.HP+amount, e.MaxHP)
-	x, y := s.enemyPopPosition(slot)
-	s.spawnDamagePop(DamagePop{Value: amount, X: x, Y: y, Vy: -45.0, IsHeal: true})
+	s.spawnEnemyPop(slot, DamagePop{Value: amount, IsHeal: true})
 }
 
 // enemyLoseHP は、敵が自分の技でHPを減らす。足りなければ倒れる(経験値や
@@ -89,13 +86,12 @@ func (s *BattleScene) enemyLoseHP(slot, amount int) {
 	if amount <= 0 {
 		return
 	}
-	x, y := s.enemyPopPosition(slot)
 	s.applyDamageToEnemySlot(slot, amount)
-	s.spawnDamagePop(DamagePop{Value: amount, X: x, Y: y, Vy: -180.0})
+	s.spawnEnemyPop(slot, DamagePop{Value: amount})
 }
 
 func (s *BattleScene) enemyInvincible(slot int) bool {
-	return slot >= 0 && slot < len(s.enemies) && s.enemies[slot].InvincibleTimer > 0
+	return s.enemies[slot].InvincibleTimer > 0
 }
 
 // enemyDamageTaken は、slotの敵が味方の攻撃dmgで実際に受けるダメージ。無敵なら0。
@@ -108,8 +104,7 @@ func (s *BattleScene) enemyDamageTaken(slot, dmg int) int {
 
 // showEnemyInvincible は、無敵の敵に攻撃が当たったことを見せる。
 func (s *BattleScene) showEnemyInvincible(slot int) {
-	x, y := s.enemyPopPosition(slot)
-	s.spawnDamagePop(DamagePop{X: x, Y: y, Vy: -180.0, IsMiss: true, Label: "無敵"})
+	s.spawnEnemyPop(slot, DamagePop{IsMiss: true, Label: "無敵"})
 }
 
 // lowerMaxHP は、味方targetの最大HPを、この戦闘の間だけ元のpercent%にする。
@@ -161,10 +156,7 @@ func (s *BattleScene) enemyCounterAttacks(hits []pendingPlayerHit) {
 		return
 	}
 	for _, hit := range hits {
-		if hit.slot < 0 || hit.slot >= len(s.enemies) || hit.dmg <= 0 || s.game.PlayerHP[p] <= 0 {
-			continue
-		}
-		if e := &s.enemies[hit.slot]; e.HP > 0 && e.CounterTimer > 0 {
+		if e := &s.enemies[hit.slot]; hit.dmg > 0 && s.game.PlayerHP[p] > 0 && e.HP > 0 && e.CounterTimer > 0 {
 			s.enemyCounterAttack(hit.slot, p)
 		}
 	}
@@ -184,10 +176,10 @@ func (s *BattleScene) enemyCounterAttack(slot, p int) {
 	s.pendingEnemyKnockback = 0
 
 	hit := pendingEnemyHit{target: p}
-	if s.rollIsEvade(s.game.PlayerLuck[p]) {
+	if s.rollIsEvade(p) {
 		hit.evaded = true
 	} else {
-		hit.dmg = s.enemySkillDamageFrom(slot, power, element, p)
+		hit.dmg = s.rollEnemyDamage(slot, power, element, p)
 		hit.noDamage = hit.dmg <= 0
 	}
 	valid := s.rewindSnapshot.valid
@@ -197,6 +189,5 @@ func (s *BattleScene) enemyCounterAttack(slot, p int) {
 	// 巻き戻しで戻すのは、敵の番の攻撃のまま。
 	s.rewindSnapshot.valid = valid
 	s.playEnemyHitSE(sounds)
-	s.battleLog = name
-	s.battleLogTimer = skillActionLogDuration
+	s.showBattleLog(name, skillActionLogDuration)
 }

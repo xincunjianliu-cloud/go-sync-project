@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"image/color"
+	"slices"
 	"time"
 
 	"github.com/hajimehoshi/ebiten/v2"
@@ -70,15 +71,8 @@ func sweepLevels(step, around int) []int {
 }
 
 func (w *balanceSweep) valid() bool {
-	if len(w.Levels) != balanceSweepRows || len(w.Sims) != balanceSweepRows {
-		return false
-	}
-	for _, m := range w.Sims {
-		if m == nil {
-			return false
-		}
-	}
-	return w.Sims.done() > 0
+	return len(w.Levels) == balanceSweepRows && len(w.Sims) == balanceSweepRows &&
+		!slices.Contains(w.Sims, nil) && w.Sims.done() > 0
 }
 
 // at はレベルlvの結果。調べていなければnil。
@@ -106,9 +100,6 @@ func sweepSummary(setup balanceSetup) string {
 	}
 	return style + setup.summaryNoLevel()
 }
-
-// running は、自動の戦闘を進めている途中か。
-func (s *BalanceScene) running() bool { return s.sweepRunning }
 
 // shownSweeps は、画面に出す今回と前回。今回は、今の条件で戦ったものだけ。前回は、
 // 同じ相手と戦った中でいちばん新しいもの。無ければnil。
@@ -270,8 +261,6 @@ func (s *BalanceScene) drawSweepRow(screen *ebiten.Image, r sweepRow, y float64)
 		clr := color.Color(uiColorText)
 		if c%2 == 1 {
 			clr = changeColor(changes[c/2], clr)
-		} else if c > 0 { // 前回
-			clr = balColorSub
 		}
 		drawTextAligned(screen, cell, s.game.FontFace(balFont), balSweepCols[c].x, y, clr, text.AlignEnd, text.AlignStart)
 	}
@@ -301,12 +290,12 @@ func (s *BalanceScene) drawSim(screen *ebiten.Image) {
 	rows := s.sweepRows()
 	if rows == nil {
 		for i, l := range wrapByWidth(balSweepIntro, face, 900) {
-			drawText(screen, l, face, balLeftX, balSweepRowY+float64(i)*balLineH, balColorSub)
+			drawText(screen, l, face, balLeftX, balSweepRowY+float64(i)*balLineH, uiColorText)
 		}
 		return
 	}
 	if _, before := s.shownSweeps(); before != nil && sweepSummary(before.Sims[0].setup) != summary {
-		line("前回 "+sweepSummary(before.Sims[0].setup), balSweepPrevY, balColorSub)
+		line("前回 "+sweepSummary(before.Sims[0].setup), balSweepPrevY, uiColorText)
 	}
 	var changes [][3]simChange
 	hasPrev := false
@@ -319,6 +308,6 @@ func (s *BalanceScene) drawSim(screen *ebiten.Image) {
 		if i > 0 && i%2 == 0 && !hasPrev { // 前回が無ければ、見出しも出さない
 			continue
 		}
-		drawTextAligned(screen, c.label, face, c.x, balSweepHeadY, balColorSub, text.AlignEnd, text.AlignStart)
+		drawTextAligned(screen, c.label, face, c.x, balSweepHeadY, uiColorText, text.AlignEnd, text.AlignStart)
 	}
 }

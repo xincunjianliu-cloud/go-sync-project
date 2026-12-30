@@ -102,8 +102,7 @@ func (p Problems) Error() string { return strings.Join(p, "\n") }
 // メモ)は読まない。
 type column struct {
 	key      string
-	optional bool   // 無くてもよい列
-	old      string // 前の見出し(まだ直していないシートも読めるように)
+	optional bool // 無くてもよい列
 }
 
 func cols(keys ...string) []column {
@@ -282,7 +281,7 @@ func (p *parser) open(name string, data []byte, columns []column) *sheet {
 	for i, h := range records[0] {
 		h = headerName(h)
 		for _, c := range columns {
-			if c.key != h && (c.old == "" || c.old != h) {
+			if c.key != h {
 				continue
 			}
 			if j, dup := s.at[c.key]; dup {
@@ -526,7 +525,9 @@ var (
 // 「粉砕撃 30%、火炎放射 15%」のように書く。区切りは , ， 、 / と空白。
 // 「粉砕撃30%」「粉砕撃(30%)」「粉砕撃:30%」でもよい。同じ確率の技が
 // 並ぶときは、「粉砕撃、火炎放射 15%」のように最後に1回だけ書けば、どちらも
-// 15%になる。続きの技と1回だけの技は確率を使わないので、%は無くてよい。確率を足して100をこえると、通常攻撃の分が無くなるのでまちがい(残りHPで使う技が変わるなら、同時に使える技だけを足す)。
+// 15%になる。続きの技と1回だけの技は確率を使わないので、%は無くてよい。確率を
+// 足して100をこえると、通常攻撃の分が無くなるのでまちがい(残りHPで使う技が
+// 変わるなら、同時に使える技だけを足す)。
 func (p *parser) skills(s *sheet, r row, label string) []SkillUse {
 	type entry struct {
 		name   string

@@ -3,7 +3,7 @@ package main
 import "testing"
 
 func TestEncounterEffectStartsBattleAfterAnimation(t *testing.T) {
-	s := &FieldScene{}
+	s := &FieldScene{game: &Game{}}
 	started := 0
 	s.startEncounterEffect(func() {
 		started++

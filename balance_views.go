@@ -34,6 +34,22 @@ func (s *BalanceScene) toSetupButton() balanceButton {
 	return balanceButton{rect: bottomRect(1, 2), label: "条件の画面へ", action: s.open(balViewSetup)}
 }
 
+// pageCount は、n行をper行ずつ分けたときのページの数(行が無くても1ページ)。
+func pageCount(n, per int) int { return max((n+per-1)/per, 1) }
+
+// addNextPage は、開いているページ *page を範囲に収め、2ページ以上あれば
+// 「次のページ」のボタンをoutに足す。
+func addNextPage(out []balanceButton, rect tapRect, page *int, pages int) []balanceButton {
+	*page = max(0, min(*page, pages-1))
+	if pages == 1 {
+		return out
+	}
+	return append(out, balanceButton{
+		rect: rect, label: fmt.Sprintf("次のページ (%d/%d)", *page+1, pages),
+		action: func() { *page = (*page + 1) % pages },
+	})
+}
+
 func uniqueNames(names []string) []string {
 	var out []string
 	for _, n := range names {
@@ -104,15 +120,7 @@ func (s *BalanceScene) skillButtons() []balanceButton {
 	out := append(s.skillMenuButtons("味方の技", balViewParty), s.enemyPickButtons()...)
 	stats, _ := s.setup.enemyStats(s.skillEnemy)
 	rows := s.setup.enemySkillRows(stats)
-	pages := (len(rows) + balSkillRows - 1) / balSkillRows
-	s.skillPage = max(0, min(s.skillPage, pages-1))
-	if pages > 1 {
-		next := (s.skillPage + 1) % pages
-		out = append(out, balanceButton{
-			rect: tapRect{gameWidth - balLeftX - 200, balRow1Y, 200, balRowH}, label: fmt.Sprintf("次のページ (%d/%d)", s.skillPage+1, pages),
-			action: func() { s.skillPage = next },
-		})
-	}
+	out = addNextPage(out, tapRect{gameWidth - balLeftX - 200, balRow1Y, 200, balRowH}, &s.skillPage, pageCount(len(rows), balSkillRows))
 	first := s.skillPage * balSkillRows
 	for i, r := range rows[first:min(first+balSkillRows, len(rows))] {
 		rect := tapRect{balLeftX, balTableRowY + float64(i)*balSkillRowH, gameWidth - balLeftX*2, balSkillRowH - 3}
@@ -142,15 +150,15 @@ func (s *BalanceScene) pickFirstSkill(name string, isNormal bool) {
 func (s *BalanceScene) drawSkillRow(screen *ebiten.Image, r enemySkillRow, y float64, fg color.Color) {
 	face := s.game.FontFace(balFont)
 	drawText(screen, r.Name, face, balSkillNameX, y, fg)
-	drawText(screen, r.target(), face, balSkillTargetX, y, balColorSub)
+	drawText(screen, r.target(), face, balSkillTargetX, y, uiColorText)
 	for i := range partySize {
-		label, clr := "－", color.Color(balColorSub)
+		label, clr := "－", color.Color(uiColorText)
 		switch {
 		case r.ToOne:
 			label, clr = "HP1に", uiColorDanger
 		case !r.Harmless:
 			st := s.setup.partyStats(i)
-			label, clr = r.damageText(i, st), uiColorText
+			label = r.damageText(i, st)
 			if r.percentOfMax(i, st) >= 100 {
 				clr = uiColorDanger
 			}
@@ -169,9 +177,9 @@ const balSkillHint = "1回で減るHP (最大HPの何％か)"
 func (s *BalanceScene) drawSkills(screen *ebiten.Image) {
 	face := s.game.FontFace(balFont)
 	s.drawEnemyPick(screen)
-	drawText(screen, balSkillHint, face, balSkillNameX, balTableHeadY, balColorSub)
+	drawText(screen, balSkillHint, face, balSkillNameX, balTableHeadY, uiColorText)
 	for i := range partySize {
-		drawTextAligned(screen, s.skillHead(i), face, skillTableColX(i), balTableHeadY, balColorSub, text.AlignEnd, text.AlignStart)
+		drawTextAligned(screen, s.skillHead(i), face, skillTableColX(i), balTableHeadY, uiColorText, text.AlignEnd, text.AlignStart)
 	}
 }
 
@@ -206,21 +214,13 @@ func (s *BalanceScene) changesLines() ([]string, int) {
 	for _, c := range s.changes {
 		lines = append(lines, wrapByWidth("・"+c, s.game.FontFace(balFont), gameWidth-balLeftX*2)...)
 	}
-	return lines, max((len(lines)+balChangeRows-1)/balChangeRows, 1)
+	return lines, pageCount(len(lines), balChangeRows)
 }
 
 func (s *BalanceScene) changesButtons() []balanceButton {
 	out := []balanceButton{{rect: bottomRect(1, 2), label: "戻る", action: s.open(s.changesFrom)}}
 	_, pages := s.changesLines()
-	s.changesPage = max(0, min(s.changesPage, pages-1))
-	if pages > 1 {
-		next := (s.changesPage + 1) % pages
-		out = append(out, balanceButton{
-			rect: bottomRect(0, 2), label: fmt.Sprintf("次のページ (%d/%d)", s.changesPage+1, pages),
-			action: func() { s.changesPage = next },
-		})
-	}
-	return out
+	return addNextPage(out, bottomRect(0, 2), &s.changesPage, pages)
 }
 
 func (s *BalanceScene) drawChanges(screen *ebiten.Image) {
@@ -262,16 +262,7 @@ func (s *BalanceScene) detailButtons() []balanceButton {
 		})
 	}
 	rows, _ := s.detailRows()
-	pages := max((len(rows)+balDetailRows-1)/balDetailRows, 1)
-	s.detailPage = max(0, min(s.detailPage, pages-1))
-	if pages > 1 {
-		next := (s.detailPage + 1) % pages
-		out = append(out, balanceButton{
-			rect: bottomRect(0, 2), label: fmt.Sprintf("次のページ (%d/%d)", s.detailPage+1, pages),
-			action: func() { s.detailPage = next },
-		})
-	}
-	return out
+	return addNextPage(out, bottomRect(0, 2), &s.detailPage, pageCount(len(rows), balDetailRows))
 }
 
 const (
@@ -291,8 +282,8 @@ const balDetailLabelX = 330.0
 func (s *BalanceScene) drawDetailParty(screen *ebiten.Image, m *balanceSim) {
 	face := s.game.FontFace(balFont)
 	const y1, y2 = balRow1Y + 1, balRow1Y + 23
-	drawText(screen, "残りHP", face, balDetailLabelX, y1, balColorSub)
-	drawText(screen, "倒れた", face, balDetailLabelX, y2, balColorSub)
+	drawText(screen, "残りHP", face, balDetailLabelX, y1, uiColorText)
+	drawText(screen, "倒れた", face, balDetailLabelX, y2, uiColorText)
 	n := float64(max(m.decided(), 1))
 	for i := range partySize {
 		for _, c := range []struct {
@@ -320,12 +311,12 @@ func (s *BalanceScene) drawDetail(screen *ebiten.Image) {
 	for _, r := range rows {
 		total += r.damage
 	}
-	drawText(screen, "だれ", face, balLeftX, balTableHeadY, balColorSub)
-	drawText(screen, "行動", face, balDetailActionX, balTableHeadY, balColorSub)
-	right("使った回数", balDetailUsesX, balTableHeadY, balColorSub)
-	right("ダメージ", balDetailDamageX, balTableHeadY, balColorSub)
-	right("割合", balDetailShareX, balTableHeadY, balColorSub)
-	right("回復", balDetailHealX, balTableHeadY, balColorSub)
+	drawText(screen, "だれ", face, balLeftX, balTableHeadY, uiColorText)
+	drawText(screen, "行動", face, balDetailActionX, balTableHeadY, uiColorText)
+	right("使った回数", balDetailUsesX, balTableHeadY, uiColorText)
+	right("ダメージ", balDetailDamageX, balTableHeadY, uiColorText)
+	right("割合", balDetailShareX, balTableHeadY, uiColorText)
+	right("回復", balDetailHealX, balTableHeadY, uiColorText)
 
 	number := func(n int) string {
 		if n == 0 {
@@ -346,10 +337,7 @@ func (s *BalanceScene) drawDetail(screen *ebiten.Image) {
 	first := s.detailPage * balDetailRows
 	for i, r := range rows[first:min(first+balDetailRows, len(rows))] {
 		y := balTableRowY + float64(i)*balDetailRowH
-		clr := color.Color(uiColorText)
-		if r.uses == 0 {
-			clr = uiColorDisabled
-		}
+		clr := keyHintColor(false, r.uses > 0)
 		drawText(screen, r.who, face, balLeftX, y, clr)
 		drawText(screen, r.action, face, balDetailActionX, y, clr)
 		uses := number(r.uses)
@@ -362,6 +350,5 @@ func (s *BalanceScene) drawDetail(screen *ebiten.Image) {
 			right(fmt.Sprintf("%.0f％", float64(r.damage)*100/float64(total)), balDetailShareX, y, clr)
 		}
 		right(number(r.heal), balDetailHealX, y, clr)
-
 	}
 }

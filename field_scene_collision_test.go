@@ -3,7 +3,7 @@ package main
 import "testing"
 
 func TestCollisionRectAt(t *testing.T) {
-	cfg := DefaultFieldPlayerConfig()
+	cfg := gamePlayerConfig(t)
 	left, top, right, bottom := cfg.CollisionRectForDirAt(0, 100, 200)
 	if left >= right || top >= bottom {
 		t.Fatalf("invalid rect: %v %v %v %v", left, top, right, bottom)
@@ -11,7 +11,7 @@ func TestCollisionRectAt(t *testing.T) {
 }
 
 func TestResolveEmbeddedPositionEscapesWall(t *testing.T) {
-	cfg := DefaultFieldPlayerConfig()
+	cfg := gamePlayerConfig(t)
 	s := &FieldScene{
 		px:        20,
 		py:        20,
@@ -68,7 +68,7 @@ func TestRectIntersectsPolygonWhenPolygonIsInsideRect(t *testing.T) {
 func TestLinePolygonBlocks(t *testing.T) {
 	s := &FieldScene{
 		tileMap: TiledMap{Width: 8, Height: 8, TileWidth: 32, TileHeight: 32,
-			Layers: []TiledLayer{{Type: "objectgroup", Properties: []TiledProperty{{Name: "blocking", Type: "bool", Value: true}}}}},
+			Layers: []TiledLayer{{Type: "objectgroup", Properties: []TiledProperty{{Name: "blocking", Value: true}}}}},
 		collisionPolygons: []CollisionPolygon{
 			{Points: []TiledPoint{{X: 64, Y: 64}, {X: 160, Y: 64}, {X: 64, Y: 64}}},
 			{Points: []TiledPoint{{X: 192, Y: 96}, {X: 192, Y: 192}, {X: 192, Y: 96}}},

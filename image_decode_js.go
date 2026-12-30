@@ -102,11 +102,7 @@ func awaitPromise(p js.Value) (js.Value, error) {
 	})
 	defer onResolve.Release()
 	onReject := js.FuncOf(func(this js.Value, args []js.Value) any {
-		msg := "unknown error"
-		if len(args) > 0 && args[0].Truthy() {
-			msg = args[0].Call("toString").String()
-		}
-		err = fmt.Errorf("ブラウザでの画像デコード失敗: %s", msg)
+		err = fmt.Errorf("ブラウザでの画像デコード失敗: %s", jsErrorText(args))
 		close(done)
 		return nil
 	})
@@ -114,4 +110,12 @@ func awaitPromise(p js.Value) (js.Value, error) {
 	p.Call("then", onResolve, onReject)
 	<-done
 	return result, err
+}
+
+// jsErrorText は、失敗を知らせるコールバックに渡されたエラーの文。
+func jsErrorText(args []js.Value) string {
+	if len(args) > 0 && args[0].Truthy() {
+		return args[0].Call("toString").String()
+	}
+	return "unknown error"
 }

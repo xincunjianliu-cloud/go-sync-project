@@ -13,32 +13,35 @@ import (
 // あるので、見た目の向きと同じ)。
 // タップ・クリックでは、今まで通り「全体」の箱を押して選ぶ。
 
-// allTargetKeyLabel は「全体」のショートカットキーの名前。PCでは「全体」の箱の
-// 右に出す。
+// allTargetKeyLabel は「全体」のショートカットキーの名前。PCでは「全体」の箱の中で、
+// 文字の左に出す。
 const allTargetKeyLabel = "→"
 
-// allTargetSide は、対象選択で押された左右(→なら1、←なら-1、無ければ0)。
-// 押した瞬間だけ(押しっぱなしでくり返さない)。
-func allTargetSide() int {
-	switch {
-	case menuKeys.pressed(menuDirRight):
-		return 1
-	case menuKeys.pressed(menuDirLeft):
-		return -1
+// partyTargetOptions は、対象がtargetの物を使える相手の一覧。1人ずつ選べるなら
+// validな味方の番号、全体に使えるなら「全体」の番号(partySize)が入る。
+func partyTargetOptions(target SkillTarget, valid func(i int) bool) []int {
+	var options []int
+	for i := range partySize {
+		if target != TargetAll && valid(i) {
+			options = append(options, i)
+		}
 	}
-	return 0
+	if target == TargetAll || target == TargetBoth {
+		options = append(options, partySize)
+	}
+	return options
 }
 
-// splitAllTarget は、対象の一覧optionsを、1人ずつの対象と「全体」の番号に分ける。
-// optionsにallIdxが無ければ(全体を選べなければ)all=-1。
-func splitAllTarget(options []int, allIdx int) (singles []int, all int) {
+// splitAllTarget は、対象の一覧optionsを、1人ずつの対象と「全体」の番号(partySize)に
+// 分ける。全体を選べなければall=-1。
+func splitAllTarget(options []int) (singles []int, all int) {
 	all = -1
 	for _, o := range options {
-		if o == allIdx {
-			all = allIdx
-			continue
+		if o == partySize {
+			all = partySize
+		} else {
+			singles = append(singles, o)
 		}
-		singles = append(singles, o)
 	}
 	return singles, all
 }

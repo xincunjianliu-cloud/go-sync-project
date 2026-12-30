@@ -1,7 +1,6 @@
 package main
 
 import (
-	"image/color"
 	"math"
 
 	"github.com/hajimehoshi/ebiten/v2"
@@ -26,11 +25,6 @@ const (
 	// 進捗バーは"Loading..."の幅いっぱいに、文字のすぐ上へ描く。
 	loadingBarH    = 4.0
 	loadingBarGapY = 4.0
-)
-
-var (
-	loadingBarBgColor = color.NRGBA{255, 255, 255, 50}
-	loadingBarFgColor = color.NRGBA{255, 255, 255, 220}
 )
 
 // loadingGlyphImgs はloadingGlyphs(ゲームのフォントから取り出した文字の形)を
@@ -112,7 +106,7 @@ func drawLoadingIndicator(screen *ebiten.Image, t float64, progress float64, sho
 	if showProgress {
 		// 跳ねた点と重ならないよう、跳ねる高さの分だけ上に置く。
 		barY := y0 - loadingDotHopHeight - loadingBarGapY - loadingBarH
-		fillRect(screen, x0, barY, totalW, loadingBarH, loadingBarBgColor)
-		fillRect(screen, x0, barY, totalW*math.Max(0, math.Min(progress, 1)), loadingBarH, loadingBarFgColor)
+		fillRect(screen, x0, barY, totalW, loadingBarH, uiColorBarEmpty)
+		fillRect(screen, x0, barY, totalW*max(0, min(progress, 1)), loadingBarH, uiColorText)
 	}
 }

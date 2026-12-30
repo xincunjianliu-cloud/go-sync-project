@@ -28,7 +28,8 @@ var selectCursorSrc image.Image
 // 輪郭線が飛んでしまう。大きさごとに1回だけ、きれいに縮めたものを作っておく。
 var selectCursorScaled = map[int]*ebiten.Image{}
 
-// setSelectCursorImage は読み込んだ手の絵を、まわりの透明な余白を切り落として登録する。
+// setSelectCursorImage は読み込んだ手の絵(等倍で保存したもの)を、まわりの透明な余白を
+// 切り落として登録する。
 func setSelectCursorImage(img image.Image) {
 	selectCursorScaled = map[int]*ebiten.Image{}
 	if img == nil {

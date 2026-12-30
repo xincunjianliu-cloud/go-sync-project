@@ -54,10 +54,7 @@ func writeRuntimeFileAtomic(path string, data []byte) error {
 	if err := tmp.Close(); err != nil {
 		return err
 	}
-	if err := os.Rename(tmpPath, path); err != nil {
-		return err
-	}
-	return nil
+	return os.Rename(tmpPath, path)
 }
 
 // saveRuntimePNG はpixelsをPNGにしてpathへ保存する(サムネイル用)。

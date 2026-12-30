@@ -6,9 +6,8 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"image/color"
 	"os"
-	"runtime"
+	"slices"
 
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/text/v2"
@@ -31,18 +30,11 @@ type TitleScene struct {
 }
 
 func NewTitleScene(game *Game) *TitleScene {
-	hasSave := hasSaveData()
-
-	initialIndex := 0
-	if hasSave {
-		initialIndex = 1
+	s := &TitleScene{game: game, hasSaveFile: hasSaveData()}
+	if s.hasSaveFile {
+		s.menuIndex = 1
 	}
-
-	return &TitleScene{
-		game:        game,
-		menuIndex:   initialIndex,
-		hasSaveFile: hasSave,
-	}
+	return s
 }
 
 // hasSaveData は「つづきから」で読み込めるものがあるか。手動セーブをしていなくても、
@@ -59,16 +51,12 @@ func hasSaveData() bool {
 
 // desiredBGM はゲームオーバーからタイトルに戻る場合など、画面フェードを
 // 伴う遷移でタイトルBGMをフェードインさせる。起動直後の初回表示は
-// game.go側で直接PlayBGMFadeInしているため、ここは通らない。
-func (s *TitleScene) desiredBGM(transitionDuration float64) (string, float64, bool) {
-	return bgmTitle, transitionDuration, false
+// game.go側で直接PlayBGMしているため、ここは通らない。
+func (s *TitleScene) desiredBGM(transitionDuration float64) (string, float64) {
+	return bgmTitle, transitionDuration
 }
 
 func (s *TitleScene) Update(dt float64) Scene {
-	if s == nil {
-		return s
-	}
-
 	if s.confirmExit {
 		switch pollYesNoDialog(s.game, &s.exitConfirmIdx, &s.inputLockTicks, true) {
 		case confirmYes:
@@ -79,11 +67,7 @@ func (s *TitleScene) Update(dt float64) Scene {
 		return s
 	}
 
-	menuCount := 3
-	if s.hasExitOption() {
-		menuCount++
-	}
-	if moveListIndex(&s.menuIndex, menuStepY(), menuCount) {
+	if moveListIndex(&s.menuIndex, menuStepY(), len(titleMenuLabels)) {
 		s.game.Audio.PlaySEByKey("cursor")
 	}
 
@@ -93,12 +77,12 @@ func (s *TitleScene) Update(dt float64) Scene {
 	if isConfirmKeyPressed() || tapped {
 		// オプションや終了の確認から戻ったときも、1回目のタップは選ぶだけ。
 		s.menuTapArmed = false
+		if !s.canChoose(s.menuIndex) {
+			s.game.Audio.PlaySEByKey("error")
+			return s
+		}
 		switch s.menuIndex {
 		case 0:
-			if s.game.heavyAssetsErr != nil {
-				s.game.Audio.PlaySEByKey("error")
-				return s
-			}
 			s.game.Audio.PlaySEByKey("game_start")
 			// ロード地点。最初のマップで使う画像と曲をそろえてから組み立てる。
 			s.game.ChangeSceneAtLoadPoint(startMapPath, func() Scene {
@@ -107,27 +91,14 @@ func (s *TitleScene) Update(dt float64) Scene {
 				if err != nil {
 					return nil
 				}
-				field.applyDialogue(resolveEventDialogue(storyTextPrefix+"opening", "", false))
-				field.msgIndex = 0
-				field.beginMessage()
+				field.startDialogue(resolveEventDialogue(storyTextPrefix+"opening", "", false))
 				return field
 			}, fadeTimeNewGame)
-			return s
-
 		case 1:
-			if !s.hasSaveFile {
-				s.game.Audio.PlaySEByKey("error")
-				return s
-			}
-			if s.game.heavyAssetsErr != nil {
-				s.game.Audio.PlaySEByKey("error")
-				return s
-			}
 			s.game.Audio.PlaySEByKey("game_start")
-			s.game.ChangeSceneWhenReady(func() Scene {
+			s.game.ChangeSceneWhenTierReady(assetTierField, func() Scene {
 				return NewLoadSlotScene(s.game, s)
 			}, fadeTimeBattleOut)
-			return s
 		case 2:
 			s.game.Audio.PlaySEByKey("decide")
 			s.game.Audio.PlaySEByKey("menu_open")
@@ -136,9 +107,6 @@ func (s *TitleScene) Update(dt float64) Scene {
 			options.titleOptions = true
 			return options
 		case 3:
-			if !s.hasExitOption() {
-				return s
-			}
 			s.game.Audio.PlaySEByKey("decide")
 			s.confirmExit = true
 			s.exitConfirmIdx = 1
@@ -148,37 +116,43 @@ func (s *TitleScene) Update(dt float64) Scene {
 	return s
 }
 
-func (s *TitleScene) hasExitOption() bool {
-	return runtime.GOOS != "js"
-}
-
-// タイトル画面のメニュー(はじめから など)の文字の大きさと並び。
-const (
-	titleMenuFontSize   = 28.0
-	titleMenuStepY      = 50.0
-	titleMenuTapHeight  = 38.0
-	titleMenuStartY     = 345.0 // 「ゲームを終了する」が無いとき(ブラウザ版)
-	titleMenuStartYExit = 300.0 // 「ゲームを終了する」があるとき
+// タイトル画面のメニュー。「ゲームを終了する」はブラウザ版には無く、その分だけ下にずらす。
+var (
+	titleMenuLabels = []string{"はじめから", "つづきから", "オプション", "ゲームを終了する"}
+	titleMenuStartY = 300.0
 )
 
-func (s *TitleScene) menuStartY() float64 {
-	if s.hasExitOption() {
-		return titleMenuStartYExit
+func init() {
+	if isWebBuild {
+		titleMenuLabels = titleMenuLabels[:3]
+		titleMenuStartY = 345
 	}
-	return titleMenuStartY
+}
+
+const (
+	titleMenuFontSize  = 28.0
+	titleMenuStepY     = 50.0
+	titleMenuTapHeight = 38.0
+)
+
+// canChoose は、メニューのi番目を今選べるか。「つづきから」はセーブが無いと選べない。
+// ゲームの画像や音が読めなかったときは、「はじめから」も選べない。
+func (s *TitleScene) canChoose(i int) bool {
+	switch i {
+	case 0:
+		return s.game.heavyAssetsErr == nil
+	case 1:
+		return s.game.heavyAssetsErr == nil && s.hasSaveFile
+	}
+	return true
 }
 
 func (s *TitleScene) hitTestMainMenu() (int, bool) {
 	face := s.game.FontFace(titleMenuFontSize)
-	centerX := float64(gameWidth) / 2
-	startY := s.menuStartY()
-	rects := []tapRect{
-		centeredTextRect(centerX, startY, "はじめから", face, titleMenuTapHeight),
-		centeredTextRect(centerX, startY+titleMenuStepY, "つづきから", face, titleMenuTapHeight),
-		centeredTextRect(centerX, startY+titleMenuStepY*2, "オプション", face, titleMenuTapHeight),
-	}
-	if s.hasExitOption() {
-		rects = append(rects, centeredTextRect(centerX, startY+titleMenuStepY*3, "ゲームを終了する", face, titleMenuTapHeight))
+	rects := make([]tapRect, len(titleMenuLabels))
+	for i, label := range titleMenuLabels {
+		w := text.Advance(label, face) + 20
+		rects[i] = tapRect{x: (gameWidth - w) / 2, y: titleMenuStartY + float64(i)*titleMenuStepY - 4, w: w, h: titleMenuTapHeight}
 	}
 	return hitTestTapRects(rects)
 }
@@ -192,18 +166,12 @@ const (
 	titleMenuHeadingFontSize = 30.0
 )
 
-// titleBackgroundColor はタイトル画面と、そこから開くオプション画面・ロード画面で共有する背景色（少し明るい黒）。
-var titleBackgroundColor = color.RGBA{28, 28, 28, 255}
-
 // titleLogoOffsetY はタイトル画面でロゴを画面中央から上へずらす量（下にメニューを置くため）。
 const titleLogoOffsetY = -120.0
 
 // drawTitleLogo は背景が透明なロゴ画像を画面中央に描く。offsetYで縦にだけずらせる。
 // エンディングの最後でも使う。
 func drawTitleLogo(screen, logo *ebiten.Image, offsetY, alpha float64) {
-	if logo == nil {
-		return
-	}
 	op := &ebiten.DrawImageOptions{}
 	op.GeoM.Translate(
 		float64((gameWidth-logo.Bounds().Dx())/2),
@@ -214,68 +182,60 @@ func drawTitleLogo(screen, logo *ebiten.Image, offsetY, alpha float64) {
 }
 
 func (s *TitleScene) Draw(screen *ebiten.Image) {
-	screen.Fill(titleBackgroundColor)
+	screen.Fill(uiColorBackdrop)
 	drawTitleLogo(screen, s.game.TitleLogoImg, titleLogoOffsetY, 1)
 
-	titleMenuFace := s.game.FontFace(titleMenuFontSize)
-	startY := s.menuStartY()
-	drawTitleMenuOption := func(label string, y float64, selected bool) {
-		centerX := float64(gameWidth) / 2
-		col := uiColorText
+	face := s.game.FontFace(titleMenuFontSize)
+	for i, label := range titleMenuLabels {
+		y := titleMenuStartY + float64(i)*titleMenuStepY
+		selected := i == s.menuIndex
+		col := keyHintColor(selected, s.canChoose(i))
 		if selected {
-			col = uiColorSelect
-			labelW := text.Advance(label, titleMenuFace)
-			drawSelectCursor(screen, titleMenuFace, centerX-labelW/2-text.Advance("▶ ", titleMenuFace), y, col)
+			drawSelectCursor(screen, face, gameWidth/2-text.Advance(label, face)/2-text.Advance("▶ ", face), y, col)
 		}
-		drawTextAligned(screen, label, titleMenuFace, centerX, y, col, text.AlignCenter, text.AlignStart)
-	}
-
-	drawTitleMenuOption("はじめから", startY, s.menuIndex == 0)
-	drawTitleMenuOption("つづきから", startY+titleMenuStepY, s.hasSaveFile && s.menuIndex == 1)
-	drawTitleMenuOption("オプション", startY+titleMenuStepY*2, s.menuIndex == 2)
-	if s.hasExitOption() {
-		drawTitleMenuOption("ゲームを終了する", startY+titleMenuStepY*3, s.menuIndex == 3)
+		drawTextAligned(screen, label, face, gameWidth/2, y, col, text.AlignCenter, text.AlignStart)
 	}
 
 	if s.game.showInstallHint() {
-		drawTextAligned(screen, "ホーム画面に追加すると全画面で遊べます", s.game.FontFace(titleInstallHintFontSize), float64(gameWidth)/2, titleInstallHintY, uiColorDisabled, text.AlignCenter, text.AlignStart)
+		drawTextAligned(screen, "ホーム画面に追加すると全画面で遊べます", s.game.FontFace(titleInstallHintFontSize), gameWidth/2, titleInstallHintY, uiColorText, text.AlignCenter, text.AlignStart)
 	}
 
 	if s.confirmExit {
-		drawConfirmDialog(screen, s.game, "ゲームを終了しますか？", s.exitConfirmIdx, confirmImageOffsetX)
+		drawConfirmDialog(screen, s.game, "ゲームを終了しますか？", s.exitConfirmIdx)
 	}
 }
 
 type SaveData struct {
-	SlotID         int       `json:"slot_id"`
-	LocationName   string    `json:"location_name"`
-	CurrentMap     string    `json:"current_map"`
-	PlayerX        float64   `json:"player_x"`
-	PlayerY        float64   `json:"player_y"`
-	PlayerDir      int       `json:"player_dir"`
-	PlayerHP       [4]int    `json:"player_hp"`
-	PlayerMaxHP    [4]int    `json:"player_max_hp"`
-	PlayerMP       [4]int    `json:"player_mp"`
-	PlayerMaxMP    [4]int    `json:"player_max_mp"`
-	PlayerAtk      [4]int    `json:"player_atk"`
-	PlayerMagicAtk [4]int    `json:"player_magic_atk"`
-	PlayerDef      [4]int    `json:"player_def"`
-	PlayerMagicDef [4]int    `json:"player_magic_def"`
-	PlayerSpd      [4]int    `json:"player_spd"`
-	PlayerLuck     [4]int    `json:"player_luck"`
-	PlayerSP       [4]int    `json:"player_sp"`
-	PlayerSkillLv  [4][8]int `json:"player_skill_lv"`
+	// SlotID は使っていないが、消すと前に作ったオートセーブのチェックサムが合わなくなる。
+	SlotID         int               `json:"slot_id"`
+	LocationName   string            `json:"location_name"`
+	CurrentMap     string            `json:"current_map"`
+	PlayerX        float64           `json:"player_x"`
+	PlayerY        float64           `json:"player_y"`
+	PlayerDir      int               `json:"player_dir"`
+	PlayerHP       [partySize]int    `json:"player_hp"`
+	PlayerMaxHP    [partySize]int    `json:"player_max_hp"`
+	PlayerMP       [partySize]int    `json:"player_mp"`
+	PlayerMaxMP    [partySize]int    `json:"player_max_mp"`
+	PlayerAtk      [partySize]int    `json:"player_atk"`
+	PlayerMagicAtk [partySize]int    `json:"player_magic_atk"`
+	PlayerDef      [partySize]int    `json:"player_def"`
+	PlayerMagicDef [partySize]int    `json:"player_magic_def"`
+	PlayerSpd      [partySize]int    `json:"player_spd"`
+	PlayerLuck     [partySize]int    `json:"player_luck"`
+	PlayerSP       [partySize]int    `json:"player_sp"`
+	PlayerSkillLv  [partySize][8]int `json:"player_skill_lv"`
 	// PlayerSkillLvByName はスキル名→レベル。読み込み時はこちらを優先し、
 	// スキルの並び順が変わってもレベルがずれないようにする。
-	PlayerSkillLvByName [4]map[string]int `json:"player_skill_lv_by_name,omitempty"`
-	PlayerLv            [4]int            `json:"player_lv"`
-	PlayerEXP           [4]int            `json:"player_exp"`
-	PlayerNextEXP       [4]int            `json:"player_next_exp"`
-	BossDefeatedFlags   [4]bool           `json:"boss_defeated_flags"`
-	PlayTime            float64           `json:"play_time"`
-	SavedAt             string            `json:"saved_at"`
-	AutoSaveGeneration  uint64            `json:"auto_save_generation,omitempty"`
-	AutoSaveChecksum    string            `json:"auto_save_checksum,omitempty"`
+	PlayerSkillLvByName [partySize]map[string]int `json:"player_skill_lv_by_name,omitempty"`
+	PlayerLv            [partySize]int            `json:"player_lv"`
+	PlayerEXP           [partySize]int            `json:"player_exp"`
+	PlayerNextEXP       [partySize]int            `json:"player_next_exp"`
+	BossDefeatedFlags   [bossCount]bool           `json:"boss_defeated_flags"`
+	PlayTime            float64                   `json:"play_time"`
+	SavedAt             string                    `json:"saved_at"`
+	AutoSaveGeneration  uint64                    `json:"auto_save_generation,omitempty"`
+	AutoSaveChecksum    string                    `json:"auto_save_checksum,omitempty"`
 
 	Inventory                []InventorySlot       `json:"inventory"`
 	OpenedChests             map[string]bool       `json:"opened_chests"`
@@ -384,7 +344,7 @@ func loadAutoSave() (*SaveData, error) {
 func newestAutoSave(candidates []*SaveData) *SaveData {
 	var latest *SaveData
 	for _, candidate := range candidates {
-		if candidate != nil && (latest == nil || candidate.AutoSaveGeneration > latest.AutoSaveGeneration) {
+		if latest == nil || candidate.AutoSaveGeneration > latest.AutoSaveGeneration {
 			latest = candidate
 		}
 	}
@@ -440,10 +400,7 @@ func loadGameFile(path string) (*SaveData, error) {
 	}
 	if _, ok := raw["player_magic_atk"]; !ok {
 		for i := range partySize {
-			level := data.PlayerLv[i]
-			if level < 1 || level > len(PlayerStatsByLevel) {
-				level = 1
-			}
+			level := max(1, min(data.PlayerLv[i], len(PlayerStatsByLevel)))
 			st := PlayerStatsByLevel[level-1][i]
 			data.PlayerMagicAtk[i] = st.MagicAtk
 			data.PlayerDef[i] = st.PhysDef
@@ -452,67 +409,63 @@ func loadGameFile(path string) (*SaveData, error) {
 			data.PlayerLuck[i] = st.Luck
 		}
 	}
-	if _, ok := raw["player_skill_lv"]; !ok {
-		for i := range partySize {
-			for j := range len(data.PlayerSkillLv[i]) {
-				data.PlayerSkillLv[i][j] = 1
-			}
+	if _, ok := raw["player_skill_lv_by_name"]; !ok {
+		if _, ok := raw["player_skill_lv"]; ok {
+			// スキルを技表の順に並べ替える前のセーブは、古い並びの位置で持っている。
+			data.PlayerSkillLvByName = skillLevelsByName(data.PlayerSkillLv, legacySkillOrder)
 		}
 	}
-	if _, ok := raw["player_skill_lv_by_name"]; ok {
-		data.PlayerSkillLv = skillLevelsFromNames(data.PlayerSkillLvByName)
-	} else if _, ok := raw["player_skill_lv"]; ok {
-		// スキルを技表の順に並べ替える前のセーブは、古い並びの位置で持っている。
-		data.PlayerSkillLv = skillLevelsFromNames(skillLevelsByName(data.PlayerSkillLv, legacySkillOrderOf))
-	}
+	// 名前の無いスキルはレベル1になる。
+	data.PlayerSkillLv = skillLevelsFromNames(data.PlayerSkillLvByName)
 	migrateSaveMapPaths(&data)
+	if data.Keys == nil { // 鍵の宝箱ができる前のセーブ
+		data.Keys = map[string]int{}
+	}
 	return &data, nil
 }
 
-func LoadThumb(slot int) *ebiten.Image {
-	img, err := loadRuntimeImage(thumbFilePath(slot))
-	if err != nil {
-		return nil
-	}
-	return img
-}
-
+// loadThumb はセーブ枠の画像を読んで、assignに渡す(無ければブラウザ版では呼ばず、
+// ほかではnilを渡す)。
 func (g *Game) loadThumb(slot int, assign func(*ebiten.Image)) {
 	path := thumbFilePath(slot)
 	if isWebBuild {
-		// 空きスロットの画像は、セーブ画面を開いた時点ではまだ無いので読み込みに
-		// 失敗した印が残る。そのままだとセーブ後に画像ができても読み直されず、
-		// 手動セーブのスロットだけ画像が出なくなるので、読むたびに印を消す。
-		delete(g.asyncImageFailed, "runtime:"+path)
 		g.decodeRuntimeImageAsync(path, assign)
 		return
 	}
-	assign(LoadThumb(slot))
+	img, err := decodeRuntimeImage(path)
+	if err != nil {
+		assign(nil)
+		return
+	}
+	assign(ebiten.NewImageFromImage(img))
 }
 
+// resumeFrom は、セーブデータdの続きから始める。
+func (g *Game) resumeFrom(d *SaveData) {
+	g.Audio.PlaySEByKey("game_start")
+	g.applySaveData(d)
+	g.ChangeSceneAtLoadPoint(d.CurrentMap, func() Scene {
+		field, err := NewRoomScene(g, d.CurrentMap, d.PlayerX, d.PlayerY, d.spawnPoint, d.PlayerDir)
+		if err != nil {
+			g.Audio.PlaySEByKey("error")
+			return nil // 今の画面のままになる
+		}
+		return field
+	}, fadeTimeContinue)
+}
+
+// LoadSlotScene は、タイトル画面から開くロード画面。
 type LoadSlotScene struct {
-	game       *Game
-	backScene  Scene
-	slotIndex  int
-	slotScroll scrollView
-	slotData   [saveSlotCount]*SaveData
-	slotThumbs [saveSlotCount]*ebiten.Image
+	game      *Game
+	backScene Scene
+	slots     slotList
 }
 
 func NewLoadSlotScene(game *Game, backScene Scene) *LoadSlotScene {
-	s := &LoadSlotScene{
-		game:      game,
-		backScene: backScene,
-		slotIndex: 0,
-	}
-	loadSlots(game, &s.slotData, &s.slotThumbs)
-	for i := range saveSlotCount {
-		if s.slotData[i] != nil {
-			s.slotIndex = i
-			break
-		}
-	}
-	showSlotAtOnce(&s.slotScroll, s.slotIndex, false)
+	s := &LoadSlotScene{game: game, backScene: backScene}
+	s.slots.openFullScreen(game, false)
+	s.slots.index = max(slices.IndexFunc(s.slots.data[:], func(d *SaveData) bool { return d != nil }), 0)
+	s.slots.jumpToIndex()
 	return s
 }
 
@@ -521,38 +474,21 @@ func (s *LoadSlotScene) Update(dt float64) Scene {
 		s.game.Audio.PlaySEByKey("cancel")
 		return s.backScene
 	}
-	if updateSlotSelection(dt, s.game, &s.slotScroll, &s.slotIndex, slotCardStartX-80, slotCardStartY, 0, false) {
-		d := s.slotData[s.slotIndex]
-		if d == nil {
+	if s.slots.update(dt, s.game) {
+		if d := s.slots.selected(); d != nil {
+			s.game.resumeFrom(d)
+		} else {
 			s.game.Audio.PlaySEByKey("error")
-			return s
 		}
-		s.game.Audio.PlaySEByKey("game_start")
-		s.game.applySaveData(d)
-
-		s.game.ChangeSceneAtLoadPoint(d.CurrentMap, func() Scene {
-			field, err := NewRoomScene(s.game, d.CurrentMap, d.PlayerX, d.PlayerY, d.spawnPoint, d.PlayerDir)
-			if err != nil {
-				return nil
-			}
-			return field
-		}, fadeTimeContinue)
-		return s
 	}
-
 	return s
 }
 
 func (s *LoadSlotScene) Draw(screen *ebiten.Image) {
-	screen.Fill(titleBackgroundColor)
+	screen.Fill(uiColorBackdrop)
 	drawText(screen, "ロードメニュー", s.game.FontFace(titleMenuHeadingFontSize), titleMenuHeadingX, titleMenuHeadingY, uiColorText)
-	drawSlotList(screen, s.game, s.slotIndex, s.slotData, s.slotThumbs, s.slotScroll.offset, slotCardStartX-80, slotCardStartY, false)
+	s.slots.draw(screen, s.game)
 	drawBackButton(screen, s.game)
 
-	desc := menuCommandDescriptions["ロード"]
-	if desc != "" {
-		x := float64(gameWidth) - menuDescOffsetX
-		y := float64(gameHeight) - menuDescOffsetY
-		drawTextAligned(screen, desc, s.game.FontFace(14), x, y, uiColorText, text.AlignEnd, text.AlignStart)
-	}
+	drawTextAligned(screen, menuCommands[menuCmdLoad].description, s.game.FontFace(14), gameWidth-menuDescOffsetX, gameHeight-menuDescOffsetY, uiColorText, text.AlignEnd, text.AlignStart)
 }

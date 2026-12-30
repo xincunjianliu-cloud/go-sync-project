@@ -3,15 +3,15 @@ package main
 import (
 	"fmt"
 	"strconv"
-	"strings"
 )
 
 // Tiledの「クラス」(カスタムタイプ)でしかけを作れるようにする。
 //
 // オブジェクトのクラスに「宝箱」などを選ぶと、Tiledに「中身」などの欄が出て、
 // アイテムや敵は一覧から選べる。ゲームはマップを読んだときに、クラスと欄の
-// 値を従来の名札(type=event, text=event_chest_potion など)に読み替えるので、
-// ほかの処理は今までどおり動く。クラスを使わない従来の書き方もそのまま動く。
+// 値を、ゲームの中で使う名札(type=event, text=event_chest_potion など)に
+// 読み替える。名札はゲームの中だけのもので、Tiledに直接書いても読まない
+// (map_check.go がまちがいとして出す)。
 //
 // 欄の定義はここが元で、rpg.tiled-project はここから作る
 // (TestTiledProjectUpToDate。作り直し方はそのテストのエラーに出る)。
@@ -20,10 +20,9 @@ import (
 
 // 一覧(enum)で「選んでいない」を表す値。
 const (
-	enumUnset   = "(選んでください)"
-	enumNone    = "(なし)"
-	enumDefault = "(いつもの)"
-	enumKeep    = "(そのまま)"
+	enumUnset = "(選んでください)"
+	enumNone  = "(なし)"
+	enumKeep  = "(そのまま)"
 )
 
 // レイヤーのクラス名。働きのあるレイヤーは名前ではなくクラスで決める。
@@ -65,11 +64,12 @@ var bgmLabels = []struct{ Key, Label string }{
 
 var dirLabels = []string{"下", "左", "右", "上"}
 
-func storyField(v map[string]string, textKey string) string {
+// storyField は「会話」「イベント」の、「会話データ」か、無ければ「セリフ」。
+func storyField(v map[string]string) string {
 	if id := v["会話データ"]; id != "" && id != enumNone {
 		return storyTextPrefix + id
 	}
-	return v[textKey]
+	return v["セリフ"]
 }
 
 func setObjective(v map[string]string, set func(string, string)) {
@@ -128,7 +128,7 @@ var tiledClasses = []tiledClass{
 			{Name: "2回目からのセリフ", Type: "string", Default: "", Key: "repeattext"},
 		}, objectiveMembers...),
 		apply: func(v map[string]string, set func(string, string)) {
-			set("text", storyField(v, "セリフ"))
+			set("text", storyField(v))
 			setObjective(v, set)
 		}},
 	{Name: "宝箱", UseAs: "object", Color: "#ffe69138", Type: evTypeEvent,
@@ -167,7 +167,7 @@ var tiledClasses = []tiledClass{
 		Members: []classMember{{Name: "置き場の名前", Type: "string", Default: "", Key: "id"}}},
 	{Name: "ブロック扉", UseAs: "object", Color: "#ff783f04", Type: evTypeEvent, Text: evTextBlockDoor,
 		Members: []classMember{{Name: "置き場の名前", Type: "string", Default: "", Key: "spots"}}},
-	{Name: "イベント", UseAs: "object", Color: "#ff674ea7", Type: "trigger",
+	{Name: "イベント", UseAs: "object", Color: "#ff674ea7", Type: evTypeTrigger,
 		Members: append([]classMember{
 			{Name: "セリフ", Type: "string", Default: ""},
 			{Name: "会話データ", Type: "string", Enum: "会話", Default: enumNone},
@@ -175,26 +175,23 @@ var tiledClasses = []tiledClass{
 			{Name: "歩く道順", Type: "string", Default: "", Key: "route"},
 		}, objectiveMembers[:2]...),
 		apply: func(v map[string]string, set func(string, string)) {
-			set("text", storyField(v, "セリフ"))
+			set("text", storyField(v))
 			if b := v["ボス戦"]; b != "" && b != enumNone {
 				set("bossid", b)
 			}
-			if v["目的地の名前"] != "" {
-				set("objectiveid", v["目的地の名前"])
-				set("objectiveorder", v["目的地の順番"])
-			}
+			setObjective(v, set)
 		}},
-	{Name: "ボス", UseAs: "object", Color: "#ff990000", Type: "boss",
-		Members: []classMember{
+	{Name: "ボス", UseAs: "object", Color: "#ff990000", Type: evTypeBoss,
+		Members: append([]classMember{
 			{Name: "ボス番号", Type: "string", Enum: "ボス", Default: enumNone},
-			{Name: "目的地の名前", Type: "string", Default: "", Key: "objectiveid"},
-		},
+		}, objectiveMembers[:2]...),
 		apply: func(v map[string]string, set func(string, string)) {
 			if b := v["ボス番号"]; b != enumNone {
 				set("bossid", b)
 			}
+			setObjective(v, set)
 		}},
-	{Name: "敵が出る場所", UseAs: "object", Color: "#40ff0000", Type: "enemy",
+	{Name: "敵が出る場所", UseAs: "object", Color: "#40ff0000", Type: evTypeEnemy,
 		Members: []classMember{
 			{Name: "出る敵", Type: "string", Enum: "敵", Default: "", Key: "text"},
 			{Name: "一度に出る最大数", Type: "int", Default: 1, Key: "maxcount"},
@@ -203,20 +200,20 @@ var tiledClasses = []tiledClass{
 		apply: func(v map[string]string, set func(string, string)) {
 			set("rate", encounterRateFromLabel(v["出やすさ"]))
 		}},
-	{Name: "暗い場所", UseAs: "object", Color: "#80000000", Type: "darkness",
+	{Name: "暗い場所", UseAs: "object", Color: "#80000000", Type: evTypeDarkness,
 		Members: []classMember{{Name: "明るくするレバー", Type: "string", Default: "", Key: "lever"}}},
 
 	{Name: "マップ設定", UseAs: "map", Color: "#ff3d85c6",
 		Members: []classMember{
 			{Name: "地名", Type: "string", Default: "", Key: "displayname"},
 			{Name: "曲", Type: "string", Enum: "曲", Default: "フィールド1"},
-			{Name: "戦闘背景", Type: "string", Enum: "戦闘背景", Default: enumDefault},
+			{Name: "戦闘背景", Type: "string", Enum: "戦闘背景", Default: enumUnset},
 			{Name: "入ると全回復", Type: "bool", Default: false},
 			{Name: "ゲームの最初のマップ", Type: "bool", Default: false},
 		},
 		apply: func(v map[string]string, set func(string, string)) {
 			set("bgm", bgmKeyFromLabel(v["曲"]))
-			if bg := v["戦闘背景"]; bg != enumDefault {
+			if bg := v["戦闘背景"]; bg != enumUnset {
 				set("battlebg", bg)
 			}
 			if v["入ると全回復"] == "true" {
@@ -313,9 +310,6 @@ func bgmKeyFromLabel(label string) string {
 }
 
 func findTiledClass(name, useAs string) (tiledClass, bool) {
-	if name == "" {
-		return tiledClass{}, false
-	}
 	for _, c := range tiledClasses {
 		if c.Name == name && c.UseAs == useAs {
 			return c, true
@@ -324,23 +318,26 @@ func findTiledClass(name, useAs string) (tiledClass, bool) {
 	return tiledClass{}, false
 }
 
-// classProperties はクラスの欄の値を、従来の名札に読み替えた一覧を返す。
-// 欄でない名札(従来の書き方で直接付けたもの)はそのまま残す。
-// relTo はファイル欄(行き先マップ)の基準にするファイル。
-func classProperties(c tiledClass, props []TiledProperty, relTo string) []TiledProperty {
-	isMember := map[string]classMember{}
+// member は name という欄。無ければfalse。
+func (c tiledClass) member(name string) (classMember, bool) {
 	for _, m := range c.Members {
-		isMember[m.Name] = m
+		if m.Name == name {
+			return m, true
+		}
 	}
+	return classMember{}, false
+}
+
+// classProperties はクラスの欄の値を、ゲームの名札に読み替えた一覧を返す。
+// クラスに無い欄は読まない。relTo はファイル欄(行き先マップ)の基準にするファイル。
+func classProperties(c tiledClass, props []TiledProperty, relTo string) []TiledProperty {
 	v := map[string]string{}
 	for _, m := range c.Members {
 		v[m.Name] = fmt.Sprintf("%v", m.Default)
 	}
-	var out []TiledProperty
 	for _, p := range props {
-		m, ok := isMember[p.Name]
+		m, ok := c.member(p.Name)
 		if !ok {
-			out = append(out, p)
 			continue
 		}
 		s := fmt.Sprintf("%v", p.Value)
@@ -349,16 +346,11 @@ func classProperties(c tiledClass, props []TiledProperty, relTo string) []TiledP
 		}
 		v[p.Name] = s
 	}
-	have := map[string]bool{}
-	for _, p := range out {
-		have[strings.ToLower(p.Name)] = true
-	}
+	var out []TiledProperty
 	set := func(key, value string) {
-		if value == "" || have[key] {
-			return
+		if value != "" {
+			out = append(out, TiledProperty{Name: key, Value: value})
 		}
-		have[key] = true
-		out = append(out, TiledProperty{Name: key, Type: "string", Value: value})
 	}
 	set("type", c.Type)
 	set("text", c.Text)
@@ -373,22 +365,23 @@ func classProperties(c tiledClass, props []TiledProperty, relTo string) []TiledP
 	return out
 }
 
-// applyTiledClasses はマップの中のクラス付きのオブジェクト・レイヤーと、
-// マップ自体のクラスを、従来の名札に読み替える。loadTiledMapから呼ぶ。
+// applyTiledClasses はマップ・レイヤー・オブジェクトのクラスと欄を、ゲームの
+// 名札に読み替える。クラスの無いものには名札が付かない。loadTiledMapから呼ぶ。
 func applyTiledClasses(tmap *TiledMap, mapPath string) {
-	if c, ok := findTiledClass(tmap.Class, "map"); ok {
-		tmap.Properties = classProperties(c, tmap.Properties, mapPath)
+	tags := func(class, useAs string, props []TiledProperty) []TiledProperty {
+		c, ok := findTiledClass(class, useAs)
+		if !ok {
+			return nil
+		}
+		return classProperties(c, props, mapPath)
 	}
+	tmap.Properties = tags(tmap.Class, "map", tmap.Properties)
 	for li := range tmap.Layers {
 		layer := &tmap.Layers[li]
-		if c, ok := findTiledClass(layer.Class, "layer"); ok {
-			layer.Properties = classProperties(c, layer.Properties, mapPath)
-		}
+		layer.Properties = tags(layer.Class, "layer", layer.Properties)
 		for oi := range layer.Objects {
 			obj := &layer.Objects[oi]
-			if c, ok := findTiledClass(obj.Class, "object"); ok {
-				obj.Properties = classProperties(c, obj.Properties, mapPath)
-			}
+			obj.Properties = tags(obj.Class, "object", obj.Properties)
 		}
 	}
 }

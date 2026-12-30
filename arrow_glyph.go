@@ -111,40 +111,21 @@ const triSuperSample = 4
 
 // triangleLit reports whether local point (fx, fy) inside a w×h box falls
 // inside the triangle for rune r: a flat base on the side opposite the
-// direction r points, tapering to a single point in that direction.
+// direction r points, tapering to a single point in that direction. "◀" is
+// not handled here: Glyph mirrors "▶" instead.
 func triangleLit(r rune, fx, fy, w, h float64) bool {
 	switch r {
-	case rightTriangleRune:
-		d := math.Abs(fy-h/2) / (h / 2)
-		if d > 1 {
-			d = 1
-		}
-		return fx <= w*(1-d)
-	case leftTriangleRune:
-		d := math.Abs(fy-h/2) / (h / 2)
-		if d > 1 {
-			d = 1
-		}
-		return fx >= w*d
 	case downTriangleRune:
-		d := math.Abs(fx-w/2) / (w / 2)
-		if d > 1 {
-			d = 1
-		}
-		return fy <= h*(1-d)
+		return fy <= h*(1-min(math.Abs(fx-w/2)/(w/2), 1))
 	case upTriangleRune:
-		d := math.Abs(fx-w/2) / (w / 2)
-		if d > 1 {
-			d = 1
-		}
-		return fy >= h*d
+		return fy >= h*min(math.Abs(fx-w/2)/(w/2), 1)
 	}
-	return false
+	return fx <= w*(1-min(math.Abs(fy-h/2)/(h/2), 1))
 }
 
 // Glyph rasterizes an antialiased "play button" triangle: pointing right for
-// rightTriangleRune, mirrored for leftTriangleRune, and pointing down for
-// downTriangleRune.
+// rightTriangleRune, mirrored for leftTriangleRune, and pointing down/up for
+// downTriangleRune/upTriangleRune.
 func (f *triangleGlyphFace) Glyph(dot fixed.Point26_6, r rune) (image.Rectangle, image.Image, image.Point, fixed.Int26_6, bool) {
 	if !f.isTriangle(r) {
 		return image.Rectangle{}, nil, image.Point{}, 0, false

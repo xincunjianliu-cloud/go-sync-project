@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -28,6 +29,8 @@ const (
 	// 「敵が出る場所」の「出やすさ」を選ばなかったときの値(%)。
 	encounterRateDefault = 100
 	encounterRateMax     = 1000
+	// 敵に出会うかどうかを決める間隔(歩いた長さ)。
+	encounterCheckDistance = 32.0
 
 	encounterEffectDuration = 0.5
 	encounterEffectZoomEnd  = 2.4
@@ -86,7 +89,7 @@ func (m TiledMap) mapDisplayName() (string, bool) { return m.stringProp("display
 // areaName はマップの地名。地名が無ければマップのファイル名で代える。
 // 同じ地名のマップは同じ場所(ダンジョンの階など)とみなす。
 func areaName(m TiledMap, mapPath string) string {
-	if name, ok := m.mapDisplayName(); ok && name != "" {
+	if name, ok := m.mapDisplayName(); ok {
 		return name
 	}
 	return mapPath
@@ -95,15 +98,7 @@ func areaName(m TiledMap, mapPath string) string {
 // mapAutoHeal はマップ全体のカスタムプロパティ"autoheal"(bool)の値を返す。
 // trueにすると、ちがう地名の場所からこのマップに入ったときにパーティが
 // 全回復する(ダンジョンの入り口などに使う想定。newRoomScene)。省略時はfalse。
-func (m TiledMap) mapAutoHeal() bool {
-	for _, p := range m.Properties {
-		if strings.EqualFold(p.Name, "autoheal") {
-			b, _ := propBool(p.Value)
-			return b
-		}
-	}
-	return false
-}
+func (m TiledMap) mapAutoHeal() bool { return hasFlag(m.Properties, "autoheal") }
 
 var tilesetImageCache = map[string]*ebiten.Image{}
 
@@ -136,6 +131,9 @@ type TiledLayer struct {
 	Opacity *float64 `json:"opacity"`
 	// Class はレイヤーのクラス(レバーで出るレイヤー)。
 	Class string `json:"class"`
+	// depthBase は前後が入れ替わるレイヤーの、マスごとの足もとの行(field_depth_layer.go)。
+	// loadTiledMapが埋める。
+	depthBase []int
 	// Layers はグループレイヤー(Tiledのフォルダ)の中身。読み込み時に
 	// flattenLayerGroups で平らに並べ直すので、ゲームの処理では空。
 	Layers []TiledLayer `json:"layers"`
@@ -145,16 +143,6 @@ type TiledLayer struct {
 // 1列に並べ直す。グループを非表示にすると中も非表示、不透明度は掛け合わせる
 // (Tiledの見た目と同じ)。
 func flattenLayerGroups(layers []TiledLayer) []TiledLayer {
-	hasGroup := false
-	for _, l := range layers {
-		if l.Type == "group" {
-			hasGroup = true
-			break
-		}
-	}
-	if !hasGroup {
-		return layers
-	}
 	var out []TiledLayer
 	for _, l := range layers {
 		if l.Type != "group" {
@@ -201,7 +189,7 @@ type TiledObject struct {
 	Polygon    []TiledPoint    `json:"polygon"`
 	Properties []TiledProperty `json:"properties"`
 	// Class はTiledのオブジェクトのクラス(宝箱・ドアなど)。JSONでは"type"に
-	// 入る。読み込み時に従来の名札に読み替える(tiled_classes.go)。
+	// 入る。読み込み時にゲームの名札に読み替える(tiled_classes.go)。
 	Class string `json:"type"`
 
 	// props はPropertiesをobjPropsの形に直したもの。loadTiledMapが埋める。
@@ -215,7 +203,6 @@ type TiledPoint struct {
 
 type TiledProperty struct {
 	Name  string `json:"name"`
-	Type  string `json:"type"`
 	Value any    `json:"value"`
 }
 
@@ -232,50 +219,42 @@ func objProps(obj TiledObject) map[string]string {
 	return m
 }
 
-// objPropInt と propBool は、Tiledで種類をstringのまま数字や"true"を
-// 書いた場合も受け付ける(名札を足したときの既定がstringのため)。
+// objPropInt は名札の数字を返す。名札が無いか、数字でなければfalse。
 func objPropInt(obj TiledObject, name string) (int, bool) {
-	name = strings.ToLower(name)
-	for _, p := range obj.Properties {
-		if strings.ToLower(p.Name) == name {
-			return propInt(p.Value)
-		}
-	}
-	return 0, false
+	return propInt(objProps(obj)[name])
 }
 
-func propInt(v any) (int, bool) {
-	switch v := v.(type) {
-	case float64:
-		return int(v), true
-	case string:
-		if n, err := strconv.Atoi(strings.TrimSpace(v)); err == nil {
-			return n, true
-		}
-	}
-	return 0, false
+// propInt は名札の値(いつも文字列。tiled_classes.go が読み替える)を数字にする。
+func propInt(v string) (int, bool) {
+	n, err := strconv.Atoi(strings.TrimSpace(v))
+	return n, err == nil
 }
 
-func propBool(v any) (bool, bool) {
+// propBool は、名札の"true"か、タイルセットのチェックの欄(bool)を読む。
+func propBool(v any) bool {
 	switch v := v.(type) {
 	case bool:
-		return v, true
+		return v
 	case string:
-		switch strings.ToLower(strings.TrimSpace(v)) {
-		case "true":
-			return true, true
-		case "false":
-			return false, true
-		}
+		return strings.EqualFold(strings.TrimSpace(v), "true")
 	}
-	return false, false
+	return false
 }
 
-func objContains(obj TiledObject, x, y float64) bool {
-	return x >= obj.X && x <= obj.X+obj.Width && y >= obj.Y && y <= obj.Y+obj.Height
+// hasFlag は、propsの中に、trueになっている名札keyがあるか。
+func hasFlag(props []TiledProperty, key string) bool {
+	return slices.ContainsFunc(props, func(p TiledProperty) bool {
+		return strings.EqualFold(p.Name, key) && propBool(p.Value)
+	})
 }
 
-func objContainsMargin(obj TiledObject, x, y, margin float64) bool {
+// feetX は主人公の足もとの真ん中(絵の真ん中)の横の位置。pxはそこよりFootOffsetXだけ左。
+func (s *FieldScene) feetX() float64 { return s.px + s.playerCfg.Draw.FootOffsetX }
+
+// feetIn は、主人公の足もとがobjの四角か、そのまわりmarginの中にあるか。会話・ドア・
+// 鍵の壁・ブロック・暗い場所・敵が出る場所は、これで決める。
+func (s *FieldScene) feetIn(obj TiledObject, margin float64) bool {
+	x, y := s.feetX(), s.py
 	return x >= obj.X-margin && x <= obj.X+obj.Width+margin &&
 		y >= obj.Y-margin && y <= obj.Y+obj.Height+margin
 }
@@ -291,7 +270,7 @@ func dialoguePagesFromText(text string) []EventCommand {
 
 // resolveEventDialogue は会話イベントの表示内容を解決する。seenがtrue
 // (=このオブジェクトと過去に一度会話済み)の場合、まず個別に用意された
-// 2回目以降用のセリフ(event_story_系なら"<id>_repeat"、直書きテキスト系なら
+// 2回目以降用のセリフ(event_story_系なら同じidの"repeat"、直書きテキスト系なら
 // repeatText プロパティ)を探し、無ければ通常時のセリフにフォールバックする。
 func resolveEventDialogue(text string, repeatText string, seen bool) BossDialogue {
 	if id, ok := strings.CutPrefix(text, storyTextPrefix); ok {
@@ -306,8 +285,20 @@ func resolveEventDialogue(text string, repeatText string, seen bool) BossDialogu
 	return BossDialogue{Commands: dialoguePagesFromText(text), SpeechBubble: true}
 }
 
+// bossIntroDialogue は、ボスの前に出る会話。最後にボス戦が始まる。
+func bossIntroDialogue(bossID int) BossDialogue {
+	bd := bossBattleDialogues[bossID]
+	bd.Commands = append(bd.Commands, EventCommand{
+		Speaker: systemSpeaker,
+		Text:    fmt.Sprintf("%sboss_%d", cmdStartBattlePrefix, bossID),
+	})
+	return bd
+}
+
+// applyDialogue は次に始める会話をbdにする。始めるのはbeginMessage。
 func (s *FieldScene) applyDialogue(bd BossDialogue) {
 	s.msgTexts = bd.Commands
+	s.msgIndex = 0
 	s.msg.SpeakerSides = bd.SpeakerSides
 	s.msgBackground = bd.Background
 	s.msgBGM = ""
@@ -315,20 +306,10 @@ func (s *FieldScene) applyDialogue(bd BossDialogue) {
 	s.game.prefetchDialogueAssets(bd)
 }
 
-func (s *FieldScene) applyCutsceneMessage() {
-	if s.cutsceneHasBossID {
-		bd := GetEventCommands(s.cutsceneMessage, s.game)
-		bossType := strings.TrimPrefix(s.cutsceneMessage, "event_")
-		bd.Commands = append(bd.Commands, EventCommand{
-			Speaker: systemSpeaker,
-			Text:    cmdStartBattlePrefix + bossType,
-		})
-		s.applyDialogue(bd)
-		return
-	}
-	// トリガー型の演出は一度発火したら二度と発火しない(呼び出し元でSeenEvents
-	// により再発火自体をブロックしている)ので、2回目以降セリフの分岐は不要。
-	s.applyDialogue(resolveEventDialogue(s.cutsceneMessage, "", false))
+// startDialogue は会話bdをすぐに始める。
+func (s *FieldScene) startDialogue(bd BossDialogue) {
+	s.applyDialogue(bd)
+	s.beginMessage()
 }
 
 // イベントの暗転の長さ(秒)と速さ(1秒あたりの濃さ)。
@@ -336,12 +317,18 @@ const (
 	cseFadeOutDelay = 0.3
 	cseDarkDuration = 1.0
 	cseFadeSpeed    = 1.0 / 0.4
+
+	cutsceneWalkSpeed = 100.0 // 決まった道を歩く速さ(1秒あたり)
 )
 
-type EnemyField struct {
-	x, y float64
-	Type string
-}
+// イベントの暗転の段階(cseFadeMode)。
+const (
+	cseFadeNone     = iota
+	cseFadeWait     // 歩いている(まだ暗くしない)
+	cseFadeDarken   // 暗くなっていく
+	cseFadeHold     // 真っ暗で待つ
+	cseFadeBrighten // 明るくなっていく
+)
 
 type MoveStep struct {
 	Dir  int
@@ -363,12 +350,10 @@ type CollisionPolygon struct {
 }
 
 type FieldScene struct {
-	game    *Game
-	tileMap TiledMap
-	// depthBaseCache は前後が入れ替わるレイヤーの足もとの行(field_depth_layer.go)。
-	depthBaseCache map[int][]int
-	// tileImgs はGID(反転フラグを除く)ごとのタイル画像。使われていないGIDはnil。
-	tileImgs []*ebiten.Image
+	game      *Game
+	tileMap   TiledMap
+	tiles     []mapTile // GID(反転フラグを除く)ごとのタイルの絵
+	tileBatch tileBatch
 	// tileAnimMs はタイルアニメーションの時計(ミリ秒)。
 	tileAnimMs        float64
 	collisions        []CollisionRect
@@ -379,7 +364,6 @@ type FieldScene struct {
 	px, py            float64
 	dir               int
 	animCount         int
-	enemies           []*EnemyField
 	currentMap        string
 	mapBGM            string
 	msgBackground     string
@@ -394,6 +378,7 @@ type FieldScene struct {
 	autoMode          bool
 	autoWaitElapsed   float64
 	titleCallElapsed  float64 // 章のタイトルコールを出してからの秒数(field_title_call.go)
+	titleCallNext     int     // タイトルコールの後に続く行(曲・背景の切り替えの後ろ)
 	waitElapsed       float64 // 会話の「間」に入ってからの秒数(field_wait.go)
 	msgLog            []EventCommand
 	isLogActive       bool
@@ -411,10 +396,7 @@ type FieldScene struct {
 	pendingBattleStart       func()
 	autoSaveThumbPending     bool
 	isCutscene               bool
-	cutsceneMessage          string
-	cutsceneHasBossID        bool
 	cutsceneRoute            []MoveStep
-	routeIndex               int
 	currentStepDist          float64
 	justDefeatedBoss         int
 	msg                      MessageSystem
@@ -426,24 +408,18 @@ type FieldScene struct {
 	skillUpgradeTutorialOverlay  *ebiten.Image
 
 	// skillUpgradeTutorialMockBattle is the throwaway BattleScene the level-
-	// switch page (drawBattleLevelSwitchMockup) reuses across frames so its
-	// drawSkillSubMenu's own scratch buffer (skillSubMenuImg) isn't
-	// reallocated - a fresh GPU texture - every single Draw call.
+	// switch page (drawBattleLevelSwitchMockup) reuses across frames.
 	skillUpgradeTutorialMockBattle *BattleScene
 
-	touchStickActive   bool
-	touchStickDX       float64
-	touchStickDY       float64
-	touchStickOriginX  float64
-	touchStickOriginY  float64
-	touchStickTouchID  ebiten.TouchID
-	touchStickUseMouse bool
-	isDashingNow       bool
-	dashSEPlayed       bool
-	dashIdleTime       float64 // ダッシュしていない時間（秒）。短い途切れでは効果音を鳴らし直さない
+	stickPointer     *pointer   // スティックを動かしている指。触っていなければnil
+	stickOrigin      touchPoint // スティックの台の真ん中
+	stickDX, stickDY float64    // 台の真ん中からの倒し方
+	isDashingNow     bool
+	dashSEPlayed     bool
+	dashIdleTime     float64 // ダッシュしていない時間（秒）。短い途切れでは効果音を鳴らし直さない
 
 	cseFadeAlpha float64
-	cseFadeMode  int
+	cseFadeMode  int // cseFadeNone など
 
 	cseElapsed     float64
 	cseDarkElapsed float64
@@ -452,8 +428,7 @@ type FieldScene struct {
 	itemGetName           string
 	itemGetSubLabel       string
 	itemGetPlainMessage   bool
-	itemGetAutoCloseOnly  bool
-	itemGetAutoCloseTimer float64
+	itemGetAutoCloseTimer float64 // 0より大きければ、この秒数がたつまで閉じない
 
 	wallFadeActive bool
 	wallFadeKey    string
@@ -461,13 +436,10 @@ type FieldScene struct {
 	wallAnimTick   int
 
 	isDarknessActive bool
-	darknessRadius   float64
 	darknessOverlay  *ebiten.Image
 
-	onDarkCallback         func()
-	onFadeCompleteCallback func()
-	nearExamineEvent       bool
-	nearDoorEvent          bool
+	nearExamineEvent bool
+	nearDoorEvent    bool
 	// nearLockedRooftopDoor はカギがそろう前の屋上のドアの前にいる(rooftop_key.go)。
 	nearLockedRooftopDoor bool
 	// pendingRooftopKey はボスの撃破後の会話が終わったら屋上のカギを見せる。
@@ -476,18 +448,14 @@ type FieldScene struct {
 	// preparedDoorMap は近づいたドアの行き先として準備(prepareMap)を始めたマップ。
 	preparedDoorMap  string
 	pendingDoorPoint string
-	pendingDoorX     float64
-	pendingDoorY     float64
-	pendingDoorDir   int
 
 	objectiveDoorX   float64
 	objectiveDoorY   float64
 	hasObjectiveDoor bool
 
-	blocks         []*FieldBlock
-	isPushingBlock bool
-	pushingBlockID string
-	nearBlockID    string
+	blocks       []*FieldBlock
+	pushingBlock *FieldBlock // 今押しているブロック。押していなければnil
+	nearBlock    *FieldBlock // すぐそばの、押せるブロック
 
 	blockStepActive   bool
 	blockStepElapsed  float64
@@ -500,11 +468,9 @@ type FieldScene struct {
 	blockStepTargetBX float64
 	blockStepTargetBY float64
 
-	screenShakeX      float64
-	screenShakeY      float64
-	screenShakeTimer  float64
-	screenShakeMaxDur float64
-	screenShakePower  float64
+	screenShakeX     float64
+	screenShakeY     float64
+	screenShakeTimer float64
 
 	mapNameBannerActive  bool
 	mapNameBannerText    string
@@ -517,8 +483,9 @@ func NewRoomScene(game *Game, mapPath string, startX, startY float64, targetSpaw
 
 // NewRoomSceneAfterBattle は戦闘からフィールドへ戻るときに使う。マップに
 // 「入った」わけではないので、地名の表示と自動回復(autoheal)はしない。
-func NewRoomSceneAfterBattle(game *Game, mapPath string, x, y float64, dir int) (*FieldScene, error) {
-	return newRoomScene(game, mapPath, x, y, "", dir, true)
+func NewRoomSceneAfterBattle(game *Game, mapPath string, x, y float64, dir int) *FieldScene {
+	scene, _ := newRoomScene(game, mapPath, x, y, "", dir, true)
+	return scene
 }
 
 // mapCollisions は、通れないレイヤーの四角・多角形と、宝箱・レバーの四角(通れない)。
@@ -568,7 +535,7 @@ func newRoomScene(game *Game, mapPath string, startX, startY float64, targetSpaw
 		return nil, err
 	}
 
-	var roomEnemies []*EnemyField
+	var blocks []*FieldBlock
 	spawnX, spawnY := startX, startY
 	spawnDir := startDir
 	spawnFound := false
@@ -584,19 +551,6 @@ func newRoomScene(game *Game, mapPath string, startX, startY float64, targetSpaw
 			continue
 		}
 
-		if bossID, ok := objPropInt(obj, "bossid"); ok && p["type"] == evTypeBoss && !isBossDefeated(game, bossID) {
-			roomEnemies = append(roomEnemies, &EnemyField{
-				x:    obj.X,
-				y:    obj.Y,
-				Type: fmt.Sprintf("boss_%d", bossID),
-			})
-		}
-	}
-
-	collisionRects, collisionPolygons := mapCollisions(tmap)
-
-	var blocks []*FieldBlock
-	for obj, p := range eventObjects(tmap.Layers) {
 		if isBlockObj(p) && p["id"] != "" {
 			bx, by := obj.X, obj.Y
 			if pos, ok := game.BlockPositions[blockKey(mapPath, p["id"])]; ok {
@@ -607,44 +561,38 @@ func newRoomScene(game *Game, mapPath string, startX, startY float64, targetSpaw
 	}
 
 	if targetSpawnName != "" && !spawnFound {
-		spawnX = 190
-		spawnY = 320
+		return nil, fmt.Errorf("着地点 %q が %s にありません", targetSpawnName, mapPath)
 	}
 
-	tileImgs, err := buildMapTileImages(tmap)
+	collisionRects, collisionPolygons := mapCollisions(tmap)
+
+	tiles, err := buildMapTiles(tmap)
 	if err != nil {
 		return nil, fmt.Errorf("タイルセット画像の読み込みに失敗しました(%s): %w", mapPath, err)
 	}
 
-	playerCfg, playerSheet, err := LoadFieldPlayerConfig(fieldPlayerConfigPath)
+	playerCfg, err := loadFieldPlayerConfig()
 	if err != nil {
 		return nil, err
 	}
-	game.SpriteSheet = playerSheet
 
 	scene := &FieldScene{
 		game:              game,
 		tileMap:           tmap,
-		tileImgs:          tileImgs,
+		tiles:             tiles,
 		playerCfg:         playerCfg,
 		px:                spawnX,
 		py:                spawnY,
 		dir:               spawnDir,
-		enemies:           roomEnemies,
 		currentMap:        mapPath,
 		safetyDistance:    64.0,
 		autoSaveElapsed:   autoSaveIntervalSeconds,
 		collisions:        collisionRects,
 		collisionPolygons: collisionPolygons,
-		touchStickTouchID: touchStickNoTouch,
-		touchStickOriginX: touchPadCenterX,
-		touchStickOriginY: touchPadCenterY,
 		blocks:            blocks,
 	}
 
-	scene.msg.WindowImg = game.WindowImg
-
-	scene.mapBGM, _ = mapBGMPath(tmap)
+	scene.mapBGM = mapBGMPath(tmap)
 	game.prefetchAroundMap(mapPath, tmap)
 
 	// 地名の表示と入ると全回復は、ちがう地名の場所から入ったときだけ
@@ -658,10 +606,7 @@ func newRoomScene(game *Game, mapPath string, startX, startY float64, targetSpaw
 	}
 
 	if tmap.mapAutoHeal() && newArea {
-		scene.healParty()
-		if game.SeenAutoHealMapIntro == nil {
-			game.SeenAutoHealMapIntro = make(map[string]bool)
-		}
+		game.PlayerHP, game.PlayerMP = game.PlayerMaxHP, game.PlayerMaxMP
 		if !game.SeenAutoHealMapIntro[area] {
 			game.SeenAutoHealMapIntro[area] = true
 			scene.pendingAutoHealMessage = autoHealIntroMessage(tmap)
@@ -675,17 +620,15 @@ func newRoomScene(game *Game, mapPath string, startX, startY float64, targetSpaw
 // desiredBGM はシーン切り替えの画面フェードと同じ長さでマップBGMを
 // フェードインさせる。ドア移動のような短い暗転(0.3秒)なら曲もさっと
 // 切り替わり、タイトルからのニューゲーム(1.5秒)ならゆっくり立ち上がる。
-func (s *FieldScene) desiredBGM(transitionDuration float64) (string, float64, bool) {
-	return s.currentBGM(), transitionDuration, false
+func (s *FieldScene) desiredBGM(transitionDuration float64) (string, float64) {
+	return s.currentBGM(), transitionDuration
 }
-
-var globalActiveFieldInstanceForSave *FieldScene
 
 // autoHealIntroMessage は入ると全回復のマップに初めて入ったときの案内。
 // 地名が無いマップは「ここ」と言う。
 func autoHealIntroMessage(tmap TiledMap) string {
 	name, ok := tmap.mapDisplayName()
-	if !ok || name == "" {
+	if !ok {
 		name = "ここ"
 	}
 	return name + "に入ると自動的に回復します"
@@ -700,22 +643,14 @@ const (
 	mapNameBannerFadeDuration = 0.8
 )
 
-// locationNameFromMap はセーブデータに記録する地名を返す。マップ全体の
-// カスタムプロパティ"displayname"があればそれを使い、無ければマップの
-// パスをそのまま表示名として使う。
-func locationNameFromMap(mapPath string) string {
-	tmap, err := loadTiledMap(mapPath)
-	if err != nil {
-		return mapPath
-	}
-	if name, ok := tmap.mapDisplayName(); ok {
-		return name
-	}
-	return mapPath
+// standingBoss は、しかけpが、マップに立っている(まだ倒していない)ボスなら、その番号を返す。
+func (g *Game) standingBoss(p map[string]string) (bossID int, ok bool) {
+	bossID, ok = propInt(p["bossid"])
+	return bossID, ok && p["type"] == evTypeBoss && bossID >= 1 && bossID <= bossCount && !isBossDefeated(g, bossID)
 }
 
 func isBossDefeated(g *Game, bossID int) bool {
-	if bossID < 1 || bossID > 4 {
+	if bossID < 1 || bossID > bossCount {
 		return false
 	}
 	return g.BossDefeatedFlags[bossID-1]
@@ -723,27 +658,39 @@ func isBossDefeated(g *Game, bossID int) bool {
 
 func bossIndexFromEnemyType(enemyType string) (int, bool) {
 	numStr, ok := strings.CutPrefix(enemyType, "boss_")
+	if !ok {
+		return -1, false
+	}
 	bossNum, err := strconv.Atoi(numStr)
-	if !ok || err != nil || bossNum < 1 || bossNum > 4 {
+	if err != nil || bossNum < 1 || bossNum > bossCount {
 		return -1, false
 	}
 	return bossNum - 1, true
 }
 
-func SaveGame(slot int, mapPath string, x, y float64, hp [4]int) error {
-	if globalActiveFieldInstanceForSave == nil || globalActiveFieldInstanceForSave.game == nil {
-		return fmt.Errorf("game instance not found")
+// saveToSlot は、画面で選んだ枠に手動でセーブして、結果の音を鳴らす。
+func (s *FieldScene) saveToSlot(slot int) error {
+	err := s.save(slot)
+	s.game.saveThumbToFile(slot)
+	if err != nil {
+		s.game.Audio.PlaySEByKey("error")
+	} else {
+		s.game.Audio.PlaySEByKey("save_done")
 	}
-	g := globalActiveFieldInstanceForSave.game
+	return err
+}
 
+// save は今の状態をセーブスロットslotに書く。0はオートセーブ。
+func (s *FieldScene) save(slot int) error {
+	g := s.game
 	data := SaveData{
 		SlotID:                   slot,
-		LocationName:             locationNameFromMap(mapPath),
-		CurrentMap:               mapPath,
-		PlayerX:                  x,
-		PlayerY:                  y,
-		PlayerDir:                globalActiveFieldInstanceForSave.dir,
-		PlayerHP:                 hp,
+		LocationName:             areaName(s.tileMap, s.currentMap),
+		CurrentMap:               s.currentMap,
+		PlayerX:                  s.px,
+		PlayerY:                  s.py,
+		PlayerDir:                s.dir,
+		PlayerHP:                 g.PlayerHP,
 		PlayerMaxHP:              g.PlayerMaxHP,
 		PlayerMP:                 g.PlayerMP,
 		PlayerMaxMP:              g.PlayerMaxMP,
@@ -755,7 +702,7 @@ func SaveGame(slot int, mapPath string, x, y float64, hp [4]int) error {
 		PlayerLuck:               g.PlayerLuck,
 		PlayerSP:                 g.PlayerSP,
 		PlayerSkillLv:            g.PlayerSkillLv,
-		PlayerSkillLvByName:      skillLevelsByName(g.PlayerSkillLv, currentSkillOrder),
+		PlayerSkillLvByName:      skillLevelsByName(g.PlayerSkillLv, currentSkillOrder()),
 		BossDefeatedFlags:        g.BossDefeatedFlags,
 		PlayerLv:                 g.PlayerLv,
 		PlayerEXP:                g.PlayerEXP,
@@ -776,92 +723,55 @@ func SaveGame(slot int, mapPath string, x, y float64, hp [4]int) error {
 		UnlockedBlockDoors:       g.UnlockedBlockDoors,
 	}
 
-	path := saveFilePath(slot)
 	if slot == 0 {
-		if latest, err := LoadGame(0); err == nil {
-			if latest.AutoSaveGeneration == ^uint64(0) {
-				return fmt.Errorf("auto save generation exhausted")
-			}
-			data.AutoSaveGeneration = latest.AutoSaveGeneration + 1
-		} else {
-			data.AutoSaveGeneration = 1
-		}
+		return writeAutoSave(data)
 	}
-	var file []byte
-	var err error
-	if slot == 0 {
-		file, err = marshalAutoSaveData(data)
-		if err != nil {
-			return err
-		}
-		path = autoSaveBackupPath(data.AutoSaveGeneration)
-	} else {
-		file, err = json.MarshalIndent(data, "", "  ")
-		if err != nil {
-			return err
-		}
+	file, err := json.MarshalIndent(data, "", "  ")
+	if err != nil {
+		return err
 	}
+	return writeRuntimeFileAtomic(saveFilePath(slot), file)
+}
+
+// writeAutoSave はオートセーブを、前の物を残したまま次の番号のファイルに書いて、
+// 正しく読めるか確かめる。
+func writeAutoSave(data SaveData) error {
+	data.AutoSaveGeneration = 1
+	if latest, err := LoadGame(0); err == nil {
+		data.AutoSaveGeneration = latest.AutoSaveGeneration + 1
+	}
+	file, err := marshalAutoSaveData(data)
+	if err != nil {
+		return err
+	}
+	path := autoSaveBackupPath(data.AutoSaveGeneration)
 	if err := writeRuntimeFileAtomic(path, file); err != nil {
 		return err
 	}
-	if slot == 0 {
-		saved, err := loadGameFile(path)
-		if err != nil {
-			return fmt.Errorf("verify auto save: %w", err)
-		}
-		if saved.AutoSaveGeneration != data.AutoSaveGeneration {
-			return fmt.Errorf("verify auto save: generation mismatch")
-		}
+	saved, err := loadGameFile(path)
+	if err != nil {
+		return fmt.Errorf("verify auto save: %w", err)
+	}
+	if saved.AutoSaveGeneration != data.AutoSaveGeneration {
+		return fmt.Errorf("verify auto save: generation mismatch")
 	}
 	return nil
 }
 
 func (s *FieldScene) cameraPosition() (camX, camY float64) {
 	anchorX, anchorY := s.playerCfg.CameraAnchorAt(s.px, s.py)
-
-	camX = float64(gameWidth)/2 - anchorX
-	camY = float64(gameHeight)/2 - anchorY
-
-	mapPxW := float64(s.tileMap.Width * s.tileMap.TileWidth)
-	mapPxH := float64(s.tileMap.Height * s.tileMap.TileHeight)
-
-	if mapPxW > float64(gameWidth) {
-		minCamX := float64(gameWidth) - mapPxW
-		maxCamX := 0.0
-		if camX > maxCamX {
-			camX = maxCamX
-		}
-		if camX < minCamX {
-			camX = minCamX
-		}
-	} else {
-		camX = (float64(gameWidth) - mapPxW) / 2
-	}
-
-	if mapPxH > float64(gameHeight) {
-		minCamY := float64(gameHeight) - mapPxH
-		maxCamY := 0.0
-		if camY > maxCamY {
-			camY = maxCamY
-		}
-		if camY < minCamY {
-			camY = minCamY
-		}
-	} else {
-		camY = (float64(gameHeight) - mapPxH) / 2
-	}
-
-	camX = math.Floor(camX + 0.5)
-	camY = math.Floor(camY + 0.5)
-
-	return camX, camY
+	return cameraAxis(anchorX, gameWidth, float64(s.tileMap.Width*s.tileMap.TileWidth)),
+		cameraAxis(anchorY, gameHeight, float64(s.tileMap.Height*s.tileMap.TileHeight))
 }
 
-func (s *FieldScene) healParty() {
-	for i := range 4 {
-		s.game.PlayerHP[i] = s.game.PlayerMaxHP[i]
-		s.game.PlayerMP[i] = s.game.PlayerMaxMP[i]
+// cameraAxis は縦か横の、マップを描く位置。anchorを画面の真ん中に映すが、マップの
+// 外は映さない。画面より小さいマップは真ん中に置く。
+func cameraAxis(anchor, viewSize, mapSize float64) float64 {
+	pos := (viewSize - mapSize) / 2
+	if mapSize > viewSize {
+		pos = max(viewSize-mapSize, min(viewSize/2-anchor, 0))
 	}
+	return math.Floor(pos + 0.5)
 }
 
 // chestKey はマップ内のオブジェクト1つを一意に識別するキーを返す。
@@ -878,9 +788,6 @@ func chestKey(mapPath string, obj TiledObject) string {
 
 // markChestOpened は宝箱を開けたことにする。もう開いていればfalse。
 func (s *FieldScene) markChestOpened(obj TiledObject) bool {
-	if s.game.OpenedChests == nil {
-		s.game.OpenedChests = make(map[string]bool)
-	}
 	key := chestKey(s.currentMap, obj)
 	if s.game.OpenedChests[key] {
 		return false
@@ -893,9 +800,7 @@ func (s *FieldScene) markChestOpened(obj TiledObject) bool {
 }
 
 func (s *FieldScene) showEmptyChestMessage() {
-	s.msgTexts = []EventCommand{{Text: "何も入っていなかった"}}
-	s.msgIndex = 0
-	s.beginMessage()
+	s.startDialogue(BossDialogue{Commands: []EventCommand{{Text: "何も入っていなかった"}}})
 }
 
 func (s *FieldScene) openChest(obj TiledObject, itemID string) {
@@ -913,10 +818,9 @@ func (s *FieldScene) openChest(obj TiledObject, itemID string) {
 }
 
 func (s *FieldScene) openItemGetPopup(itemName string, subLabel string) {
-	s.itemGetName = itemName
+	s.openCenterMessagePopup(itemName)
 	s.itemGetSubLabel = subLabel
 	s.itemGetPlainMessage = false
-	s.isItemGetActive = true
 	s.game.Audio.PlaySEByKey("item_get")
 }
 
@@ -924,7 +828,6 @@ func (s *FieldScene) openCenterMessagePopup(message string) {
 	s.itemGetName = message
 	s.itemGetSubLabel = ""
 	s.itemGetPlainMessage = true
-	s.itemGetAutoCloseOnly = false
 	s.itemGetAutoCloseTimer = 0
 	s.isItemGetActive = true
 }
@@ -935,7 +838,6 @@ func (s *FieldScene) openCenterMessagePopup(message string) {
 // the message out of habit (e.g. mashing the action key while walking).
 func (s *FieldScene) openCenterMessagePopupTimed(message string, duration float64) {
 	s.openCenterMessagePopup(message)
-	s.itemGetAutoCloseOnly = true
 	s.itemGetAutoCloseTimer = duration
 }
 
@@ -949,11 +851,7 @@ func (s *FieldScene) openKeyChest(obj TiledObject, keyName string) {
 		return
 	}
 
-	if s.game.Keys == nil {
-		s.game.Keys = make(map[string]int)
-	}
 	s.game.Keys[keyName]++
-	s.requestAutoSave()
 
 	subLabel := ""
 	if names, ok := loadWallKeyGroups()[keyName]; ok {
@@ -965,28 +863,17 @@ func (s *FieldScene) openKeyChest(obj TiledObject, keyName string) {
 const wallFadeDuration = 0.5
 
 func (s *FieldScene) examineWall(obj TiledObject) {
-	if s.game.UnlockedWalls == nil {
-		s.game.UnlockedWalls = make(map[string]bool)
-	}
-
-	key := chestKey(s.currentMap, obj)
-	if s.game.UnlockedWalls[key] {
-		return
-	}
-
-	names := splitKeyNames(objProps(obj)["keys"])
-	missing := remainingKeysInGroup(names, s.game.Keys)
-
 	s.nearExamineEvent = false
 
-	if missing > 0 {
+	names := splitKeyNames(objProps(obj)["keys"])
+	if remainingKeysInGroup(names, s.game.Keys) > 0 {
 		s.game.Audio.PlaySEByKey("error")
 		s.openCenterMessagePopup("ここから先に進むには鍵が必要なようだ")
 		return
 	}
 
 	s.wallFadeActive = true
-	s.wallFadeKey = key
+	s.wallFadeKey = chestKey(s.currentMap, obj)
 	s.wallFadeAlpha = 1.0
 }
 
@@ -1011,30 +898,28 @@ func (s *FieldScene) wallIsOpen(obj TiledObject) bool {
 }
 
 func (s *FieldScene) pullLever(obj TiledObject) {
-	if s.game.RaisedLevers == nil {
-		s.game.RaisedLevers = make(map[string]bool)
-	}
-
-	id := objProps(obj)["id"]
-
 	s.nearExamineEvent = false
-	if objProps(obj)["oneway"] == "true" && s.game.RaisedLevers[id] {
+	if s.examinedOut(obj, objProps(obj)) {
 		s.game.Audio.PlaySEByKey("error")
 		return
 	}
+	id := objProps(obj)["id"]
 	s.game.RaisedLevers[id] = !s.game.RaisedLevers[id]
 	s.requestAutoSave()
 	s.invalidateMinimap()
 	s.game.Audio.PlaySEByKey("switch")
 }
 
-// 宝箱の絵(chest.png・key_chest.png)の1コマの大きさ。絵の全部が見えている。
-const chestFrameW, chestFrameH = 40, 32
+// chestFrameW/H は宝箱の絵(chest.png・key_chest.png)の1コマの大きさ(等倍)。
+// chestDrawW/H は画面に描く大きさ。絵の全部が見えている。
+const (
+	chestFrameW, chestFrameH = 20, 16
+	chestDrawW, chestDrawH   = chestFrameW * pixelArtScale, chestFrameH * pixelArtScale
+)
 
 const (
 	// chestReachMargin は、主人公の足もとが宝箱の絵からこれだけ離れていても開けられる。
-	// 隣の8マスの真ん中からは、どの向きでも届く(要るのは最大12px)。
-	// 2マス離れると届かない(24px以上要る)。その間の真ん中(半マス)にしている。
+	// 隣の8マスの真ん中からは届き(要るのは最大10px)、2マス離れると届かない(34px以上要る)。
 	chestReachMargin = 16.0
 	// leverSideMargin は、足もとの真ん中がレバーの列から左右にこれだけ外れていても引ける。
 	// 隣の列の真ん中までは16px、2つ隣の列の真ん中までは48px。その間の真ん中(1マス)にして、
@@ -1044,43 +929,49 @@ const (
 	leverBelowMargin = 4.0
 )
 
-// chestBodyRect は宝箱の絵が見えている四角。ここは通れない。
-func (s *FieldScene) chestBodyRect(obj TiledObject) (left, top, right, bottom float64) {
-	x, y := s.objImageTopLeft(obj, chestFrameW, chestFrameH)
-	return x, y, x + chestFrameW, y + chestFrameH
+// chestBodyRect は宝箱の絵が見えている四角。ここは通れない。絵は置いた四角の真ん中に
+// 置く(1マスの四角で置けば、マスの真ん中に来る。map_check.go が1マスか確かめる)。
+func chestBodyRect(obj TiledObject) (left, top, right, bottom float64) {
+	x := obj.X + (obj.Width-chestDrawW)/2
+	y := obj.Y + (obj.Height-chestDrawH)/2
+	return x, y, x + chestDrawW, y + chestDrawH
+}
+
+// feetRect は、しかけに手が届くかを測る足もとの四角。当たり判定の四角は向きで横に
+// ずれるので、その場で向きを変えただけで届いたりしないように、下向きのものを使う。
+func (s *FieldScene) feetRect() (left, top, right, bottom float64) {
+	return s.playerCfg.CollisionRectForDirAt(0, s.px, s.py)
 }
 
 // playerCanReachChest は、主人公の足もとが宝箱のすぐそばにあるか。
 func (s *FieldScene) playerCanReachChest(obj TiledObject) bool {
-	l, t, r, b := s.collisionRectAt(s.px, s.py)
-	cl, ct, cr, cb := s.chestBodyRect(obj)
+	l, t, r, b := s.feetRect()
+	cl, ct, cr, cb := chestBodyRect(obj)
 	m := chestReachMargin
 	return rectsOverlap(l, t, r, b, cl-m, ct-m, cr+m, cb+m)
 }
 
 // playerCanReachLever は、主人公がレバーの下の床(leverReachObj)か、その左右のマス
 // (斜め下)に立っているか。2つ隣の列や、もう1マス下からは引けない。
-// 足もとの四角は向きで横にずれる(右向きで10px)ので、向きによらない下向きの四角で
-// 測る。ずれたままだと、2つ左の列から右を向くだけで引けてしまう。
 func (s *FieldScene) playerCanReachLever(obj TiledObject) bool {
-	reach := s.leverReachObj(obj)
-	l, t, r, b := s.playerCfg.CollisionRectForDirAt(0, s.px, s.py)
+	l, t, r, b := s.feetRect()
 	cx := (l + r) / 2
-	return cx >= reach.X-leverSideMargin && cx <= reach.X+reach.Width+leverSideMargin &&
-		t < reach.Y+reach.Height+leverBelowMargin && b > reach.Y
+	if cx < obj.X-leverSideMargin || cx > obj.X+obj.Width+leverSideMargin || b <= obj.Y {
+		return false
+	}
+	// 下の壁をたどるのは重いので、縦の範囲は最後に調べる。
+	reach := s.leverReachObj(obj)
+	return t < reach.Y+reach.Height+leverBelowMargin
 }
 
 // leverMaxWallTiles は、壁のレバーの下に続く壁を何マスまでたどるか。
 const leverMaxWallTiles = 4
 
-// leverReachObj はレバーを調べられる範囲(これに chestTriggerMargin を足す)。
+// leverReachObj はレバーを引ける範囲(これに leverSideMargin と leverBelowMargin を足す)。
 // 壁に付いたレバーは、下に続く壁をたどって最初の床のマスまで広げる。
 // 壁の高さにかかわらず、レバーの下の床に立てば調べられる。
 func (s *FieldScene) leverReachObj(obj TiledObject) TiledObject {
 	th := float64(s.tileMap.TileHeight)
-	if th <= 0 || s.tileMap.TileWidth <= 0 {
-		return obj
-	}
 	bottom := obj.Y + obj.Height
 	for k := range leverMaxWallTiles {
 		// 1マスの内側を少し狭めて、となりのマスの壁を拾わないようにする。
@@ -1098,33 +989,20 @@ func (s *FieldScene) invalidateMinimap() {
 }
 
 func (s *FieldScene) startMinimapBuild() {
-	if s == nil || s.minimapImg != nil || s.minimapBuild != nil ||
-		s.tileMap.Width <= 0 || s.tileMap.Height <= 0 ||
-		s.tileMap.TileWidth <= 0 || s.tileMap.TileHeight <= 0 {
+	if s.minimapImg != nil || s.minimapBuild != nil {
 		return
 	}
 	s.minimapBuild = make(chan []byte, 1)
-	go func() {
-		s.minimapBuild <- buildMinimapPixels(s)
-		close(s.minimapBuild)
-	}()
+	go func() { s.minimapBuild <- buildMinimapPixels(s) }()
 }
 
+// finishMinimapBuild は、ミニマップができていれば画像にする。まだならfalse。
 func (s *FieldScene) finishMinimapBuild() bool {
-	if s == nil || s.minimapImg != nil ||
-		s.tileMap.Width <= 0 || s.tileMap.Height <= 0 ||
-		s.tileMap.TileWidth <= 0 || s.tileMap.TileHeight <= 0 {
+	if s.minimapImg != nil {
 		return true
 	}
-	if s.minimapBuild == nil {
-		return false
-	}
 	select {
-	case pixels, ok := <-s.minimapBuild:
-		if !ok {
-			s.minimapBuild = nil
-			return false
-		}
+	case pixels := <-s.minimapBuild:
 		s.minimapImg = ebiten.NewImage(s.tileMap.Width, s.tileMap.Height)
 		s.minimapImg.WritePixels(pixels)
 		s.minimapBuild = nil
@@ -1134,25 +1012,13 @@ func (s *FieldScene) finishMinimapBuild() bool {
 	}
 }
 
-const defaultDarknessRadius = 110.0
-
 func (s *FieldScene) updateDarkness() {
 	s.isDarknessActive = false
-
 	for obj, p := range eventObjects(s.tileMap.Layers) {
-		if p["type"] != evTypeDarkness {
-			continue
+		if p["type"] == evTypeDarkness && !s.game.RaisedLevers[p["lever"]] && s.feetIn(obj, 0) {
+			s.isDarknessActive = true
+			return
 		}
-		if leverID := p["lever"]; leverID != "" && s.game.RaisedLevers[leverID] {
-			continue
-		}
-		if !objContains(obj, s.px, s.py) {
-			continue
-		}
-
-		s.isDarknessActive = true
-		s.darknessRadius = defaultDarknessRadius
-		return
 	}
 }
 
@@ -1165,15 +1031,8 @@ func (s *FieldScene) updateObjectiveGuide() {
 	if !ok {
 		return
 	}
-	if loc.MapPath == s.currentMap {
-		return
+	if door, ok := FindNextDoorTowards(s.currentMap, loc.MapPath); ok {
+		s.objectiveDoorX, s.objectiveDoorY = door.DoorX, door.DoorY
+		s.hasObjectiveDoor = true
 	}
-
-	door, ok := FindNextDoorTowards(s.currentMap, loc.MapPath)
-	if !ok {
-		return
-	}
-	s.objectiveDoorX = door.DoorX
-	s.objectiveDoorY = door.DoorY
-	s.hasObjectiveDoor = true
 }

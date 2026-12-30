@@ -48,12 +48,7 @@ func findBalanceZones() []balanceZone {
 			if p["type"] != evTypeEnemy {
 				continue
 			}
-			var names []string
-			for name := range strings.SplitSeq(p["text"], ",") {
-				if name = strings.TrimSpace(name); name != "" {
-					names = append(names, name)
-				}
-			}
+			names := splitKeyNames(p["text"])
 			if len(names) == 0 {
 				continue
 			}

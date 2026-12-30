@@ -60,7 +60,7 @@ func TestEveryChestReachableAndSolid(t *testing.T) {
 			if !isChestObj(p) {
 				continue
 			}
-			cl, ct, cr, cb := s.chestBodyRect(obj)
+			cl, ct, cr, cb := chestBodyRect(obj)
 			if !s.rectHitsTerrain(cl+1, ct+1, cr-1, cb-1) {
 				t.Errorf("%s 宝箱 id%d の上を歩けます", mp, obj.ID)
 			}
@@ -81,7 +81,7 @@ func TestEveryChestReachableAndSolid(t *testing.T) {
 // gamePlayerConfig は field_player.json の設定(向きごとの足もとのずれも含む)。
 func gamePlayerConfig(t *testing.T) FieldPlayerConfig {
 	t.Helper()
-	cfg, err := readFieldPlayerConfig(fieldPlayerConfigPath)
+	cfg, err := loadFieldPlayerConfig()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -138,6 +138,34 @@ func TestChestReachIsTheEightNeighbors(t *testing.T) {
 				want := col >= 1 && col <= 3 && row >= 1 && row <= 3
 				if got := s.playerCanReachChest(chest); got != want {
 					t.Errorf("向き%d (%d,%d)のマス: %v(%vのはず)", dir, col, row, got, want)
+				}
+			}
+		}
+	}
+}
+
+// 会話とドアは、置いた四角のマスに立てばどの向きでも反応し、左右のとなりのマスでは
+// 反応しない。鍵の壁とブロックは、まわりの1マスから届く。
+func TestTalkReachIsTheRectangle(t *testing.T) {
+	s := &FieldScene{playerCfg: gamePlayerConfig(t), game: &Game{}}
+	obj := TiledObject{X: 64, Y: 64, Width: 32, Height: 32} // (2,2)のマス
+	block := &FieldBlock{X: 64, Y: 64, Width: 32, Height: 32}
+	talk := map[string]string{"type": evTypeEvent, "text": "こんにちは"}
+	wall := map[string]string{"type": evTypeEvent, "text": evTextWall}
+	for dir := range 4 {
+		for row := 0; row <= 4; row++ {
+			for col := 0; col <= 4; col++ {
+				standAt(s, col, row, dir)
+				inside := col == 2 && row == 2
+				around := col >= 1 && col <= 3 && row >= 1 && row <= 3
+				if _, got := s.examineReach(obj, talk); got != inside {
+					t.Errorf("会話 向き%d (%d,%d)のマス: %v(%vのはず)", dir, col, row, got, inside)
+				}
+				if _, got := s.examineReach(obj, wall); got != around {
+					t.Errorf("鍵の壁 向き%d (%d,%d)のマス: %v(%vのはず)", dir, col, row, got, around)
+				}
+				if got := s.nearToBlock(block); got != around {
+					t.Errorf("ブロック 向き%d (%d,%d)のマス: %v(%vのはず)", dir, col, row, got, around)
 				}
 			}
 		}

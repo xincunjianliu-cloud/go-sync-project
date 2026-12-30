@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<tileset version="1.11" tiledversion="1.12.1" name="school" tilewidth="32" tileheight="32" tilecount="1044" columns="29">
- <image source="../images/tiles/school.png" width="928" height="1152"/>
+<tileset version="1.11" tiledversion="1.12.1" name="school" tilewidth="16" tileheight="16" tilecount="1044" columns="29">
+ <image source="../images/tiles/school.png" width="464" height="576"/>
  <tile id="10">
   <animation>
    <frame tileid="10" duration="100"/>

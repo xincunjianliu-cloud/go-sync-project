@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"math"
 	"reflect"
 	"slices"
@@ -50,17 +51,96 @@ func TestBalanceReloadChanges(t *testing.T) {
 	if len(s.changes) != 2 || !strings.HasPrefix(s.changes[0], e.Name+": HP ") || !strings.Contains(s.changes[1], "CT ") {
 		t.Errorf("変わった数値 = %q", s.changes)
 	}
-	if !strings.Contains(s.status, "変わった数値") || !s.showsChangesButton() {
+	if !strings.Contains(s.status, "反映されました") || !s.showsReflected() || !s.showsChangesButton() || s.watching {
 		t.Errorf("status = %q", s.status)
 	}
 	reload(old)
-	if !strings.Contains(s.status, "前の数値に戻りました") {
+	if !strings.Contains(s.status, "前の数値に戻りました") || s.showsReflected() || !s.watching {
 		t.Errorf("古い表が届いたとき = %q", s.status)
 	}
+	reload(edited) // 古い表の後に、新しい表がまた届いた
+	if !s.showsReflected() || s.watching {
+		t.Errorf("新しい表がまた届いたとき = %q", s.status)
+	}
 	reload(edited)
-	reload(edited)
-	if len(s.changes) != 0 || !strings.Contains(s.status, "前と同じ") {
+	if len(s.changes) != 0 || !strings.Contains(s.status, "前と同じ") || s.showsReflected() {
 		t.Errorf("同じ表 = %q, %q", s.status, s.changes)
+	}
+}
+
+// まだ届いていなければ自動で確かめ続け、届いたら知らせてやめる。
+func TestBalanceWatchesSheet(t *testing.T) {
+	keepStatTables(t)
+	s := &BalanceScene{game: gameWithFont(t), setup: testSetup(1, 1)}
+	reload := func(d *statsheet.Data) { s.finishReload(balanceLoad{data: d}) }
+	reload(builtinSheet())
+	if s.watching || s.showsReflected() {
+		t.Fatal("開いただけで、確かめ始めたか反映を知らせた")
+	}
+	reload(builtinSheet())
+	if !s.watching {
+		t.Fatal("前と同じなのに、確かめ続けない")
+	}
+	waiting := s.status
+	s.finishReload(balanceLoad{err: errors.New("offline")})
+	reload(builtinSheet())
+	if s.status != waiting || !s.watching || len(s.problems) != 0 {
+		t.Errorf("待っている間に画面が変わった: %q, %q", s.status, s.problems)
+	}
+	edited := builtinSheet()
+	edited.Enemies[0].HP++
+	reload(edited)
+	if !s.showsReflected() || s.watching {
+		t.Errorf("届いたとき = %q", s.status)
+	}
+
+	// 届かないまま決めた回数だけ確かめたら、やめる。
+	reload(edited)
+	s.checksLeft = 0
+	reload(edited)
+	if s.watching || !strings.Contains(s.status, "やめました") {
+		t.Errorf("やめたとき = %q", s.status)
+	}
+}
+
+// まちがいを直した後も、直ったものが届くまで確かめ続ける。
+func TestBalanceWatchesProblems(t *testing.T) {
+	keepStatTables(t)
+	s := &BalanceScene{game: gameWithFont(t), setup: testSetup(1, 1)}
+	bad := balanceLoad{err: statsheet.Problems{"敵シート 2行目: HP が空です"}}
+	s.finishReload(balanceLoad{data: builtinSheet()})
+	s.finishReload(bad)
+	if s.watching || len(s.problems) != 1 {
+		t.Fatalf("まちがいが出ない: %q", s.problems)
+	}
+	s.finishReload(bad)
+	if !s.watching || len(s.problems) != 1 {
+		t.Fatalf("前と同じまちがいなのに、確かめ続けない: %q", s.status)
+	}
+	s.problems = nil // 「直さずに続ける」
+	s.finishReload(bad)
+	if len(s.problems) != 0 {
+		t.Error("続けると決めたまちがいが、また出た")
+	}
+	s.finishReload(balanceLoad{data: builtinSheet()})
+	if !s.showsReflected() || s.watching {
+		t.Errorf("直ったとき = %q", s.status)
+	}
+}
+
+// 確かめるのは、待っているときだけ。自動で戦っている間は確かめない。
+func TestBalanceCheckSheetTiming(t *testing.T) {
+	s := &BalanceScene{loaded: make(chan balanceLoad, 1)}
+	s.watch()
+	later := s.nextCheck.Add(time.Second)
+	s.fetching = true // 取りに行っている間は、重ねて取りに行かない
+	s.checkSheet(later)
+	s.fetching, s.sweepRunning = false, true
+	s.checkSheet(later)
+	s.sweepRunning = false
+	s.checkSheet(s.nextCheck.Add(-time.Second))
+	if s.fetching || s.checksLeft != balWatchChecks {
+		t.Error("確かめる時ではないのに、確かめた")
 	}
 }
 
@@ -122,7 +202,7 @@ func TestSweepLevels(t *testing.T) {
 	s.startSweep()
 	s.sweep.Sims[0].advance(time.Now().Add(time.Minute))
 	s.stopRunning()
-	if s.running() || s.sweep.at(5) == nil || s.sweep.at(10) != nil {
+	if s.sweepRunning || s.sweep.at(5) == nil || s.sweep.at(10) != nil {
 		t.Error("途中で止めた結果がおかしい")
 	}
 	s.startSweep()
@@ -133,7 +213,7 @@ func TestSweepLevels(t *testing.T) {
 
 // 戦闘中のボタンは、ゴールの下に並ぶたいきのアイコンに重ならず、文字も入る。
 func TestBalanceBattleButtonsClearOfWaitingIcons(t *testing.T) {
-	iconRight := goalAnchorLayout.X + iconSize/2
+	iconRight := goalCenterX + iconSize/2
 	face := gameWithFont(t).FontFace(balFont)
 	for _, b := range []struct {
 		rect  tapRect
@@ -192,7 +272,7 @@ func TestPartySkillRowsMatchBattle(t *testing.T) {
 					}
 					attacks++
 					for range 20 {
-						got := float64(s.rollDamageNoCrit(atk, power, def, mult, 0))
+						got := float64(rollDamageNoCrit(atk, power, def, mult))
 						if want := float64(c.Amount); math.Abs(got-want) > want*0.1+1.5 {
 							t.Fatalf("%s Lv%d: 戦闘%v, 画面%v", sk.Name, lv+1, got, want)
 						}
@@ -270,7 +350,7 @@ func TestBalanceExtraViewsFit(t *testing.T) {
 	g := gameWithFont(t)
 	face := g.FontFace(balFont)
 	width := func(str string) float64 { return text.Advance(str, face) }
-	s := &BalanceScene{game: g, setup: testSetup(maxPlayerLevel, maxSkillLevel, "boss_4")}
+	s := &BalanceScene{game: g, setup: testSetup(maxPlayerLevel, MaxSkillLevel, "boss_4")}
 	for i := range 40 {
 		s.changes = append(s.changes, strings.Repeat("長い名前", 20)+string(rune('a'+i%26)))
 	}

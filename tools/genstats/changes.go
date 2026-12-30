@@ -24,11 +24,8 @@ var valueLabels = func() map[string]string {
 		"ElemPhysicalNone": "物", "ElemMagicNone": "魔", "ElemFire": "火", "ElemLightning": "雷", "ElemIce": "氷", "ElemWind": "風",
 		"EffectToSelf": "自分に", "EffectToAllies": "味方全員に", "EffectToEnemies": "敵全員に",
 	}
-	for stat, c := range debuffConsts {
-		m[c] = stat + "ダウン"
-	}
-	for stat, c := range buffConsts {
-		m[c] = stat + "アップ"
+	for label, c := range effectConsts {
+		m[c] = label
 	}
 	return m
 }()
@@ -75,16 +72,16 @@ func tableFields(src []byte) ([]statsheet.Field, error) {
 				case name == "PlayerExpToNextByLevel":
 					add(fmt.Sprintf("Lv%d", i+1), "次のレベルまで", renderValue(value))
 				case name == "EnemyDatabase":
-					structFields(add, stringField(row, "Name"), value)
+					structFields(add, nameField(row), value)
 				case name == "BossDatabase":
 					structFields(add, bossLabel(key), value)
 				case name == "enemySkillTable":
 					structFields(add, "敵の技「"+key+"」", value)
 				case party != nil:
 					slot, _ := strconv.Atoi(party[1])
-					partySkillFields(add, statsheet.SlotNames[slot-1]+"の技「"+stringField(row, "Name")+"」", row)
+					partySkillFields(add, statsheet.SlotNames[slot-1]+"の技「"+nameField(row)+"」", row)
 				case name == "ItemDatabase":
-					structFields(add, "アイテム「"+stringField(row, "Name")+"」", value)
+					structFields(add, "アイテム「"+nameField(row)+"」", value)
 				case name == "enemyDrops":
 					add(key, "ドロップ", renderValue(value))
 				case name == "bossDrops":
@@ -149,10 +146,10 @@ func partySkillFields(add func(owner, name, value string), owner string, skill *
 	}
 }
 
-func stringField(lit *ast.CompositeLit, name string) string {
+func nameField(lit *ast.CompositeLit) string {
 	if lit != nil {
 		for _, elt := range lit.Elts {
-			if kv, ok := elt.(*ast.KeyValueExpr); ok && renderValue(kv.Key) == name {
+			if kv, ok := elt.(*ast.KeyValueExpr); ok && renderValue(kv.Key) == "Name" {
 				return renderValue(kv.Value)
 			}
 		}

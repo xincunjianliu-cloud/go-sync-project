@@ -58,7 +58,7 @@
     top: 50%;
     left: 50%;
     transform: translate(-50%, -50%);
-    color: #ccc;
+    color: #fff;
     font-family: sans-serif;
     font-size: 14px;
     text-align: center;
@@ -67,19 +67,19 @@
     width: 220px;
     height: 4px;
     margin: 12px auto 0;
-    background: rgba(255, 255, 255, 0.2);
+    background: #464646;
     visibility: hidden;
   }
   #loading-bar-fill {
     width: 0;
     height: 100%;
-    background: rgba(255, 255, 255, 0.85);
+    background: #fff;
   }
   #loading-label {
     position: fixed;
     right: 16px;
     bottom: 14px;
-    color: #ccc;
+    color: #fff;
     font-family: sans-serif;
     font-size: 14px;
     letter-spacing: 0.5px;
@@ -137,15 +137,14 @@
     justify-content: center;
     flex-direction: column;
     gap: 8px;
-    background: rgba(0, 0, 0, 0.7);
-    color: #eee;
+    background: rgba(0, 0, 0, 0.6);
+    color: #fff;
     font-family: sans-serif;
     font-size: 20px;
     cursor: pointer;
   }
   #paused-overlay .hint {
     font-size: 14px;
-    color: #ccc;
   }
 </style>
 </head>
@@ -170,6 +169,9 @@
   //     別ウィンドウに移ったときも止める(埋め込みではブラウザの制限で
   //     BroadcastChannelが届かないことがあるため)。まだ一度も触っていない間は
   //     blurが起きないので、読み込みは止まらない。
+  // タブを切り替えたり、スマホでホーム画面に戻ったり画面を消したりして、ページが
+  // 見えなくなっている間も音を止める(ゲームの進行はブラウザが止めるので、
+  // そのままだと曲だけが鳴り続ける)。
   // Ebitengineは起動時にrequestAnimationFrameとAudioContextを取り出すので、
   // wasmを動かす前に差し替えておく。
   (() => {
@@ -179,6 +181,7 @@
     const contexts = [];
     let active = true;
     let heldFrames = [];
+    const audible = () => active && !document.hidden;
 
     const nativeRAF = window.requestAnimationFrame.bind(window);
     window.requestAnimationFrame = (callback) => nativeRAF((time) => {
@@ -196,14 +199,30 @@
         constructor(...args) {
           super(...args);
           contexts.push(this);
-          if (!active) {
+          if (!audible()) {
             this.suspend();
           }
         }
         resume() {
-          return active ? super.resume() : Promise.resolve();
+          return audible() ? super.resume() : Promise.resolve();
         }
       };
+    }
+
+    function syncAudio() {
+      for (const c of contexts) {
+        Promise.resolve(audible() ? c.resume() : c.suspend()).catch(() => {});
+      }
+    }
+    document.addEventListener("visibilitychange", syncAudio);
+    // iPhoneでは、電話や別のアプリに音を取られた後、画面に触るまで音を戻せない
+    // ことがある。触ったときに止まったままなら鳴らし直す。
+    for (const type of ["touchend", "mouseup", "keyup"]) {
+      document.addEventListener(type, () => {
+        if (contexts.some((c) => c.state !== "running")) {
+          syncAudio();
+        }
+      }, true);
     }
 
     function pause() {
@@ -212,7 +231,7 @@
       }
       active = false;
       overlay.style.display = "flex";
-      contexts.forEach((c) => c.suspend());
+      syncAudio();
     }
 
     function activate() {
@@ -221,7 +240,7 @@
       }
       active = true;
       overlay.style.display = "none";
-      contexts.forEach((c) => c.resume());
+      syncAudio();
       const frames = heldFrames;
       heldFrames = [];
       frames.forEach((callback) => window.requestAnimationFrame(callback));

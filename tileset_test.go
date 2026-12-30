@@ -1,6 +1,11 @@
 package main
 
-import "testing"
+import (
+	"fmt"
+	"image"
+	"slices"
+	"testing"
+)
 
 const testTSX = `<?xml version="1.0" encoding="UTF-8"?>
 <tileset version="1.10" tiledversion="1.12.1" name="t" tilewidth="32" tileheight="32" spacing="2" margin="1" tilecount="4" columns="2">
@@ -43,11 +48,51 @@ func TestWallTilePropertyBlocks(t *testing.T) {
 			wallGIDs: map[int]bool{5: true},
 		},
 	}
-	if s.rectHitsObstacles(4, 4, 28, 28, "") {
+	if s.rectHitsObstacles(4, 4, 28, 28, nil) {
 		t.Error("何も無いマスが壁になっている")
 	}
-	if !s.rectHitsObstacles(36, 4, 60, 28, "") {
+	if !s.rectHitsObstacles(36, 4, 60, 28, nil) {
 		t.Error("wall=true のタイルを通り抜けられる")
+	}
+}
+
+// タイル画像に行を足して前のタイルセットのタイルが増えても、保存し直していない
+// マップの絵が変わらないこと(反転も残る)。
+func TestRenumberTilesetsAfterGrowth(t *testing.T) {
+	sets := func(grown int) []mapTileset {
+		return []mapTileset{
+			{firstGID: 1, def: tilesetDef{Name: "school", TileCount: grown}},
+			{firstGID: 11, def: tilesetDef{Name: "desk", TileCount: 1}},
+			{firstGID: 12, def: tilesetDef{Name: "water", TileCount: 4}},
+		}
+	}
+	data := []int{0, 1, 10, 11, 12 | gidFlipH, 15}
+	for _, count := range []int{10, 14, 30} {
+		s := sets(count)
+		layers := []TiledLayer{{Data: append([]int(nil), data...)}}
+		renumberTilesets(s, layers)
+		var got []string
+		for _, v := range layers[0].Data {
+			ts, ok := findTileset(s, v&^gidFlagMask)
+			if !ok {
+				got = append(got, "-")
+				continue
+			}
+			got = append(got, fmt.Sprintf("%s%d", ts.def.Name, v&^gidFlagMask-ts.firstGID))
+		}
+		if want := []string{"-", "school0", "school9", "desk0", "water0", "water3"}; !slices.Equal(got, want) {
+			t.Errorf("タイル数%d: %v, want %v", count, got, want)
+		}
+		if layers[0].Data[4]&gidFlagMask != gidFlipH {
+			t.Errorf("タイル数%d: 反転が消えた", count)
+		}
+	}
+	// 減ったタイルの番号は、となりのタイルに化けず「どこにも無い」のまま。
+	s := []mapTileset{{firstGID: 1, def: tilesetDef{TileCount: 5}}, {firstGID: 11, def: tilesetDef{TileCount: 9}}, {firstGID: 12, def: tilesetDef{TileCount: 4}}}
+	layers := []TiledLayer{{Data: []int{8}}}
+	renumberTilesets(s, layers)
+	if _, ok := findTileset(s, layers[0].Data[0]); ok {
+		t.Error("無くなったタイルが別のタイルになった")
 	}
 }
 
@@ -74,6 +119,32 @@ func TestTileAnimation(t *testing.T) {
 	for ms, want := range map[int64]int{0: 10, 199: 10, 200: 11, 499: 11, 500: 10, 700: 11} {
 		if got := animFrameGID(frames, ms); got != want {
 			t.Errorf("%dミリ秒のコマ = %d, want %d", ms, got, want)
+		}
+	}
+}
+
+// タイルの反転・回転は、Tiledと同じ見た目になる(画面の左上・右上・左下・右下に来る角)。
+func TestTileCorners(t *testing.T) {
+	r := image.Rect(0, 0, 1, 1)
+	for _, c := range []struct {
+		flags int
+		want  string
+	}{
+		{0, "(0,0)(1,0)(0,1)(1,1)"},
+		{gidFlipH, "(1,0)(0,0)(1,1)(0,1)"},
+		{gidFlipV, "(0,1)(1,1)(0,0)(1,0)"},
+		{gidFlipH | gidFlipV, "(1,1)(0,1)(1,0)(0,0)"},
+		{gidFlipD, "(0,0)(0,1)(1,0)(1,1)"},
+		{gidFlipD | gidFlipH, "(0,1)(0,0)(1,1)(1,0)"}, // 右に90度
+		{gidFlipD | gidFlipV, "(1,0)(1,1)(0,0)(0,1)"}, // 左に90度
+		{gidFlipD | gidFlipH | gidFlipV, "(1,1)(1,0)(0,1)(0,0)"},
+	} {
+		got := ""
+		for _, p := range tileCorners(r, 5|c.flags) {
+			got += p.String()
+		}
+		if got != c.want {
+			t.Errorf("%#x: %s, want %s", c.flags, got, c.want)
 		}
 	}
 }

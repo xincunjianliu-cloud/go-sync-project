@@ -1,241 +1,175 @@
 package main
 
 import (
+	"cmp"
 	"fmt"
-	"image/color"
 	"math"
+	"slices"
 
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/text/v2"
 )
 
 func (s *BattleScene) drawTimeline(screen *ebiten.Image) {
-	drawX, drawY := s.timelineDrawOrigin()
-	goalX := s.goalScreenX()
-	centerY := trackCenterY()
-
-	introX := 0.0
-	if s.introActive && s.introPhase == 0 {
-		introX = -s.introOffsetX
+	barX, vertY := gameWidth/2.0, gameHeight/2.0
+	if s.introActive {
+		switch s.introPhase {
+		case 0:
+			barX -= s.introOffsetX
+		case 1:
+			vertY += s.introVertOffsetY
+		}
 	}
-
-	introVertY := 0.0
-	if s.introActive && s.introPhase == 1 {
-		introVertY = s.introVertOffsetY
-	}
-
-	op := &ebiten.DrawImageOptions{}
-	op.GeoM.Translate(drawX+introX, drawY)
-	screen.DrawImage(s.game.TimelineBarImg, op)
-
+	drawImageCentered(screen, s.game.TimelineBarImg, barX, trackCenterY-2)
 	if !s.introActive || s.introPhase >= 1 {
-		vertX, vertY := s.timelineVertDrawOrigin()
-		op := &ebiten.DrawImageOptions{}
-		op.GeoM.Translate(vertX, vertY+introVertY)
-		screen.DrawImage(s.game.TimelineBarVertImg, op)
+		drawImageCentered(screen, s.game.TimelineBarVertImg, goalCenterX, vertY)
 	}
-
 	if !s.introActive || s.introPhase >= 2 {
-		gw := float64(s.game.GoalImg.Bounds().Dx())
-		gh := float64(s.game.GoalImg.Bounds().Dy())
-		op := &ebiten.DrawImageOptions{}
-		op.GeoM.Translate(goalX-gw/2, centerY-gh/2)
-		screen.DrawImage(s.game.GoalImg, op)
+		drawImageCentered(screen, s.game.GoalImg, goalCenterX, trackCenterY)
 	}
-
 	if s.introActive && s.introPhase < 3 {
 		return
 	}
 
-	frozen := s.battlePhase == phaseBattleEnd && !s.isWon
+	s.drawNextTurnPreview(screen)
 
-	anyoneSelecting := s.waitingActor >= 0 &&
-		(s.battlePhase == phasePlayerMenu || s.battlePhase == phaseSkillMenu ||
-			s.battlePhase == phaseItemMenu || s.battlePhase == phaseItemTarget)
+	icons, atGoal := s.timelineIconLayout()
+	if s.battlePhase == phaseBattleEnd && !s.isWon {
+		copy(icons, s.timelineIcons[:])
+	} else {
+		copy(s.timelineIcons[:], icons)
+	}
 
-	order := make([]int, partySize+len(s.enemies))
+	// 後に描くアイコンほど手前に出る。ゴールにいる人、次に進んでいる人を手前にする。
+	order := make([]int, len(icons))
 	for i := range order {
 		order[i] = i
 	}
-
-	heldAtGoal := func(actor int) bool {
-		isDead := actor < partySize && s.game.PlayerHP[actor] <= 0
-		isActive := s.waitingActor == actor && (s.battlePhase == phasePlayerMenu || s.battlePhase == phaseSkillMenu || s.battlePhase == phaseItemMenu || s.battlePhase == phaseItemTarget)
-		isHoldingSize := !isDead && actor < partySize && s.returnDelayTimer[actor] > 0
-		isMyselfWaiting := !isDead && ((actor < partySize && (s.waitStance[actor] || s.waitCancelHold[actor] > 0)) || (isActive && s.commandIndex == cmdWait))
-		ready := !isDead && s.isActorReady(actor)
-		if isEnemyActor(actor) && s.enemyIsActing && enemySlotFromActor(actor) == s.actingEnemySlot {
-			ready = true
-		}
-		return ready || ((isActive || isHoldingSize) && !isMyselfWaiting)
-	}
-	less := func(a, b int) bool {
-		ha, hb := heldAtGoal(a), heldAtGoal(b)
-		if ha != hb {
-			return hb
-		}
-		return s.atbGauge[a] < s.atbGauge[b]
-	}
-	for i := range order {
-		for j := i + 1; j < len(order); j++ {
-			if less(order[j], order[i]) {
-				order[i], order[j] = order[j], order[i]
+	slices.SortStableFunc(order, func(a, b int) int {
+		if atGoal[a] != atGoal[b] {
+			if atGoal[b] {
+				return -1
 			}
+			return 1
 		}
-	}
+		return cmp.Compare(s.atbGauge[a], s.atbGauge[b])
+	})
 
 	for _, actor := range order {
-		if isEnemyActor(actor) && s.enemies[enemySlotFromActor(actor)].HP <= 0 {
-			continue
-		}
-
-		useSnapshot := frozen && actor < partySize
-
-		var x, y, currentIconSize float64
-		var isEnlarged bool
-
-		if useSnapshot {
-			x = s.tlFrozenX[actor]
-			y = s.tlFrozenY[actor]
-			currentIconSize = s.tlFrozenSize[actor]
-			isEnlarged = s.tlFrozenLarge[actor]
-		} else {
-			isDead := actor < partySize && s.game.PlayerHP[actor] <= 0
-			isActive := s.waitingActor == actor && (s.battlePhase == phasePlayerMenu || s.battlePhase == phaseSkillMenu || s.battlePhase == phaseItemMenu || s.battlePhase == phaseItemTarget)
-			isHoldingPosition := !isDead && actor < partySize && s.returnDelayTimer[actor] > 0
-			isHoldingSize := isHoldingPosition
-			isMyselfWaiting := !isDead && ((actor < partySize && (s.waitStance[actor] || s.waitCancelHold[actor] > 0)) || (isActive && s.commandIndex == cmdWait))
-			currentIconSize = float64(iconSize)
-			if (isActive || isHoldingSize) && !isMyselfWaiting {
-				currentIconSize = float64(iconSize) * 1.5
+		icon := icons[actor]
+		var img *ebiten.Image
+		if isEnemyActor(actor) {
+			e := &s.enemies[enemySlotFromActor(actor)]
+			if e.HP <= 0 {
+				continue
 			}
-
-			x = s.actorPosX(actor)
-			ready := !isDead && s.isActorReady(actor)
-			if isEnemyActor(actor) && s.enemyIsActing && enemySlotFromActor(actor) == s.actingEnemySlot {
-				ready = true
-			}
-			if actor < partySize && s.deadWaitStuck[actor] {
-				x = timelineStartX - (currentIconSize / 2)
-			}
-			if ready || ((isActive || isHoldingPosition) && !isMyselfWaiting) {
-				x = goalX - (currentIconSize / 2)
-			}
-			if actor < partySize && s.deadWaitStuck[actor] {
-				x = timelineStartX - (currentIconSize / 2)
-			}
-
-			y = centerY - currentIconSize/2
-
-			if isMyselfWaiting {
-				downCount := -1
-				waitingOrder := s.waitOrder
-				if actor < partySize && s.waitCancelHold[actor] > 0 {
-					waitingOrder = s.waitCancelOrder
-				}
-				for orderIdx, actorIdx := range waitingOrder {
-					if actorIdx == actor {
-						downCount = orderIdx
-						break
-					}
-				}
-				if downCount == -1 {
-					downCount = len(s.waitOrder)
-				}
-				// 待機中は常に通常サイズのアイコンなので、その実際の高さで
-				// ゴール画像の下端から縦に積む。描画時に画像を枠の中央へ
-				// 寄せる分(currentIconSize-高さ)/2を差し引いて上端を合わせる。
-				waitIconH := float64(iconSize)
-				if actor < partySize && s.game.TimelineIcons[actor] != nil {
-					waitIconH = float64(s.game.TimelineIcons[actor].Bounds().Dy())
-				}
-				goalBottom := centerY + float64(s.game.GoalImg.Bounds().Dy())/2
-				y = goalBottom + waitIconFirstGap - (currentIconSize-waitIconH)/2 +
-					float64(downCount)*(waitIconH+waitIconStackGap)
-			}
-
-			blockedByOther := anyoneSelecting && actor != s.waitingActor && actor < partySize
-			isEnlarged = (ready || isActive || isHoldingSize) && !isMyselfWaiting && !blockedByOther
-
-			if actor < partySize {
-				s.tlFrozenX[actor] = x
-				s.tlFrozenY[actor] = y
-				s.tlFrozenSize[actor] = currentIconSize
-				s.tlFrozenLarge[actor] = isEnlarged
-			}
-		}
-
-		var iconImg *ebiten.Image
-		if actor < partySize {
-			if isEnlarged {
-				iconImg = s.game.TimelineIconsLarge[actor]
+			if icon.large {
+				img = s.game.GetEnemyTimelineIconLarge(s.enemyType, e.Name)
 			} else {
-				iconImg = s.game.TimelineIcons[actor]
+				img = s.game.GetEnemyTimelineIcon(s.enemyType, e.Name)
 			}
+		} else if icon.large {
+			img = s.game.TimelineIconsLarge[actor]
 		} else {
-			name := s.enemies[enemySlotFromActor(actor)].Name
-			if isEnlarged {
-				iconImg = s.game.GetEnemyTimelineIconLarge(s.enemyType, name)
-			} else {
-				iconImg = s.game.GetEnemyTimelineIcon(s.enemyType, name)
-			}
+			img = s.game.TimelineIcons[actor]
 		}
-
-		iw := float64(iconImg.Bounds().Dx())
-		ih := float64(iconImg.Bounds().Dy())
-
-		offsetX := (currentIconSize - iw) / 2
-		offsetY := (currentIconSize - ih) / 2
-
-		op := &ebiten.DrawImageOptions{}
-		op.GeoM.Translate(x+offsetX, y+offsetY)
-
-		screen.DrawImage(iconImg, op)
+		drawImageCentered(screen, img, icon.x+icon.size/2, icon.y+icon.size/2)
 	}
+}
+
+// timelineIconLayout は、全員(味方、敵の順)のアイコンの場所と、ゴールにいるか
+// (atGoal)を返す。
+func (s *BattleScene) timelineIconLayout() (icons []timelineIcon, atGoal []bool) {
+	icons = make([]timelineIcon, partySize+len(s.enemies))
+	atGoal = make([]bool, len(icons))
+	// 相手を選ぶ間は、選んでいるところに含めない。
+	selecting := s.waitingActor >= 0 &&
+		(s.battlePhase == phasePlayerMenu || s.battlePhase == phaseSkillMenu ||
+			s.battlePhase == phaseItemMenu || s.battlePhase == phaseItemTarget)
+
+	for actor := range icons {
+		party := !isEnemyActor(actor)
+		active := selecting && actor == s.waitingActor
+		// held は、行動を選んでいるか、行動した後でまだゴールに残っているか。
+		held, waiting, ready := active, false, false
+		if !party {
+			ready = s.isActorReady(actor) || s.enemyIsActing && enemySlotFromActor(actor) == s.actingEnemySlot
+		} else if s.game.PlayerHP[actor] > 0 {
+			ready = s.isActorReady(actor)
+			held = held || s.returnDelayTimer[actor] > 0
+			waiting = s.waitStance[actor] || s.waitCancelHold[actor] > 0 || active && s.commandIndex == cmdWait
+		}
+		atGoal[actor] = ready || held && !waiting
+
+		size := iconSize
+		if held && !waiting {
+			size *= 1.5
+		}
+		x, y := s.actorPosX(actor), trackCenterY-size/2
+		if atGoal[actor] {
+			x = goalCenterX - size/2
+		}
+		if party && s.deadWaitStuck[actor] {
+			x = timelineStartX - size/2
+		}
+		if waiting {
+			// たいき中のアイコンは、実際の高さで、ゴールの絵の下端から縦に積む。
+			// 描くときに枠の真ん中へ寄せる分(size-高さ)/2を引いて、上端を合わせる。
+			waitOrder := s.waitOrder
+			if s.waitCancelHold[actor] > 0 {
+				waitOrder = s.waitCancelOrder
+			}
+			row := slices.Index(waitOrder, actor)
+			if row < 0 {
+				row = len(s.waitOrder)
+			}
+			h := float64(s.game.TimelineIcons[actor].Bounds().Dy())
+			y = trackCenterY + float64(s.game.GoalImg.Bounds().Dy())/2 - (size-h)/2 + float64(row)*h
+		}
+		// 味方が行動を選んでいる間、ほかの味方は大きくしない。
+		large := (ready || held) && !waiting && (active || !party || !selecting)
+		icons[actor] = timelineIcon{x: x, y: y, size: size, large: large}
+	}
+	return icons, atGoal
+}
+
+// drawNextTurnPreview は、いま選んでいる行動の後に戻る位置へ、自分のアイコンを
+// 薄く出す。ほかの人のアイコンと見間違えないよう、ゆっくり明滅させる。
+func (s *BattleScene) drawNextTurnPreview(screen *ebiten.Image) {
+	pos, ok := s.nextTurnPreview()
+	if !ok {
+		return
+	}
+	const period, minAlpha, maxAlpha = 1.4, 0.35, 0.65
+	wave := (1 + math.Cos(2*math.Pi*s.gaugeColorAnimTimer/period)) / 2
+	img := s.game.TimelineIcons[s.waitingActor]
+	b := img.Bounds()
+	op := &ebiten.DrawImageOptions{}
+	op.GeoM.Translate(s.timelineIconX(pos)+(iconSize-float64(b.Dx()))/2, trackCenterY-float64(b.Dy())/2)
+	op.ColorScale.ScaleAlpha(float32(minAlpha + (maxAlpha-minAlpha)*wave))
+	screen.DrawImage(img, op)
 }
 
 // statusBarAlpha computes the intro fade-in alpha shared by the status HUD
 // (name plates, HP/MP, and the my-turn overlay drawn separately on top).
 func (s *BattleScene) statusBarAlpha() float64 {
-	alpha := 1.0
-	if s.introActive {
-		if s.introPhase < 3 {
-			alpha = 0.0
-		} else {
-			ratio := 1.0 - s.introCharOffsetX/introStartOffsetX
-			const fadeStart = 0.7
-			if ratio < fadeStart {
-				alpha = 0.0
-			} else {
-				alpha = (ratio - fadeStart) / (1.0 - fadeStart)
-				if alpha > 1.0 {
-					alpha = 1.0
-				}
-			}
-		}
+	if !s.introActive {
+		return 1
 	}
-	return alpha
+	if s.introPhase < 3 {
+		return 0
+	}
+	const fadeStart = 0.7
+	ratio := 1 - s.introCharOffsetX/introStartOffsetX
+	return min(max((ratio-fadeStart)/(1-fadeStart), 0), 1)
 }
 
 func (s *BattleScene) drawStatusBar(screen *ebiten.Image) {
-
 	alpha := s.statusBarAlpha()
 	for i := range partySize {
-		sx, sy := partyNamePosition(i)
-
-		s.drawPartyName(screen, i, sx, sy, alpha)
-
-		isDead := s.game.PlayerHP[i] <= 0
-		valueColor := uiColorText
-		if isDead {
-			valueColor = uiColorDead
-		}
-
-		drawStatusBox(screen, s.game, battleStatusLayout, sx, sy, battleStatusBlockW,
-			s.game.PlayerHP[i], s.game.PlayerMaxHP[i],
-			s.game.PlayerMP[i], s.game.PlayerMaxMP[i],
-			alpha, valueColor, isDead)
-
+		x, y := partyNamePosition(i)
+		s.drawPartyName(screen, i, x, y, alpha)
+		drawStatusBox(screen, s.game, battleStatusLayout, i, x, y, battleStatusBlockW, alpha)
 	}
 }
 
@@ -243,85 +177,33 @@ func (s *BattleScene) drawGaugeTriangle(screen *ebiten.Image) {
 	if !s.gaugeUnlocked {
 		return
 	}
-	x := gaugeTriX
-	y := gaugeTriY
-	w := float64(s.game.GaugeImg.Bounds().Dx())
-	h := float64(s.game.GaugeImg.Bounds().Dy())
-	pad := gaugeImgBorder
-	ix := x + pad
-	iy := y + pad
-	iw := w - pad*2
-	ih := h - pad*2
-
-	completedStages := s.gaugePoint / gaugePointsPerStage
-	remainder := s.gaugePoint % gaugePointsPerStage
-	filledHeight := float64(completedStages)*(float64(gaugePointsPerStage)*gaugeFillPerPoint+gaugeDividerHeight) +
-		float64(remainder)*gaugeFillPerPoint
-	if filledHeight > ih {
-		filledHeight = ih
+	b := s.game.GaugeImg.Bounds()
+	inner := tapRect{
+		x: gaugeTriX + gaugeImgBorder, y: gaugeTriY + gaugeImgBorder,
+		w: float64(b.Dx()) - gaugeImgBorder*2, h: float64(b.Dy()) - gaugeImgBorder*2,
 	}
-	if filledHeight < 0 {
-		filledHeight = 0
+	// たまった段階を下から塗り、その上に、次の段階のとちゅうまでを塗る。
+	const stageH = gaugePointsPerStage*gaugeFillPerPoint + gaugeDividerHeight
+	full, rest := s.gaugePoint/gaugePointsPerStage, s.gaugePoint%gaugePointsPerStage
+	for stage := range full {
+		bottom := float64(stage) * stageH
+		fillGaugeTriSegment(screen, inner, bottom, bottom+stageH, s.gaugeSegmentColor(stage))
 	}
-
-	ixI := int(math.Round(ix))
-	iyI := int(math.Round(iy))
-	iwI := int(math.Round(iw))
-	ihI := int(math.Round(ih))
-
-	stageSlot := float64(gaugePointsPerStage)*gaugeFillPerPoint + gaugeDividerHeight
-
-	for stage := 0; stage < completedStages && stage < gaugeMaxStage; stage++ {
-		hStart := float64(stage) * stageSlot
-		hEnd := hStart + stageSlot
-		if hEnd > ih {
-			hEnd = ih
-		}
-		s.fillGaugeTriSegment(screen, ixI, iyI, iwI, ihI, hStart, hEnd, s.gaugeSegmentColor(stage))
-	}
-
-	if remainder > 0 && completedStages < gaugeMaxStage {
-		hStart := float64(completedStages) * stageSlot
-		hEnd := hStart + float64(remainder)*gaugeFillPerPoint
-		if hEnd > ih {
-			hEnd = ih
-		}
-		s.fillGaugeTriSegment(screen, ixI, iyI, iwI, ihI, hStart, hEnd, s.gaugeSegmentColor(completedStages))
+	if rest > 0 {
+		bottom := float64(full) * stageH
+		fillGaugeTriSegment(screen, inner, bottom, bottom+float64(rest)*gaugeFillPerPoint, s.gaugeSegmentColor(full))
 	}
 
 	op := &ebiten.DrawImageOptions{}
-	op.GeoM.Translate(x, y)
+	op.GeoM.Translate(gaugeTriX, gaugeTriY)
 	screen.DrawImage(s.game.GaugeImg, op)
-}
-
-// drawSkillSubMenuEnlarged is used only by the skill-upgrade tutorial's
-// mockup (field_tutorial.go): it renders the normal skill submenu into a
-// scratch buffer, then composites that buffer back onto screen scaled up by
-// battleSkillPanelScale around battleSkillPanelPivot (the panel's own right
-// edge) so the level buttons read more clearly while being
-// explained, without pushing anything off the right edge of the screen.
-// Real battles keep drawing drawSkillSubMenu at normal size.
-func (s *BattleScene) drawSkillSubMenuEnlarged(screen *ebiten.Image) {
-	if s.skillSubMenuImg == nil {
-		s.skillSubMenuImg = ebiten.NewImage(gameWidth, gameHeight)
-	}
-	buf := s.skillSubMenuImg
-	buf.Clear()
-	s.drawSkillSubMenu(buf)
-
-	pivotX, pivotY := s.battleSkillPanelPivot()
-	op := &ebiten.DrawImageOptions{}
-	op.GeoM.Translate(-pivotX, -pivotY)
-	op.GeoM.Scale(battleSkillPanelScale, battleSkillPanelScale)
-	op.GeoM.Translate(pivotX, pivotY)
-	screen.DrawImage(buf, op)
 }
 
 func (s *BattleScene) drawSkillSubMenu(screen *ebiten.Image) {
 	p := s.waitingActor
 	skills := s.game.CharacterSkills(p)
 
-	skillListFace := s.game.FontFace(battleSubSkillFontSize)
+	skillListFace := s.game.FontFace(battleListFontSize)
 	lvFace := s.game.FontFace(battleSubLevelFontSize)
 	mpFace := s.game.FontFace(battleSubMPFontSize)
 
@@ -333,23 +215,10 @@ func (s *BattleScene) drawSkillSubMenu(screen *ebiten.Image) {
 			return
 		}
 		sk := skills[i]
-		curLv := min(max(s.game.PlayerSkillLv[p][i], 1), len(sk.Levels))
-
-		lv := min(max(s.skillLevelCursors[p][i], 1), curLv)
-
-		data := sk.Levels[lv-1]
-		costText := fmt.Sprintf("MP%d", s.effectiveMPCost(data.MPCost))
-		insufficient := s.game.PlayerMP[p] < s.effectiveMPCost(data.MPCost)
-
+		curLv, lv := s.game.skillLevel(p, i), s.skillLevelCursor(p, i)
+		cost := s.effectiveMPCost(sk.Levels[lv-1].MPCost)
 		selected := i == s.skillIndex
-
-		textCol := uiColorText
-		if selected {
-			textCol = uiColorSelect
-		}
-		if insufficient {
-			textCol = uiColorDisabled
-		}
+		textCol := keyHintColor(selected, s.game.PlayerMP[p] >= cost)
 
 		drawBattleRowBox(dst, rowRect, selected)
 		nameX, nameY := battleListNamePoint(rowRect)
@@ -357,47 +226,28 @@ func (s *BattleScene) drawSkillSubMenu(screen *ebiten.Image) {
 
 		// 下の段の左にMP。右の縦の真ん中に使うレベル、選んでいて強化してあればその上下に▲▼。
 		lowerY := rowRect.y + battleSubLowerLineY
-		drawTextAligned(dst, costText, mpFace, nameX, lowerY, textCol, text.AlignStart, text.AlignCenter)
+		drawTextAligned(dst, fmt.Sprintf("MP%d", cost), mpFace, nameX, lowerY, textCol, text.AlignStart, text.AlignCenter)
 		cx, cy, _, _ := s.skillLevelSpinner(row)
 		drawTextAligned(dst, skillLvText(lv), lvFace, cx, cy, textCol, text.AlignCenter, text.AlignCenter)
 		if !selected || curLv <= 1 {
 			return
 		}
-		arrowCol := func(enabled bool) color.Color {
-			if enabled {
-				return uiColorSelect
-			}
-			return skillLevelArrowOffColor
-		}
-		drawSkillLevelArrow(dst, cx, cy-battleSkillLvArrowDY, true, arrowCol(lv < curLv))
-		drawSkillLevelArrow(dst, cx, cy+battleSkillLvArrowDY, false, arrowCol(lv > 1))
+		// それ以上レベルを変えられない向きは灰色。
+		drawSkillLevelArrow(dst, cx, cy-battleSkillLvArrowDY, true, keyHintColor(true, lv < curLv))
+		drawSkillLevelArrow(dst, cx, cy+battleSkillLvArrowDY, false, keyHintColor(true, lv > 1))
 	})
 }
 
-// skillLevelArrowOffColor は、それ以上レベルを変えられない向きの三角の色。
-var skillLevelArrowOffColor = color.RGBA{90, 90, 100, 255}
-
-func (s *BattleScene) drawLogWindowBackground(screen *ebiten.Image) {
-	drawLogBand(screen, 0, logPanelY, gameWidth, logBandH)
-}
-
-// logBandH はバトルログと説明の文の帯の高さ。
-const logBandH = 28.0
-
-// drawLogBand は、バトルログや説明の文の後ろに敷く帯(黒の半透明に、上下に
-// 白い線)を描く。
-func drawLogBand(screen *ebiten.Image, x, y, w, h float64) {
-	fillRect(screen, x, y, w, h, color.RGBA{0, 0, 0, 200})
-	borderColor := color.RGBA{255, 255, 255, 255}
-	fillRect(screen, x, y, w, 1, borderColor)
-	fillRect(screen, x, y+h-1, w, 1, borderColor)
-}
-
-func (s *BattleScene) drawBattleMessage(screen *ebiten.Image) {
+// drawBattleLog は、バトルログの文を、後ろに敷く帯(地の色に、上下に線)と
+// いっしょに描く。
+func (s *BattleScene) drawBattleLog(screen *ebiten.Image) {
 	if s.battleLog == "" {
 		return
 	}
-	drawTextAligned(screen, s.battleLog, s.game.FontFace(18), float64(gameWidth)/2, logPanelY+logPanelH/2, uiColorText, text.AlignCenter, text.AlignCenter)
+	fillRect(screen, 0, logPanelY, gameWidth, logPanelH, uiColorBoxFill)
+	fillRect(screen, 0, logPanelY, gameWidth, 1, uiColorBoxLine)
+	fillRect(screen, 0, logPanelY+logPanelH-1, gameWidth, 1, uiColorBoxLine)
+	drawTextAligned(screen, s.battleLog, s.game.FontFace(18), gameWidth/2, logPanelY+logPanelH/2, uiColorText, text.AlignCenter, text.AlignCenter)
 }
 
 const (
@@ -414,32 +264,20 @@ func gameOverChoiceRects() []tapRect {
 	}
 }
 
-func (s *BattleScene) drawDirectMessages(screen *ebiten.Image) {
-	if s.battlePhase == phaseBattleEnd && !s.isWon && s.battleLogTimer <= 0 && s.balance == nil {
-		winX, winY, winW, winH := gameOverWinX, gameOverWinY, gameOverWinW, gameOverWinH
-		fillRect(screen, winX, winY, winW, winH, color.RGBA{40, 10, 10, 220})
-		fillRect(screen, winX, winY, winW, 1, uiColorDanger)
-		fillRect(screen, winX, winY+winH, winW, 1, uiColorDanger)
-		fillRect(screen, winX, winY, 1, winH, uiColorDanger)
-		fillRect(screen, winX+winW, winY, 1, winH, uiColorDanger)
+func (s *BattleScene) drawGameOverChoices(screen *ebiten.Image) {
+	if s.battlePhase != phaseBattleEnd || s.isWon || s.battleLogTimer > 0 || s.balance != nil {
+		return
+	}
+	drawUIBox(screen, tapRect{x: gameOverWinX, y: gameOverWinY, w: gameOverWinW, h: gameOverWinH}, false)
 
-		gameOverFace := s.game.FontFace(18)
-		gameOverArrowGap := text.Advance("▶ ", gameOverFace)
-
-		retryCol := uiColorText
-		retrySelected := s.gameOverIdx == 0
-		if retrySelected {
-			retryCol = uiColorSelect
-			drawSelectCursor(screen, gameOverFace, winX+24, winY+22, retryCol)
+	face := s.game.FontFace(18)
+	x := gameOverWinX + 24
+	for i, label := range []string{"リトライ", "タイトルへ戻る"} {
+		y := gameOverWinY + 22 + 28*float64(i)
+		col := keyHintColor(s.gameOverIdx == i, true)
+		if s.gameOverIdx == i {
+			drawSelectCursor(screen, face, x, y, col)
 		}
-		drawText(screen, "リトライ", gameOverFace, winX+24+gameOverArrowGap, winY+22, retryCol)
-
-		titleCol := uiColorText
-		titleSelected := s.gameOverIdx == 1
-		if titleSelected {
-			titleCol = uiColorSelect
-			drawSelectCursor(screen, gameOverFace, winX+24, winY+50, titleCol)
-		}
-		drawText(screen, "タイトルへ戻る", gameOverFace, winX+24+gameOverArrowGap, winY+50, titleCol)
+		drawText(screen, label, face, x+text.Advance("▶ ", face), y, col)
 	}
 }

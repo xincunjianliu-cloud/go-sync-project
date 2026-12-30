@@ -1,6 +1,9 @@
 package main
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
 
 func TestRewindSnapshotRestoresWholePartyAndAttackEffects(t *testing.T) {
 	g := &Game{
@@ -37,7 +40,7 @@ func TestRewindSnapshotRestoresWholePartyAndAttackEffects(t *testing.T) {
 	if got, want := g.PlayerHP, [partySize]int{70, 60, 50, 40}; got != want {
 		t.Fatalf("party HP = %v, want %v", got, want)
 	}
-	if got, want := s.atbGauge[:partySize], []float64{100, 100, 0, 0}; !equalFloatSlices(got, want) {
+	if got, want := s.atbGauge[:partySize], []float64{100, 100, 0, 0}; !slices.Equal(got, want) {
 		t.Fatalf("party ATB = %v, want %v", got, want)
 	}
 	if len(s.PlayerBuffs[0]) != 1 || len(s.PlayerDebuffs[0]) != 1 {
@@ -51,16 +54,4 @@ func TestRewindSnapshotRestoresWholePartyAndAttackEffects(t *testing.T) {
 	if !s.waitStance[0] || !s.waitStance[1] || len(s.waitOrder) != 2 {
 		t.Fatal("wait stance was not restored")
 	}
-}
-
-func equalFloatSlices(a, b []float64) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if a[i] != b[i] {
-			return false
-		}
-	}
-	return true
 }

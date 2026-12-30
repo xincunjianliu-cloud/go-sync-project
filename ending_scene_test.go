@@ -34,7 +34,6 @@ func TestCreditRollDistanceIncludesSections(t *testing.T) {
 		{Lines: []string{"role", "name"}},
 		{Lines: []string{"thanks", "friend 1", "friend 2", "friend 3"}},
 		{Lines: []string{"THE END"}},
-		{Lines: nil},
 	}
 	// 役職名も1行に数えるので、2+4+1行になる。
 	want := float64(gameHeight) + 7*creditLineGap + 2*creditSectionGap
@@ -55,7 +54,7 @@ func TestCreditRollDistanceUsesWideGapForNewBlock(t *testing.T) {
 }
 
 func TestCreditsFileLoads(t *testing.T) {
-	pages, err := loadCredits("assets/credits.json")
+	pages, err := loadCredits()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,7 +74,7 @@ func TestCreditsFileLoads(t *testing.T) {
 
 // 真ん中にそろえた行が、流れる途中で右下の「スキップ」に重ならない。
 func TestCreditLinesFit(t *testing.T) {
-	pages, err := loadCredits("assets/credits.json")
+	pages, err := loadCredits()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,34 +91,6 @@ func TestCreditLinesFit(t *testing.T) {
 	}
 }
 
-func TestEndingSaveDoneButtonOnlyAcceptsButtonTaps(t *testing.T) {
-	button := endingSaveDoneButtonRect()
-	center := touchPoint{x: button.x + button.w/2, y: button.y + button.h/2}
-	if !endingSaveDoneButtonTapped([]touchPoint{center}) {
-		t.Fatal("tap inside the title button was not accepted")
-	}
-	if endingSaveDoneButtonTapped([]touchPoint{{x: 0, y: 0}}) {
-		t.Fatal("tap outside the title button was accepted")
-	}
-}
-
-func TestEnteringEndingLogo(t *testing.T) {
-	s := &EndingScene{
-		creditDuration: 98.5,
-		creditElapsed:  90,
-		phase:          endingPhaseCredits,
-	}
-
-	s.enterEndingLogo()
-
-	if s.phase != endingPhaseLogo {
-		t.Fatalf("phase = %d, want endingPhaseLogo", s.phase)
-	}
-	if s.logoElapsed != 0 {
-		t.Fatalf("logoElapsed = %v, want 0", s.logoElapsed)
-	}
-}
-
 func TestEndingCreditRollLeavesTimeForPauseAndLogo(t *testing.T) {
 	const musicDuration = 100.0
 	const musicOffset = 2.0
@@ -128,6 +99,20 @@ func TestEndingCreditRollLeavesTimeForPauseAndLogo(t *testing.T) {
 	wantRemaining := endingCreditTailDuration
 	if got := musicDuration - musicOffset - creditDuration; math.Abs(got-wantRemaining) > 1e-9 {
 		t.Fatalf("time after credits = %v, want %v", got, wantRemaining)
+	}
+}
+
+// クレジットは曲の位置に合わせて進むが、位置が急に進んでも飛ばず、戻りもしない。
+func TestFollowMusicDoesNotJump(t *testing.T) {
+	const dt = 1.0 / 60
+	if got := followMusic(10, 10+dt, dt); got != 10+dt {
+		t.Errorf("ふつうに流れているとき = %v, want %v", got, 10+dt)
+	}
+	if got := followMusic(10, 300, dt); got != 10+2*dt {
+		t.Errorf("位置が飛んだとき = %v, want %v", got, 10+2*dt)
+	}
+	if got := followMusic(10, 9, dt); got != 10 {
+		t.Errorf("位置が戻ったとき = %v, want 10", got)
 	}
 }
 

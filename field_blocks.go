@@ -16,46 +16,30 @@ func blockKey(mapPath, id string) string {
 	return mapPath + "|" + id
 }
 
-const blockNearMargin = chestTriggerMargin
-
-func blockNear(b *FieldBlock, px, py float64) bool {
-	return px >= b.X-blockNearMargin && px <= b.X+b.Width+blockNearMargin &&
-		py >= b.Y-blockNearMargin && py <= b.Y+b.Height+blockNearMargin
+// nearToBlock は、主人公がブロックbをつかめる所にいるか。
+func (s *FieldScene) nearToBlock(b *FieldBlock) bool {
+	return s.feetIn(TiledObject{X: b.X, Y: b.Y, Width: b.Width, Height: b.Height}, examineMargin)
 }
 
-func (s *FieldScene) findBlockByID(id string) *FieldBlock {
-	for _, b := range s.blocks {
-		if b.ID == id {
-			return b
-		}
-	}
-	return nil
-}
-
-func (s *FieldScene) beginPushingBlock(id string) {
-	s.isPushingBlock = true
-	s.pushingBlockID = id
-	s.blockStepActive = false
-	s.blockStepElapsed = 0
+func (s *FieldScene) beginPushingBlock(b *FieldBlock) {
+	s.pushingBlock = b
 	s.nearExamineEvent = false
-	s.nearBlockID = ""
+	s.nearBlock = nil
 }
 
 func (s *FieldScene) endPushingBlock() {
 	if s.blockStepActive {
 		s.finishBlockStep()
 	}
-	s.isPushingBlock = false
-	s.pushingBlockID = ""
+	s.pushingBlock = nil
 	s.updateBlockDoors()
 }
 
 const blockStepDuration = 0.16
 
-func blockStepVector(dir int) (dx, dy float64) {
+// dirVector は向き(0=下 1=左 2=右 3=上)に1進むときの縦と横。
+func dirVector(dir int) (dx, dy float64) {
 	switch dir {
-	case 0:
-		return 0, 1
 	case 1:
 		return -1, 0
 	case 2:
@@ -63,59 +47,37 @@ func blockStepVector(dir int) (dx, dy float64) {
 	case 3:
 		return 0, -1
 	}
-	return 0, 0
+	return 0, 1
 }
 
-func (s *FieldScene) updateBlockPush(dt float64, inputHeld bool) float64 {
-	block := s.findBlockByID(s.pushingBlockID)
-	if block == nil {
-		s.endPushingBlock()
-		return 0
-	}
-
+// updateBlockPush はブロックを押して1マスずつ動かす。
+func (s *FieldScene) updateBlockPush(dt float64, inputHeld bool) {
+	block := s.pushingBlock
 	if s.blockStepActive {
-		prevPX, prevPY := s.px, s.py
 		s.blockStepElapsed += dt
 		t := s.blockStepElapsed / blockStepDuration
 		if t >= 1 {
 			s.finishBlockStep()
-		} else {
-			s.px = lerp(s.blockStepStartPX, s.blockStepTargetPX, t)
-			s.py = lerp(s.blockStepStartPY, s.blockStepTargetPY, t)
-			block.X = lerp(s.blockStepStartBX, s.blockStepTargetBX, t)
-			block.Y = lerp(s.blockStepStartBY, s.blockStepTargetBY, t)
+			return
 		}
-		return math.Hypot(s.px-prevPX, s.py-prevPY)
+		s.px = lerp(s.blockStepStartPX, s.blockStepTargetPX, t)
+		s.py = lerp(s.blockStepStartPY, s.blockStepTargetPY, t)
+		block.X = lerp(s.blockStepStartBX, s.blockStepTargetBX, t)
+		block.Y = lerp(s.blockStepStartBY, s.blockStepTargetBY, t)
+		return
 	}
-
 	if !inputHeld {
-		return 0
+		return
 	}
 
-	stepX, stepY := blockStepVector(s.dir)
-	if stepX == 0 && stepY == 0 {
-		return 0
-	}
-
-	tileW := float64(s.tileMap.TileWidth)
-	tileH := float64(s.tileMap.TileHeight)
-	if tileW <= 0 {
-		tileW = 32
-	}
-	if tileH <= 0 {
-		tileH = 32
-	}
-
-	targetPX := s.px + stepX*tileW
-	targetPY := s.py + stepY*tileH
-	targetBX := block.X + stepX*tileW
-	targetBY := block.Y + stepY*tileH
-
-	pLeft, pTop, pRight, pBottom := s.collisionRectAt(targetPX, targetPY)
-	blockBlocked := s.rectHitsObstacles(targetBX, targetBY, targetBX+block.Width, targetBY+block.Height, block.ID)
-	playerBlocked := s.rectHitsObstacles(pLeft, pTop, pRight, pBottom, block.ID)
-	if blockBlocked || playerBlocked {
-		return 0
+	dirX, dirY := dirVector(s.dir)
+	stepX, stepY := dirX*float64(s.tileMap.TileWidth), dirY*float64(s.tileMap.TileHeight)
+	targetPX, targetPY := s.px+stepX, s.py+stepY
+	targetBX, targetBY := block.X+stepX, block.Y+stepY
+	left, top, right, bottom := s.collisionRectAt(targetPX, targetPY)
+	if s.rectHitsObstacles(targetBX, targetBY, targetBX+block.Width, targetBY+block.Height, block) ||
+		s.rectHitsObstacles(left, top, right, bottom, block) {
+		return
 	}
 
 	s.blockStepActive = true
@@ -124,20 +86,13 @@ func (s *FieldScene) updateBlockPush(dt float64, inputHeld bool) float64 {
 	s.blockStepTargetPX, s.blockStepTargetPY = targetPX, targetPY
 	s.blockStepStartBX, s.blockStepStartBY = block.X, block.Y
 	s.blockStepTargetBX, s.blockStepTargetBY = targetBX, targetBY
-	return 0
 }
 
 func (s *FieldScene) finishBlockStep() {
-	block := s.findBlockByID(s.pushingBlockID)
+	block := s.pushingBlock
 	s.px, s.py = s.blockStepTargetPX, s.blockStepTargetPY
-	s.blockStepActive = false
-	if block == nil {
-		return
-	}
 	block.X, block.Y = s.blockStepTargetBX, s.blockStepTargetBY
-	if s.game.BlockPositions == nil {
-		s.game.BlockPositions = make(map[string][2]float64)
-	}
+	s.blockStepActive = false
 	s.game.BlockPositions[blockKey(s.currentMap, block.ID)] = [2]float64{block.X, block.Y}
 	s.requestAutoSave()
 }
@@ -146,29 +101,17 @@ func lerp(a, b, t float64) float64 {
 	return a + (b-a)*t
 }
 
-func (s *FieldScene) findBlockSpot(spotID string) (TiledObject, bool) {
-	for obj, p := range eventObjects(s.tileMap.Layers) {
-		if isBlockSpotObj(p) && p["id"] == spotID {
-			return obj, true
-		}
-	}
-	return TiledObject{}, false
-}
-
 const blockSpotTolerance = 4.0
 
 func blockOnSpot(b *FieldBlock, spot TiledObject) bool {
 	return math.Abs(b.X-spot.X) <= blockSpotTolerance && math.Abs(b.Y-spot.Y) <= blockSpotTolerance
 }
 
+// blockSpotFilled は、ブロックを置く場所spotIDにブロックが乗っているか。
 func (s *FieldScene) blockSpotFilled(spotID string) bool {
-	spot, ok := s.findBlockSpot(spotID)
-	if !ok {
-		return false
-	}
-	for _, b := range s.blocks {
-		if blockOnSpot(b, spot) {
-			return true
+	for obj, p := range eventObjects(s.tileMap.Layers) {
+		if isBlockSpotObj(p) && p["id"] == spotID {
+			return slices.ContainsFunc(s.blocks, func(b *FieldBlock) bool { return blockOnSpot(b, obj) })
 		}
 	}
 	return false
@@ -180,77 +123,45 @@ func (s *FieldScene) blockDoorIsOpen(obj TiledObject) bool {
 
 func (s *FieldScene) spotBelongsToOpenDoor(spotID string) bool {
 	for obj, p := range eventObjects(s.tileMap.Layers) {
-		if !isBlockDoorObj(p) || !s.blockDoorIsOpen(obj) {
-			continue
-		}
-		if slices.Contains(splitKeyNames(p["spots"]), spotID) {
+		if isBlockDoorObj(p) && s.blockDoorIsOpen(obj) && slices.Contains(splitKeyNames(p["spots"]), spotID) {
 			return true
 		}
 	}
 	return false
 }
 
-// blockIsLocked reports whether a block has already unlocked its door by
-// sitting on its spot, and should no longer be pushable.
+// blockIsLocked は、ブロックが置く場所に乗って扉を開けたあとか(もう押せない)。
 func (s *FieldScene) blockIsLocked(b *FieldBlock) bool {
 	for obj, p := range eventObjects(s.tileMap.Layers) {
-		if !isBlockSpotObj(p) {
-			continue
-		}
-		if !blockOnSpot(b, obj) {
-			continue
-		}
-		if spotID := p["id"]; spotID != "" && s.spotBelongsToOpenDoor(spotID) {
+		if isBlockSpotObj(p) && blockOnSpot(b, obj) && s.spotBelongsToOpenDoor(p["id"]) {
 			return true
 		}
 	}
 	return false
 }
 
+// updateBlockDoors は、置く場所が全部うまったブロックの扉を開ける。
 func (s *FieldScene) updateBlockDoors() {
 	for obj, p := range eventObjects(s.tileMap.Layers) {
-		if !isBlockDoorObj(p) {
+		if !isBlockDoorObj(p) || s.blockDoorIsOpen(obj) {
 			continue
 		}
-		if s.blockDoorIsOpen(obj) {
-			continue
-		}
-
 		spotIDs := splitKeyNames(p["spots"])
-		if len(spotIDs) == 0 {
+		unfilled := func(id string) bool { return !s.blockSpotFilled(id) }
+		if len(spotIDs) == 0 || slices.ContainsFunc(spotIDs, unfilled) {
 			continue
-		}
-
-		allFilled := true
-		for _, spotID := range spotIDs {
-			if !s.blockSpotFilled(spotID) {
-				allFilled = false
-				break
-			}
-		}
-		if !allFilled {
-			continue
-		}
-
-		if s.game.UnlockedBlockDoors == nil {
-			s.game.UnlockedBlockDoors = make(map[string]bool)
 		}
 		s.game.UnlockedBlockDoors[chestKey(s.currentMap, obj)] = true
 		s.invalidateMinimap()
-		s.triggerDoorOpenShake()
+		s.screenShakeTimer = doorOpenShakeDuration
 	}
 }
 
+// ブロックの扉が開いたときの画面のゆれの、長さ(秒)と大きさ。
 const (
 	doorOpenShakeDuration = 0.4
 	doorOpenShakePower    = 6.0
 )
-
-func (s *FieldScene) triggerDoorOpenShake() {
-	s.screenShakeTimer = doorOpenShakeDuration
-	s.screenShakeMaxDur = doorOpenShakeDuration
-	s.screenShakePower = doorOpenShakePower
-}
 
 func (s *FieldScene) updateScreenShake(dt float64) {
 	if s.screenShakeTimer <= 0 {
@@ -258,14 +169,10 @@ func (s *FieldScene) updateScreenShake(dt float64) {
 	}
 	s.screenShakeTimer -= dt
 	if s.screenShakeTimer <= 0 {
-		s.screenShakeTimer = 0
-		s.screenShakeX = 0
-		s.screenShakeY = 0
+		s.screenShakeX, s.screenShakeY = 0, 0
 		return
 	}
-	progress := s.screenShakeTimer / s.screenShakeMaxDur
-	bellCurve := math.Sin(progress * math.Pi)
-	power := s.screenShakePower * bellCurve
+	power := doorOpenShakePower * math.Sin(s.screenShakeTimer/doorOpenShakeDuration*math.Pi)
 	s.screenShakeX = (rand.Float64()*2.0 - 1.0) * power
 	s.screenShakeY = (rand.Float64()*2.0 - 1.0) * power
 }

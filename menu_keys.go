@@ -1,12 +1,14 @@
 package main
 
 import (
+	"math"
+
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/inpututil"
 )
 
 // 選択操作のキー入力。メニュー・戦闘・確認画面など、カーソルを動かす所は
-// すべてここの isMenuUp / isMenuDown / isMenuLeft / isMenuRight を使う。
+// すべてここの menuStepY / menuStepX / menuPressX を使う。
 //
 //   - 押した瞬間に1回動き、押し続けるとくり返し動く。
 //   - 一覧の端では止まる(ループしない)。
@@ -107,59 +109,37 @@ func (r *menuKeyRepeat) wait() {
 // fires は、このフレームでdirの方向に動くかを返す。
 func (r *menuKeyRepeat) fires(dir menuDir, every int) bool {
 	r.used = true
-	if r.ticks[dir] <= 0 {
-		return false
-	}
 	for other := range menuDirCount {
 		if other != dir && r.ticks[other] > 0 && r.ticks[other] < r.ticks[dir] {
 			return false
 		}
 	}
-	return repeatFires(r.ticks[dir], menuRepeatDelayTicks, every)
+	return repeatFires(r.ticks[dir], every)
 }
 
-// pressed は、押した瞬間だけtrue。ON/OFFの切り替えのように、
-// くり返すと困る所だけで使う。
-func (r *menuKeyRepeat) pressed(dir menuDir) bool {
-	return r.fires(dir, menuRepeatEvery) && r.ticks[dir] == 1
+// repeatFires は、押し始めからticks目のフレームで動くか(押した瞬間と、少し待ってから
+// everyごと)。
+func repeatFires(ticks, every int) bool {
+	return ticks == 1 || ticks > menuRepeatDelayTicks && (ticks-menuRepeatDelayTicks)%every == 0
 }
 
-func repeatFires(ticks, delay, every int) bool {
-	if ticks <= 0 {
-		return false
+// menuStep は、キーで動かす向き(minusのキーなら-1、plusなら1、動かないなら0)。
+func menuStep(minus, plus menuDir, every int) int {
+	switch {
+	case menuKeys.fires(minus, every):
+		return -1
+	case menuKeys.fires(plus, every):
+		return 1
 	}
-	if ticks == 1 {
-		return true
-	}
-	if ticks <= delay {
-		return false
-	}
-	return (ticks-delay)%every == 0
+	return 0
 }
-
-func isMenuUp() bool    { return menuKeys.fires(menuDirUp, menuRepeatEvery) }
-func isMenuDown() bool  { return menuKeys.fires(menuDirDown, menuRepeatEvery) }
-func isMenuLeft() bool  { return menuKeys.fires(menuDirLeft, menuRepeatEvery) }
-func isMenuRight() bool { return menuKeys.fires(menuDirRight, menuRepeatEvery) }
 
 // menuStepY は上下キーで動かす行数(上なら-1、下なら1、動かないなら0)。
-func menuStepY() int {
-	switch {
-	case isMenuUp():
-		return -1
-	case isMenuDown():
-		return 1
-	}
-	return 0
-}
+func menuStepY() int { return menuStep(menuDirUp, menuDirDown, menuRepeatEvery) }
 
 // menuStepX は左右キーで動かす数(左なら-1、右なら1、動かないなら0)。
-func menuStepX() int {
-	switch {
-	case isMenuLeft():
-		return -1
-	case isMenuRight():
-		return 1
-	}
-	return 0
-}
+func menuStepX() int { return menuStep(menuDirLeft, menuDirRight, menuRepeatEvery) }
+
+// menuPressX はmenuStepXと同じだが、押した瞬間だけで、押し続けてもくり返さない。
+// ON/OFFの切り替えのように、くり返すと困る所で使う。
+func menuPressX() int { return menuStep(menuDirLeft, menuDirRight, math.MaxInt) }

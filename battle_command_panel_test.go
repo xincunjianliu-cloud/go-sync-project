@@ -29,11 +29,11 @@ func TestBattleCommandCellsFit(t *testing.T) {
 		if lines := battleCommandGrid.lines(len(cmds)); lines != 2 || battleCommandGrid.visibleLines(len(cmds)) != lines {
 			t.Errorf("コマンド%d個が%d段で、全部見えていない", len(cmds), lines)
 		}
-		if _, _, _, _, _, ok := battleCommandGrid.scrollBar(len(cmds), 0); ok {
+		if battleCommandGrid.scrollBar(len(cmds)) != (scrollBar{}) {
 			t.Error("コマンドにスクロールバーが出る")
 		}
 		for row, cmd := range cmds {
-			cell := s.battleCommandCell(row)
+			cell := battleCommandGrid.cellAt(len(cmds), row, 0)
 			if cell.x < 0 || cell.y < 0 || cell.x+cell.w > gameWidth || cell.y+cell.h > gameHeight {
 				t.Errorf("「%s」のマス%vが画面から出る", battleCommandLabel(cmd), cell)
 			}
@@ -50,7 +50,7 @@ func TestBattleCommandCellsFit(t *testing.T) {
 // 0.72倍ほどに縮むので、高さ62以上で約44pt(押しやすいとされる大きさ)になる。
 func TestBattleCommandCellsLargeEnoughForFingers(t *testing.T) {
 	s := &BattleScene{game: &Game{}, gaugeUnlocked: true}
-	cell := s.battleCommandCell(0)
+	cell := battleCommandGrid.cellAt(len(s.battleCommandList()), 0, 0)
 	if cell.h < 62 || cell.w < 100 {
 		t.Errorf("コマンドのマス%.0fx%.0fが小さい", cell.w, cell.h)
 	}

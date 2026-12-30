@@ -4,8 +4,8 @@ import "testing"
 
 func TestRooftopDoorOpensWithAllBossKeys(t *testing.T) {
 	tmap := TiledMap{Width: 10, Height: 10, TileWidth: 32, TileHeight: 32, Layers: []TiledLayer{{
-		Type:       "objectgroup",
-		Properties: []TiledProperty{{Name: "eventlayer", Value: true}},
+		Type:  "objectgroup",
+		Class: eventsLayerClass,
 		Objects: []TiledObject{{
 			X: 0, Y: 0, Width: 64, Height: 64, Class: rooftopDoorClass,
 			Properties: []TiledProperty{{Name: "行き先マップ", Value: "rooftop.tmj"}},
@@ -17,8 +17,8 @@ func TestRooftopDoorOpensWithAllBossKeys(t *testing.T) {
 	s := &FieldScene{game: g, tileMap: tmap, px: 16, py: 16, preparedDoorMap: "assets/maps/rooftop.tmj"}
 
 	for n := range rooftopKeyBosses {
-		if got := rooftopKeysOwned(g); got != n {
-			t.Fatalf("カギの数 %d(%dのはず)", got, n)
+		if got, want := rooftopKeysLeft(g), len(rooftopKeyBosses)-n; got != want {
+			t.Fatalf("残りのカギの数 %d(%dのはず)", got, want)
 		}
 		s.checkDoorProximity()
 		if s.nearDoorEvent || !s.nearLockedRooftopDoor {

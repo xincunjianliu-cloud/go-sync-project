@@ -16,10 +16,7 @@ func TestRoomSceneAfterBattleSkipsBannerAndAutoHeal(t *testing.T) {
 	g := &Game{}
 	g.ResetForNewGame()
 	g.PlayerHP[0] = 1
-	field, err := NewRoomSceneAfterBattle(g, startMapPath, 224, 640, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	field := NewRoomSceneAfterBattle(g, startMapPath, 224, 640, 0)
 	if field.mapNameBannerActive {
 		t.Error("戦闘から戻ったのに地名が出ます")
 	}
@@ -38,26 +35,28 @@ func TestRoomSceneAfterBattleSkipsBannerAndAutoHeal(t *testing.T) {
 	if g.PlayerHP[0] == 1 {
 		t.Error("autohealのマップに入ったのに回復しません")
 	}
+	if _, err := NewRoomScene(g, startMapPath, 0, 0, "無い着地点", 0); err == nil {
+		t.Error("着地点が無いのに、エラーになりません")
+	}
 }
 
-// Tiledで種類をstringのまま書いた数字やtrue/falseも読めること。
-func TestPropIntAndBoolAcceptStrings(t *testing.T) {
+// 名札の数字と true/false が読めること。
+func TestPropIntAndBool(t *testing.T) {
 	for _, c := range []struct {
-		v    any
+		v    string
 		want int
 		ok   bool
-	}{{float64(3), 3, true}, {"3", 3, true}, {" 4 ", 4, true}, {"abc", 0, false}, {true, 0, false}} {
+	}{{"3", 3, true}, {" 4 ", 4, true}, {"abc", 0, false}, {"true", 0, false}, {"", 0, false}} {
 		if got, ok := propInt(c.v); got != c.want || ok != c.ok {
 			t.Errorf("propInt(%#v) = %d, %v", c.v, got, ok)
 		}
 	}
 	for _, c := range []struct {
-		v      any
-		want   bool
-		wantOK bool
-	}{{true, true, true}, {"true", true, true}, {"True", true, true}, {"false", false, true}, {"yes", false, false}, {float64(1), false, false}} {
-		if got, ok := propBool(c.v); got != c.want || ok != c.wantOK {
-			t.Errorf("propBool(%#v) = %v, %v", c.v, got, ok)
+		v    any
+		want bool
+	}{{true, true}, {"true", true}, {"True", true}, {"false", false}, {"yes", false}, {float64(1), false}} {
+		if got := propBool(c.v); got != c.want {
+			t.Errorf("propBool(%#v) = %v", c.v, got)
 		}
 	}
 }

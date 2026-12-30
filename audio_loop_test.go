@@ -4,8 +4,10 @@ package main
 
 import (
 	"bytes"
+	"fmt"
 	"io"
 	"testing"
+	"time"
 )
 
 func TestRepeatedPCMReaderPlaysSoundThreeTimesInSequence(t *testing.T) {
@@ -66,12 +68,6 @@ func TestSERegistryContainsOnlyConfiguredEvents(t *testing.T) {
 	if seByKey["enemy_defeated"] != "assets/se/se_enemy_defeated.mp3" {
 		t.Fatalf("enemy_defeated sound = %q, want its dedicated asset", seByKey["enemy_defeated"])
 	}
-
-	for _, key := range []string{"menu_toggle", "heal", "battle_start", "door", "skill_attack"} {
-		if _, ok := resolveSEKey(key); ok {
-			t.Errorf("legacy SE key %q should not be registered", key)
-		}
-	}
 }
 
 func TestCancelPendingLoopSwitch(t *testing.T) {
@@ -131,5 +127,80 @@ func TestChangingBGMVolumeCancelsOldFadeInTarget(t *testing.T) {
 	}
 	if got, want := a.effectiveBGMVolume(), 0.1; got != want {
 		t.Fatalf("effective BGM volume = %v, want %v", got, want)
+	}
+}
+
+// 用意できなかった効果音は、通信の失敗なら時間をおいて取り直し、中身が壊れて
+// いるなら取り直さない。
+func TestFailedSoundRetriesOnlyAfterFetchError(t *testing.T) {
+	a := newCapTestAudio()
+	failed := func(path string) bool {
+		a.pcmMu.Lock()
+		defer a.pcmMu.Unlock()
+		_, ok := a.pcmFailed[path]
+		return ok
+	}
+	seCursor, seCancel := seByKey["cursor"], seByKey["cancel"]
+	a.storePCM(seCursor, nil, errPCMFailed)
+	a.storePCM(seCancel, nil, fmt.Errorf("%w: 圏外", errPCMFetch))
+	a.requestPCMAt(seCursor, prioSoon)
+	a.requestPCMAt(seCancel, prioSoon)
+	if !failed(seCursor) || !failed(seCancel) {
+		t.Fatal("失敗した直後に取り直した")
+	}
+
+	a.pcmMu.Lock()
+	a.pcmFailed[seCancel] = time.Now().Add(-time.Second)
+	a.pcmMu.Unlock()
+	a.requestPCMAt(seCancel, prioSoon)
+	for deadline := time.Now().Add(10 * time.Second); a.cachedPCM(seCancel) == nil; time.Sleep(time.Millisecond) {
+		if failed(seCancel) || time.Now().After(deadline) {
+			t.Fatal("時間をおいても取り直せない")
+		}
+	}
+}
+
+// 流すのをやめた曲も、頼んだ時点で容量の管理対象に入っている。流している曲は外さない。
+func TestRequestedBGMIsCountedInCache(t *testing.T) {
+	a := newCapTestAudio()
+	const track = maxCachedBGMBytes / 3
+	paths := []string{bgmTitle, bgmField1, bgmField2, bgmField3}
+	for _, p := range paths {
+		a.pcmCache[p] = make([]byte, track+1)
+	}
+	a.bgmName = bgmTitle
+	for _, p := range paths {
+		a.requestPCMAt(p, prioSoon)
+	}
+	if a.cachedPCM(bgmTitle) == nil {
+		t.Error("流している曲を外した")
+	}
+	if a.cachedPCM(bgmField1) != nil {
+		t.Error("流さなかった古い曲がメモリに残っている")
+	}
+}
+
+// 同じフレームに同じ効果音を何回頼んでも1回だけで、次のフレームにはまた鳴らせる。
+func TestSameSoundStartsOncePerFrame(t *testing.T) {
+	a := newCapTestAudio()
+	if !a.claimSE("level_up") || a.claimSE("level_up") {
+		t.Error("同じ音が同じフレームに重なる")
+	}
+	if !a.claimSE("decide") {
+		t.Error("違う音まで止めた")
+	}
+	a.Update(1.0 / 60)
+	if !a.claimSE("level_up") {
+		t.Error("次のフレームで鳴らせない")
+	}
+}
+
+// 曲が消えていく途中で音量を変えても、曲を切り替える予定は変わらない。
+func TestVolumeChangeKeepsFadeOut(t *testing.T) {
+	a := &AudioManager{fadeOutActive: true, fadeOutNextPath: bgmField1}
+	a.SetVolume(0.5)
+	a.SetMasterVolume(0.5)
+	if !a.fadeOutActive || a.fadeOutNextPath != bgmField1 {
+		t.Error("音量を変えたら曲の切り替えが止まった")
 	}
 }

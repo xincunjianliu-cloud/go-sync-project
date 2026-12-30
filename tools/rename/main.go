@@ -20,16 +20,17 @@ import (
 	"os/exec"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"unicode/utf8"
+
+	"my-rpg/internal/storysheet"
 )
 
 const (
 	gamePath   = "game.go"
 	scriptPath = "tools/dialoguegen/sheet_setup.gs"
 	docPath    = "docs/シナリオ記述ルール.md"
-	// narrationWord はシートでナレーションを表す言葉(tools/dialoguegen と同じ)。
-	narrationWord = "ナレーション"
 )
 
 func main() {
@@ -44,10 +45,14 @@ func main() {
 		}
 		files[p] = string(data)
 	}
+	names, party, err := currentNames(files[gamePath])
+	if err != nil {
+		fail(err.Error())
+	}
 	args := os.Args[1:]
 	if len(args) == 0 {
 		var ok bool
-		if args, ok = askNames(orderedNames(files[gamePath]), os.Stdin, os.Stdout); !ok {
+		if args, ok = askNames(names, party, os.Stdin, os.Stdout); !ok {
 			fmt.Println("何も変えずに終わりました")
 			return
 		}
@@ -82,14 +87,14 @@ func main() {
 	} else {
 		fmt.Println("2. " + scriptPath + " の中身を全部コピーし、「拡張機能」→「Apps Script」に貼り替えて保存して実行する")
 	}
-	fmt.Println("3. go run ./tools/update を打ってゲームに取り込む")
+	fmt.Println("3. go run ./tools/update scenario を打ってゲームに取り込む")
 	fmt.Println("   (「仲間・ボス以外の名前」に古い名前が出たら、シートに置き換え忘れがある)")
 }
 
 // rename は3つのファイルの中身を受け取り、名前を変えた中身を返す。
 func rename(files map[string]string, args []string) (map[string]string, error) {
 	game := files[gamePath]
-	names, err := currentNames(game)
+	names, _, err := currentNames(game)
 	if err != nil {
 		return nil, err
 	}
@@ -98,18 +103,18 @@ func rename(files map[string]string, args []string) (map[string]string, error) {
 		pairs[strings.TrimSpace(args[i])] = strings.TrimSpace(args[i+1])
 	}
 	after := map[string]bool{} // 変えた後の名前(かぶり確認用)
-	for n := range names {
+	for _, n := range names {
 		if _, renamed := pairs[n]; !renamed {
 			after[n] = true
 		}
 	}
 	for from, to := range pairs {
 		switch {
-		case !names[from]:
-			return nil, fmt.Errorf("「%s」は今の仲間・ボスの名前にありません(今の名前: %s)", from, joinNames(game))
+		case !slices.Contains(names, from):
+			return nil, fmt.Errorf("「%s」は今の仲間・ボスの名前にありません(今の名前: %s)", from, strings.Join(names, ", "))
 		case to == "" || strings.ContainsAny(to, "\"'\\,\n"):
 			return nil, fmt.Errorf("新しい名前「%s」には \" ' \\ , は使えません", to)
-		case after[to] || to == narrationWord:
+		case after[to] || to == storysheet.NarrationWord:
 			return nil, fmt.Errorf("「%s」はほかの人の名前とかぶります", to)
 		}
 		after[to] = true
@@ -142,38 +147,27 @@ var (
 	quoted      = regexp.MustCompile(`"([^"]*)"`)
 )
 
-func currentNames(game string) (map[string]bool, error) {
+// currentNames は今の名前を仲間、ボスの順に返す。party は仲間の人数。
+func currentNames(game string) (names []string, party int, err error) {
 	blocks := nameBlock.FindAllString(game, -1)
 	if len(blocks) != 2 {
-		return nil, fmt.Errorf("%s に PlayerNames と BossNames が見つかりません", gamePath)
+		return nil, 0, fmt.Errorf("%s に PlayerNames と BossNames が見つかりません", gamePath)
 	}
-	names := map[string]bool{}
-	for _, b := range blocks {
+	for i, b := range blocks {
 		for _, m := range quoted.FindAllStringSubmatch(b, -1) {
-			names[m[1]] = true
+			names = append(names, m[1])
+		}
+		if i == 0 {
+			party = len(names)
 		}
 	}
-	return names, nil
-}
-
-// orderedNames は仲間1〜4、ボス1〜4の順に今の名前を返す。
-func orderedNames(game string) []string {
-	var list []string
-	for _, b := range nameBlock.FindAllString(game, -1) {
-		for _, m := range quoted.FindAllStringSubmatch(b, -1) {
-			list = append(list, m[1])
-		}
-	}
-	return list
-}
-
-func joinNames(game string) string {
-	return strings.Join(orderedNames(game), ", ")
+	return names, party, nil
 }
 
 // askNames は1人ずつ新しい名前を聞き、「古い名前 新しい名前」の並びを返す。
 // 何も打たずにEnterならその人はそのまま。最後に確認して、やめたら ok=false。
-func askNames(names []string, in io.Reader, out io.Writer) (args []string, ok bool) {
+// names は仲間が party 人、そのあとがボス。
+func askNames(names []string, party int, in io.Reader, out io.Writer) (args []string, ok bool) {
 	r := bufio.NewScanner(in)
 	read := func() string {
 		if !r.Scan() {
@@ -185,8 +179,8 @@ func askNames(names []string, in io.Reader, out io.Writer) (args []string, ok bo
 	fmt.Fprintln(out, "新しい名前を1人ずつ打って Enter。変えない人は何も打たずに Enter。")
 	for i, name := range names {
 		label := fmt.Sprintf("仲間%d", i+1)
-		if i >= 4 {
-			label = fmt.Sprintf("ボス%d", i-3)
+		if i >= party {
+			label = fmt.Sprintf("ボス%d", i-party+1)
 		}
 		fmt.Fprintf(out, "%s 「%s」→ ", label, name)
 		if to := read(); to != "" && to != name {

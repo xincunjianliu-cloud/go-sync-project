@@ -2,6 +2,7 @@ package statsheet
 
 import (
 	"cmp"
+	"fmt"
 	"math"
 	"regexp"
 	"slices"
@@ -16,31 +17,18 @@ import (
 var (
 	tableEffectSlots = []string{"1", "2", "3"} // 3組目の列は無くてもよい
 
-	enemyTableColumns = withOld(append(cols("技名", "対象", "物魔", "倍率", "回数", "CT", "ノック",
+	enemyTableColumns = append(cols("技名", "対象", "物魔", "倍率", "回数", "CT", "ノック",
 		"効果1", "どれだけ1", "いつまで1", "効果2", "どれだけ2", "いつまで2", "HP以上", "HP未満", "出し方"),
-		optionalCols("効果1の対象", "効果2の対象", "効果3", "効果3の対象", "どれだけ3", "いつまで3")...), map[string]string{"どれだけ": "数", "いつまで": "秒"})
-	partyTableColumns = withOld(append(cols("キャラ", "技名", "Lv", "習得", "対象", "物魔", "属性", "1人の倍率", "全員の倍率",
+		optionalCols("効果1の対象", "効果2の対象", "効果3", "効果3の対象", "どれだけ3", "いつまで3")...)
+	partyTableColumns = append(cols("キャラ", "技名", "Lv", "習得", "対象", "物魔", "属性", "1人の倍率", "全員の倍率",
 		"MP", "CT", "ゲージ", "SP", "ノック", "効果1", "どれだけ1", "全員にはどれだけ1", "いつまで1", "効果2", "どれだけ2", "いつまで2",
 		"HP+", "物攻+", "魔攻+", "物防+", "魔防+", "素早さ+", "説明"),
-		optionalCols("効果1の対象", "効果2の対象", "全員にはどれだけ2", "効果3", "効果3の対象", "どれだけ3", "全員にはどれだけ3", "いつまで3", "MP+", "運+")...),
-		map[string]string{"どれだけ": "数", "全員にはどれだけ": "全員の数", "いつまで": "秒・回"})
+		optionalCols("効果1の対象", "効果2の対象", "全員にはどれだけ2", "効果3", "効果3の対象", "どれだけ3", "全員にはどれだけ3", "いつまで3", "MP+", "運+")...)
 
 	// EnemyTableTargets は敵の技の対象の列に書ける言葉。味方はプレイヤー側、
 	// 敵は敵側のことで、味方の技の対象と同じ言い方にそろえてある。
 	EnemyTableTargets = []string{"味方1人", "味方全員", "自分", "敵全員"}
 )
-
-// withOld は効果の列に前の見出しを付ける(olds は今の見出し→前の見出しで、
-// どちらも後ろの番号を取ったもの)。
-func withOld(columns []column, olds map[string]string) []column {
-	for i := range columns {
-		name := strings.TrimRight(columns[i].key, "123")
-		if old := olds[name]; old != "" {
-			columns[i].old = old + strings.TrimPrefix(columns[i].key, name)
-		}
-	}
-	return columns
-}
 
 func optionalCols(keys ...string) []column {
 	out := cols(keys...)
@@ -107,7 +95,7 @@ const (
 type tableKind struct {
 	kind, arg string
 	num, sec  tableNeed
-	amount    string // 数が%ではない効果の単位(HP・MP・noUnit)
+	amount    string // 数が%ではない効果の単位(MP・noUnit)
 	times     bool   // いつまで の列に、秒ではなく回数を書く
 	limit     string // いつまで の列に、秒ではなく「100HPまで」のような上限を書く効果の単位
 	either    bool   // 数は%でもHPの量でもよい(わかるように単位が要る)
@@ -166,37 +154,22 @@ var (
 		{kind: "与えたダメージでHP回復", num: needed, sec: optional, limit: "HP", fixed: "自分"},
 		{kind: "HPを1にする"}, {kind: "最大HPダウン", num: needed}, {kind: "ゲージを0にする", fixed: "味方全員", say: true},
 		{kind: sealed, sec: needed}, {kind: "無敵", sec: needed, fixed: "自分"},
-		{kind: "与えたダメージでHP回復の上限", num: needed, amount: "HP", fixed: "自分"}, // 前の書き方
 	}
 	partyTableKinds = []tableKind{
 		{kind: "かばう", sec: needed, times: true, fixed: "自分"}, {kind: "カウンター", num: optional, sec: needed, fixed: "自分"},
 		{kind: "このHPで復活", num: needed}, {kind: "与えたダメージでMP回復", num: needed, sec: optional, limit: "MP", fixed: "自分"},
 		{kind: "HPがこれ以下になる攻撃を無効", num: needed, sec: needed, times: true},
 		{kind: "HPと弱点を調べる"}, {kind: "HPを必ず1残す"}, {kind: "物防ダウン中ならクリティカル"}, {kind: "ゲージLvごとにノック+", num: needed, amount: noUnit},
-		{kind: "与えたダメージでMP回復の上限", num: needed, amount: "MP", fixed: "自分"}, // 前の書き方
 	}
-	tableTGRe = regexp.MustCompile(`^ゲージLv(\d+)(?:以上)?で(倍率|MP回復)$`)
+	tableTGRe = regexp.MustCompile(`^ゲージLv(\d+)以上で(倍率|MP回復)$`)
 )
 
-// oldKinds は効果の名前の、前の書き方。
-var oldKinds = map[string]string{
-	"自分のHP減": "HPを減らす", "自分のHPを減らす": "HPを減らす", "味方のゲージを0にする": "ゲージを0にする",
-	"たたかうしか使えない": sealed, "金縛り": sealed,
-	"復活HP": "このHPで復活", "HPを1残す": "HPを必ず1残す", "敵のHPを必ず1残す": "HPを必ず1残す",
-	"物防ダウン中の敵にクリティカル": "物防ダウン中ならクリティカル",
-	"HP吸収": "与えたダメージでHP回復", "HP吸収の上限": "与えたダメージでHP回復の上限",
-	"MP吸収": "与えたダメージでMP回復", "MP吸収の上限": "与えたダメージでMP回復の上限",
-}
-
 func findKind(kinds []tableKind, name string) (tableKind, bool) {
-	now := cmp.Or(oldKinds[name], name)
-	i := slices.IndexFunc(kinds, func(k tableKind) bool { return k.kind == now })
+	i := slices.IndexFunc(kinds, func(k tableKind) bool { return k.kind == name })
 	if i < 0 {
 		return tableKind{}, false
 	}
-	k := kinds[i]
-	k.say = k.say && now == name // 前の名前には、だれにかかるかが書いてある
-	return k, true
+	return kinds[i], true
 }
 
 // allStatsDown は攻撃と防御の両方を下げる効果。
@@ -214,20 +187,20 @@ func StatLabel(stat string) string {
 }
 
 // tableStat は「物攻アップ」「物防・魔防ダウン」のような能力の上げ下げを読む。
-// 「防御ダウン」のような前の書き方もよい。
+// stat はゲームでの能力の名前(「物防・魔防」なら「防御」)。
 func tableStat(name string) (stat string, up, ok bool) {
-	if stat, up = strings.CutSuffix(name, "アップ"); !up {
-		stat, ok = strings.CutSuffix(name, "ダウン")
-	}
-	for short, pair := range statPairs {
-		if stat == pair {
-			stat = short
+	label, up := strings.CutSuffix(name, "アップ")
+	if !up {
+		if label, ok = strings.CutSuffix(name, "ダウン"); !ok {
+			return "", false, false
 		}
 	}
-	if up {
-		return stat, true, slices.Contains(BuffStats, stat)
+	for _, s := range EffectStats {
+		if StatLabel(s) == label {
+			return s, up, true
+		}
 	}
-	return stat, false, ok && slices.Contains(DebuffStats, stat)
+	return "", up, false
 }
 
 // freeTargets は、技の対象が何でも、効果の対象の列に書ける相手。ほかの言葉
@@ -262,9 +235,6 @@ func effectTargetKey(slot string) string { return "効果" + slot + "の対象" 
 
 // enemyTableKind は敵の技の効果の名前を読む。
 func enemyTableKind(name string) (tableKind, bool) {
-	if name == "全能力ダウン" { // 前の書き方
-		name = allStatsDown
-	}
 	if k, ok := findKind(enemyTableKinds, name); ok {
 		return k, true
 	}
@@ -312,7 +282,7 @@ func (p *parser) tableCells(s *sheet, r row, label string, find func(string) (ta
 		}
 		kind, ok := find(name)
 		if !ok {
-			p.unsupported = append(p.unsupported, s.name+" "+strconv.Itoa(r.line)+"行目("+label+"): "+nameKey+"の「"+name+"」はゲームがまだできません")
+			p.unsupported = append(p.unsupported, fmt.Sprintf("%s %d行目(%s): %sの「%s」はゲームがまだできません", s.name, r.line, label, nameKey, name))
 			continue
 		}
 		numUnit, secUnit := kind.units()
@@ -401,7 +371,7 @@ func (p *parser) enemySkillTable(s *sheet, r row, name string) EnemySkill {
 		p.add("%s %d行目(%s): "+format, append([]any{s.name, r.line, name}, args...)...)
 	}
 	if s.get(r, "物魔") != "" || sk.Power > 0 {
-		sk.Magic = p.choice(s, r, "物魔", name, []string{"物", "物理"}, []string{"魔", "魔法"})
+		sk.Magic = p.magic(s, r, name)
 	}
 	target := halfWidth.Replace(s.get(r, "対象"))
 	if !slices.Contains(EnemyTableTargets, target) {
@@ -410,11 +380,10 @@ func (p *parser) enemySkillTable(s *sheet, r row, name string) EnemySkill {
 	}
 	sk.All = target == "味方全員"
 	atParty := target == "味方1人" || target == "味方全員"
-	switch n := p.tableNum(s, r, "回数", name); {
-	case n > 2:
+	n := p.tableNum(s, r, "回数", name)
+	sk.Repeat = n == 2
+	if n > 2 {
 		bad("回数は1か2にしてください(ゲームがまだ%d回はできません)", n)
-	default:
-		sk.Repeat = n == 2
 	}
 	if !atParty && sk.Power > 0 {
 		bad("対象が%sの技に倍率は使えません(攻撃する技なら、対象を味方1人か味方全員に)", target)
@@ -453,7 +422,7 @@ func (p *parser) enemySkillTable(s *sheet, r row, name string) EnemySkill {
 			case who != target:
 				sk.Party = append(sk.Party, e)
 			default:
-				sk.Debuffs = append(sk.Debuffs, Debuff{Stat: stat, Percent: c.num, Seconds: c.sec})
+				sk.Debuffs = append(sk.Debuffs, e)
 			}
 		}
 		if !atParty && slices.Contains([]string{"HPを1にする", "最大HPダウン", sealed}, c.kind) {
@@ -484,9 +453,7 @@ func (p *parser) enemySkillTable(s *sheet, r row, name string) EnemySkill {
 				bad("与えたダメージでHP回復 は、倍率のある技で使います")
 			}
 			sk.DrainNum, sk.DrainDen = percentFraction(c.exact)
-			sk.DrainMax = max(sk.DrainMax, c.sec)
-		case "与えたダメージでHP回復の上限":
-			sk.DrainMax = c.num
+			sk.DrainMax = c.sec
 		case "HPを1にする":
 			sk.HPToOne = true
 		case "最大HPダウン":
@@ -506,9 +473,6 @@ func (p *parser) enemySkillTable(s *sheet, r row, name string) EnemySkill {
 			name, up, _ := tableStat(c.kind)
 			stat(name, up)
 		}
-	}
-	if sk.DrainMax > 0 && sk.DrainNum == 0 {
-		bad("与えたダメージでHP回復の上限 は、与えたダメージでHP回復 と一緒に使います")
 	}
 	return sk
 }
@@ -585,9 +549,7 @@ func (p *parser) partySkillTable(s *sheet, r row, label string, l *PartySkillLev
 		case "このHPで復活":
 			l.ReviveHPPercent = c.num
 		case "与えたダメージでMP回復":
-			l.DrainPercent, l.DrainMax = c.num, max(l.DrainMax, c.sec)
-		case "与えたダメージでMP回復の上限":
-			l.DrainMax = c.num
+			l.DrainPercent, l.DrainMax = c.num, c.sec
 		case "HPがこれ以下になる攻撃を無効":
 			l.GuardHPPercent, l.GuardCount = c.num, c.sec
 		case "HPと弱点を調べる":
@@ -648,7 +610,7 @@ func bandWord(bands []band, v float64) string {
 
 // describe は説明の〈威力〉〈回復〉(倍率の大きさ)、〈強さ1〉(効果1の数の大きさ)、
 // 〈どれだけ1〉〈いつまで1〉(効果1の数字。単位は付かない)、〈ゲージLv1〉(効果1の名前の
-// 「ゲージLv5以上で」の数字)を、その行の数字から決まる言葉にする。〈数1〉〈秒1〉〈回1〉は前の書き方。
+// 「ゲージLv5以上で」の数字)を、その行の数字から決まる言葉にする。
 // 1人か全員かを選ぶ技は、1人に使ったときの数。
 func (p *parser) describe(s *sheet, r row, label string, l PartySkillLevel, cells []tableCell) string {
 	return describeRe.ReplaceAllStringFunc(s.get(r, "説明"), func(match string) string {
@@ -670,9 +632,9 @@ func (p *parser) describe(s *sheet, r row, label string, l PartySkillLevel, cell
 			switch key {
 			case "強さ" + c.slot:
 				return bandWord(statBands, float64(num))
-			case "どれだけ" + c.slot, "数" + c.slot:
+			case "どれだけ" + c.slot:
 				return strconv.Itoa(num)
-			case "いつまで" + c.slot, "秒" + c.slot, "回" + c.slot:
+			case "いつまで" + c.slot:
 				return strconv.Itoa(c.sec)
 			case "ゲージLv" + c.slot:
 				if m := tableTGRe.FindStringSubmatch(c.kind); m != nil {

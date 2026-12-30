@@ -1,7 +1,6 @@
 package main
 
 import (
-	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -23,7 +22,7 @@ func TestTalkResumesAfterBattle(t *testing.T) {
 		EventCommand{Speaker: "A", Text: "勝った"},
 		sys(cmdSetBackgroundPrefix), EventCommand{Text: "マップへ"},
 	)
-	tense, _ := resolveBGMKey("talk_tense")
+	tense := bgmByKey["talk_tense"]
 	if s.currentBGM() != tense {
 		t.Fatalf("曲が切り替わっていない: %q", s.currentBGM())
 	}
@@ -39,7 +38,7 @@ func TestTalkResumesAfterBattle(t *testing.T) {
 	if !after.isMsgActive || after.msgTexts[after.msgIndex].Text != "勝った" {
 		t.Fatalf("会話の続きが始まらない: %+v", after.msgTexts)
 	}
-	if path, _, _ := after.desiredBGM(1); path != tense || after.msgBackground != "bg_a" {
+	if path, _ := after.desiredBGM(1); path != tense || after.msgBackground != "bg_a" {
 		t.Fatalf("戦闘前の曲と背景に戻らない: %q %q", path, after.msgBackground)
 	}
 	if after.msg.slots[1].speaker != "A" {
@@ -126,7 +125,7 @@ func TestDialogueBattleEnemiesExist(t *testing.T) {
 	for _, e := range EnemyDatabase {
 		known[e.Name] = true
 	}
-	for id, entry := range readStoryDialogues(filepath.ToSlash("assets/dialogues")) {
+	for id, entry := range readStoryDialogues("assets/dialogues") {
 		for _, cmd := range append(append([]EventCommand{}, entry.First.Commands...), entry.Repeat.Commands...) {
 			spec, ok := strings.CutPrefix(cmd.Text, cmdStartBattlePrefix)
 			if cmd.Speaker != systemSpeaker || !ok || strings.HasPrefix(spec, "boss_") {

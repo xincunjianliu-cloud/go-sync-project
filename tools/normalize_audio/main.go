@@ -96,9 +96,7 @@ func main() {
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, 8)
 	for _, it := range items {
-		wg.Add(1)
-		go func(it *item) {
-			defer wg.Done()
+		wg.Go(func() {
 			sem <- struct{}{}
 			defer func() { <-sem }()
 			src := filepath.Join("assets", filepath.FromSlash(it.rel))
@@ -121,6 +119,7 @@ func main() {
 			dst := filepath.Join(outDir, filepath.FromSlash(it.rel))
 			if *apply {
 				dst = src + ".tmp.mp3"
+				defer os.Remove(dst) // 失敗したとき、書きかけを残さない
 			}
 			os.MkdirAll(filepath.Dir(dst), 0o755)
 			it.status = "調整"
@@ -128,13 +127,13 @@ func main() {
 			// 足りない分を足して作り直す。ただし削る量が maxLimitDB を超えると
 			// 音が潰れるので、そこで止める。
 			maxGain := peakLimitDB - it.peak + maxLimitDB
-			it.gain = math.Min(it.gain, maxGain)
+			it.gain = min(it.gain, maxGain)
 			for try := 0; ; try++ {
 				af := fmt.Sprintf("volume=%.2fdB,alimiter=limit=%.4f:level=0:latency=1", it.gain, limit)
 				out, err := exec.Command(ff, "-hide_banner", "-y", "-i", src, "-af", af,
 					"-c:a", "libmp3lame", "-b:a", "192k", dst).CombinedOutput()
 				if err != nil {
-					it.err = fmt.Errorf("ffmpeg失敗: %v\n%s", err, lastLines(string(out), 5))
+					it.err = fmt.Errorf("ffmpeg失敗: %v\n%s", err, lastLines(string(out)))
 					return
 				}
 				it.after, it.afterPk, it.err = measure(ff, dst)
@@ -145,7 +144,7 @@ func main() {
 				if math.Abs(short) <= toleranceDB/2 || try >= 4 {
 					break
 				}
-				next := math.Min(it.gain+short, maxGain)
+				next := min(it.gain+short, maxGain)
 				if next <= it.gain+0.1 {
 					it.status = "限界"
 					break
@@ -157,7 +156,7 @@ func main() {
 					return
 				}
 			}
-		}(it)
+		})
 	}
 	wg.Wait()
 
@@ -223,7 +222,7 @@ func measure(ff, path string) (float64, float64, error) {
 		"-af", "ebur128=peak=true", "-f", "null", "-").CombinedOutput()
 	s := string(out)
 	if err != nil {
-		return 0, 0, fmt.Errorf("測定失敗: %v\n%s", err, lastLines(s, 5))
+		return 0, 0, fmt.Errorf("測定失敗: %v\n%s", err, lastLines(s))
 	}
 	mi := reI.FindAllStringSubmatch(s, -1)
 	mp := rePeak.FindAllStringSubmatch(s, -1)
@@ -306,12 +305,10 @@ func copyFile(src, dst string) error {
 	return os.WriteFile(dst, b, 0o644)
 }
 
-func lastLines(s string, n int) string {
+// lastLines は最後の5行(ffmpegの失敗の理由はそこに出る)。
+func lastLines(s string) string {
 	lines := strings.Split(strings.TrimSpace(s), "\n")
-	if len(lines) > n {
-		lines = lines[len(lines)-n:]
-	}
-	return strings.Join(lines, "\n")
+	return strings.Join(lines[max(len(lines)-5, 0):], "\n")
 }
 
 func fail(msg string) {

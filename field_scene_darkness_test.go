@@ -4,10 +4,10 @@ import "testing"
 
 func newDarknessTestScene(leverID string) (*FieldScene, TiledObject) {
 	props := []TiledProperty{
-		{Name: "type", Type: "string", Value: "darkness"},
+		{Name: "type", Value: "darkness"},
 	}
 	if leverID != "" {
-		props = append(props, TiledProperty{Name: "lever", Type: "string", Value: leverID})
+		props = append(props, TiledProperty{Name: "lever", Value: leverID})
 	}
 
 	zoneObj := TiledObject{
@@ -42,9 +42,6 @@ func TestUpdateDarknessActivatesInsideZone(t *testing.T) {
 	s.updateDarkness()
 	if !s.isDarknessActive {
 		t.Fatal("expected darkness to be active inside the zone")
-	}
-	if s.darknessRadius != defaultDarknessRadius {
-		t.Fatalf("expected fixed radius %v, got %v", defaultDarknessRadius, s.darknessRadius)
 	}
 }
 

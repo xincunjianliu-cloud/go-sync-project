@@ -21,7 +21,6 @@ func keepStatTables(t *testing.T) {
 	})
 }
 
-// builtinSheet は今のゲームの数値と同じ中身のシート。
 func skillUses(uses []EnemySkillUse) []statsheet.SkillUse {
 	if len(uses) == 0 {
 		return nil
@@ -33,6 +32,7 @@ func skillUses(uses []EnemySkillUse) []statsheet.SkillUse {
 	return out
 }
 
+// builtinSheet は今のゲームの数値と同じ中身のシート。
 func builtinSheet() *statsheet.Data {
 	row := func(name string, e EnemyStats) statsheet.Enemy {
 		return statsheet.Enemy{
@@ -53,11 +53,10 @@ func builtinSheet() *statsheet.Data {
 	for _, key := range slices.Sorted(maps.Keys(BossDatabase)) {
 		d.Bosses = append(d.Bosses, row(key, BossDatabase[key]))
 	}
-	stats := map[EffectType]string{}
+	downs, ups := map[EffectType]string{}, map[EffectType]string{}
 	for stat, e := range sheetDebuffs {
-		stats[e] = stat
+		downs[e] = stat
 	}
-	ups := map[EffectType]string{}
 	for stat, e := range sheetBuffs {
 		ups[e] = stat
 	}
@@ -66,7 +65,7 @@ func builtinSheet() *statsheet.Data {
 		for _, e := range list {
 			stat, up := ups[e.Type]
 			if !up {
-				stat = stats[e.Type]
+				stat = downs[e.Type]
 			}
 			out = append(out, statsheet.StatEffect{Stat: stat, Up: up, Percent: e.Percent, Seconds: int(e.Seconds)})
 		}
@@ -74,21 +73,17 @@ func builtinSheet() *statsheet.Data {
 	}
 	for _, name := range slices.Sorted(maps.Keys(enemySkillTable)) {
 		sk := enemySkillTable[name]
-		row := statsheet.EnemySkill{
+		d.EnemySkills = append(d.EnemySkills, statsheet.EnemySkill{
 			Name: name, Power: sk.Power, All: sk.Target == TargetAll, Magic: sk.Element == ElemMagicNone,
 			CT: 100 - int(sk.ReturnPosition), Knockback: int(sk.Knockback), Repeat: sk.Repeat,
 			SealSeconds: int(sk.SealSeconds), HPToOne: sk.HPToOne, MaxHPPercent: sk.MaxHPPercent,
 			DrainNum: sk.DrainNum, DrainDen: sk.DrainDen, DrainMax: sk.DrainMax,
 			SelfHealPercent: sk.SelfHealPercent, SelfLoss: sk.SelfLoss, SelfLossPercent: sk.SelfLossPercent,
-			TeamHealPercent: sk.TeamHealPercent, Self: statEffects(sk.SelfEffects), Team: statEffects(sk.TeamEffects), Party: statEffects(sk.PartyEffects),
+			TeamHealPercent: sk.TeamHealPercent, Debuffs: statEffects(sk.Effects), Self: statEffects(sk.SelfEffects), Team: statEffects(sk.TeamEffects), Party: statEffects(sk.PartyEffects),
 			CounterSeconds: int(sk.CounterSeconds), CounterBonus: sk.CounterBonus, CounterSkill: sk.CounterSkill,
 			InvincibleSeconds: int(sk.InvincibleSeconds),
-			GaugeToZero: sk.GaugeToZero, MinHP: sk.MinHP, BelowHP: sk.BelowHP, OnceBelow: sk.OnceBelow, After: sk.After,
-		}
-		for _, e := range sk.Effects {
-			row.Debuffs = append(row.Debuffs, statsheet.Debuff{Stat: stats[e.Type], Percent: e.Percent, Seconds: int(e.Seconds)})
-		}
-		d.EnemySkills = append(d.EnemySkills, row)
+			GaugeToZero:       sk.GaugeToZero, MinHP: sk.MinHP, BelowHP: sk.BelowHP, OnceBelow: sk.OnceBelow, After: sk.After,
+		})
 	}
 	return d
 }
@@ -129,7 +124,7 @@ func TestApplyStatSheet(t *testing.T) {
 func TestBalanceSetup(t *testing.T) {
 	b := balanceSetup{Level: 999, SkillLv: 99, Enemies: []string{"いない敵", EnemyDatabase[0].Name}}
 	b.normalize()
-	if b.Level != maxPlayerLevel || b.SkillLv != maxSkillLevel || len(b.Enemies) != 1 {
+	if b.Level != maxPlayerLevel || b.SkillLv != MaxSkillLevel || len(b.Enemies) != 1 {
 		t.Errorf("normalize = %+v", b)
 	}
 	for range maxEnemies - 1 {
@@ -157,7 +152,7 @@ func TestBalanceSetup(t *testing.T) {
 
 // 画面に出す能力と、実際に戦うときの能力が同じ。覚えていない技は上げない。
 func TestBalancePartyStats(t *testing.T) {
-	setup := balanceSetup{Level: 5, SkillLv: maxSkillLevel}
+	setup := balanceSetup{Level: 5, SkillLv: MaxSkillLevel}
 	g := &Game{}
 	g.applyBalanceParty(setup)
 	for i := range partySize {
@@ -188,7 +183,7 @@ func TestBalanceItems(t *testing.T) {
 				t.Errorf("%sが%d個", def.Name, n)
 			}
 		}
-		g.ConsumeItem("potion", 2)
+		g.ConsumeItem("potion")
 		g.AddItem("ether", 3)
 	}
 }
@@ -296,11 +291,12 @@ func TestStatSheetConfig(t *testing.T) {
 	}
 }
 
-// 効果の列で下げられる能力は、すべてゲームの効果になる。
-func TestSheetDebuffsComplete(t *testing.T) {
-	for _, s := range statsheet.DebuffStats {
-		if _, ok := sheetDebuffs[s]; !ok {
-			t.Errorf("sheetDebuffs に「%s」がない", s)
+// 効果の列で上げ下げできる能力は、すべてゲームの効果になる。
+func TestSheetEffectsComplete(t *testing.T) {
+	for _, s := range statsheet.EffectStats {
+		_, down := sheetDebuffs[s]
+		if _, up := sheetBuffs[s]; !up || !down {
+			t.Errorf("sheetDebuffs か sheetBuffs に「%s」がない", s)
 		}
 	}
 }

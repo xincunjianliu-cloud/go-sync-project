@@ -91,9 +91,9 @@ func TestRenameKeepsGameAndScriptInStep(t *testing.T) {
 
 func TestAskNamesAllEight(t *testing.T) {
 	files := readFiles(t)
-	names := orderedNames(files[gamePath])
-	if len(names) != 8 {
-		t.Fatalf("want 8 names, got %q", names)
+	names, party, err := currentNames(files[gamePath])
+	if err != nil || len(names) != 8 || party != 4 {
+		t.Fatalf("want 4 + 4 names, got %q (%d), %v", names, party, err)
 	}
 	var in strings.Builder
 	var want []string
@@ -104,7 +104,7 @@ func TestAskNamesAllEight(t *testing.T) {
 	}
 	in.WriteString("\n") // Enter = OK
 	var out strings.Builder
-	args, ok := askNames(names, strings.NewReader(in.String()), &out)
+	args, ok := askNames(names, party, strings.NewReader(in.String()), &out)
 	if !ok || fmt.Sprint(args) != fmt.Sprint(want) {
 		t.Fatalf("got %q ok=%v, want %q\n%s", args, ok, want, out.String())
 	}
@@ -120,20 +120,24 @@ func TestAskNamesAllEight(t *testing.T) {
 	}
 
 	// Blank lines keep a name; "n" at the end cancels.
-	if args, ok := askNames(names, strings.NewReader("\n変更\n\n\n\n\n\n\n\n"), &out); !ok || fmt.Sprint(args) != fmt.Sprint([]string{names[1], "変更"}) {
+	if args, ok := askNames(names, party, strings.NewReader("\n変更\n\n\n\n\n\n\n\n"), &out); !ok || fmt.Sprint(args) != fmt.Sprint([]string{names[1], "変更"}) {
 		t.Errorf("keep others: got %q ok=%v", args, ok)
 	}
-	if _, ok := askNames(names, strings.NewReader("x\n\n\n\n\n\n\n\nn\n"), &out); ok {
+	if _, ok := askNames(names, party, strings.NewReader("x\n\n\n\n\n\n\n\nn\n"), &out); ok {
 		t.Error("n should cancel")
 	}
-	if _, ok := askNames(names, strings.NewReader(strings.Repeat("\n", 9)), &out); ok {
+	if _, ok := askNames(names, party, strings.NewReader(strings.Repeat("\n", 9)), &out); ok {
 		t.Error("no changes should report nothing to do")
 	}
 }
 
 func TestRenameOneCharNameLeavesOtherWordsAlone(t *testing.T) {
 	files := readFiles(t)
-	first := orderedNames(files[gamePath])[0]
+	names, _, err := currentNames(files[gamePath])
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := names[0]
 	files[docPath] = "`" + first + "` の影響 | " + first + " | " + first + "が来た"
 	out, err := rename(files, []string{first, "影"})
 	if err != nil {

@@ -1,10 +1,17 @@
 package main
 
-import (
-	"github.com/hajimehoshi/ebiten/v2"
-)
+import "github.com/hajimehoshi/ebiten/v2"
 
-var hitFlashShaderSrc = []byte(`
+// mustShader はシェーダーを作る。書きまちがいがあれば、起動したときに止まる。
+func mustShader(src string) *ebiten.Shader {
+	s, err := ebiten.NewShader([]byte(src))
+	if err != nil {
+		panic(err)
+	}
+	return s
+}
+
+var hitFlashShader = mustShader(`
 package main
 
 var Intensity float
@@ -16,31 +23,14 @@ func Fragment(dstPos vec4, srcPos vec2, color vec4) vec4 {
 }
 `)
 
-var hitFlashShader *ebiten.Shader
-
-func init() {
-	s, err := ebiten.NewShader(hitFlashShaderSrc)
-	if err != nil {
-		panic(err)
-	}
-	hitFlashShader = s
-}
-
-func drawWithHitFlash(dst *ebiten.Image, src *ebiten.Image, g ebiten.GeoM, intensity float64) {
-	if intensity <= 0 || hitFlashShader == nil {
+// drawWithHitFlash は、srcをintensity(0〜1)の強さで白く光らせて描く。
+func drawWithHitFlash(dst, src *ebiten.Image, g ebiten.GeoM, intensity float64) {
+	if intensity <= 0 {
 		dst.DrawImage(src, &ebiten.DrawImageOptions{GeoM: g})
 		return
 	}
-	if intensity > 1 {
-		intensity = 1
-	}
-
-	op := &ebiten.DrawRectShaderOptions{}
-	op.GeoM = g
+	op := &ebiten.DrawRectShaderOptions{GeoM: g}
 	op.Images[0] = src
-	op.Uniforms = map[string]any{"Intensity": float32(intensity)}
-
-	w := src.Bounds().Dx()
-	h := src.Bounds().Dy()
-	dst.DrawRectShader(w, h, hitFlashShader, op)
+	op.Uniforms = map[string]any{"Intensity": float32(min(intensity, 1))}
+	dst.DrawRectShader(src.Bounds().Dx(), src.Bounds().Dy(), hitFlashShader, op)
 }

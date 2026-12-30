@@ -89,7 +89,7 @@ async function cacheFirst(req, key) {
     return hit;
   }
   const resp = await fetch(req);
-  if (resp.ok && resp.status === 200) {
+  if (resp.status === 200) {
     // 保存は裏で行い、ゲームには先に返す。
     cache.put(key, resp.clone()).catch(() => {});
   }

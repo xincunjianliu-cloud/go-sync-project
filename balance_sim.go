@@ -200,13 +200,13 @@ func (s *BattleScene) simRecover(p int) bool {
 		}
 		for _, target := range s.allyTargetOptions(data) {
 			isAll := target == partySize
-			targets, mult := []int{target}, data.HealMultiplierSingle
+			targets := []int{target}
 			if isAll {
-				targets, mult = s.allyAllTargets(data), data.HealMultiplierAll
+				targets = s.allyAllTargets(data)
 			}
 			amount := 0
 			for _, t := range targets {
-				heal := int(float64(s.effectiveMagicAtk(p)) * mult)
+				heal := s.skillHealAmount(p, data, isAll)
 				if revive {
 					heal = g.PlayerMaxHP[t] * data.ReviveHPPercent / 100
 				}

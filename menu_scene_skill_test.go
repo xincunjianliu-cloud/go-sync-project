@@ -1,29 +1,23 @@
 package main
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
 
-func TestInitialMenuHealTarget(t *testing.T) {
-	g := &Game{}
-	for i := range partySize {
-		g.PlayerHP[i] = 100
-		g.PlayerMaxHP[i] = 100
-	}
-
-	if got := initialMenuHealTarget(g, SkillLevelData{Target: TargetAll}); got != partySize {
-		t.Errorf("TargetAll initial target = %d, want %d", got, partySize)
-	}
-	if got := initialMenuHealTarget(g, SkillLevelData{Target: TargetBoth}); got != 0 {
-		t.Errorf("TargetBoth initial target = %d, want 0", got)
-	}
-	g.PlayerHP[1] = 50
-	g.PlayerHP[2] = 50
-	g.PlayerHP[0] = 50
-	if got := initialMenuHealTarget(g, SkillLevelData{Target: TargetSingle}); got != 0 {
-		t.Errorf("TargetSingle initial target = %d, want 0", got)
-	}
-	g.PlayerHP[0] = 0
-	if got := initialMenuHealTarget(g, SkillLevelData{Target: TargetSingle, ReviveHPPercent: 20}); got != 0 {
-		t.Errorf("revive initial target = %d, want 0", got)
+func TestMenuHealTargetOptions(t *testing.T) {
+	g := &Game{PlayerHP: [partySize]int{0, 100, 0, 50}}
+	for _, c := range []struct {
+		target SkillTarget
+		want   []int
+	}{
+		{TargetSingle, []int{1, 3}},
+		{TargetBoth, []int{1, 3, partySize}},
+		{TargetAll, []int{partySize}},
+	} {
+		if got := menuHealTargetOptions(g, SkillLevelData{Target: c.target}); !slices.Equal(got, c.want) {
+			t.Errorf("target %d: options = %v, want %v", c.target, got, c.want)
+		}
 	}
 }
 
@@ -37,50 +31,38 @@ func TestUnlockedSkillNavigationStopsAtEnds(t *testing.T) {
 		t.Fatal("expected multiple skills for the first character")
 	}
 
-	if got := nextUnlockedSkillIndex(g, 0, 0, -1, len(skills)); got != 0 {
+	if got := nextUnlockedSkillIndex(g, 0, 0, -1); got != 0 {
 		t.Errorf("skill navigation from top = %d, want 0", got)
 	}
-	if got := nextUnlockedSkillIndex(g, 0, len(skills)-1, 1, len(skills)); got != len(skills)-1 {
+	if got := nextUnlockedSkillIndex(g, 0, len(skills)-1, 1); got != len(skills)-1 {
 		t.Errorf("skill navigation from bottom = %d, want %d", got, len(skills)-1)
 	}
 
-	if got := nextUnlockedSkillIndex(g, 0, 0, 0, len(skills)); got != 0 {
-		t.Errorf("skill navigation with no direction = %d, want 0", got)
-	}
-
 	g.PlayerLv[0] = 3
-	if got := nextUnlockedSkillIndex(g, 0, 0, 1, len(skills)); got != 2 {
+	if got := nextUnlockedSkillIndex(g, 0, 0, 1); got != 2 {
 		t.Errorf("skill navigation should skip locked row 1: got %d, want 2", got)
 	}
 }
 
-func TestMenuHealCanApplyOnlyWhenHPIsMissing(t *testing.T) {
+func TestMenuHealGainCountsOnlyMissingHP(t *testing.T) {
 	g := &Game{}
 	for i := range partySize {
 		g.PlayerHP[i] = 100
 		g.PlayerMaxHP[i] = 100
 	}
-
-	if g.menuHealCanApply(0, 50) {
-		t.Fatal("full-HP target: menuHealCanApply() = true, want false")
-	}
-	if g.menuHealCanApply(partySize, 50) {
-		t.Fatal("full-HP party: menuHealCanApply() = true, want false")
-	}
-
-	g.PlayerHP[1] = 80
-	if !g.menuHealCanApply(1, 50) {
-		t.Fatal("injured target: menuHealCanApply() = false, want true")
-	}
-	if !g.menuHealCanApply(partySize, 50) {
-		t.Fatal("injured party member: all-target menuHealCanApply() = false, want true")
+	check := func(name string, target, amount, want int) {
+		t.Helper()
+		if got := g.menuHealGain(target, amount); got != want {
+			t.Errorf("%s: menuHealGain(%d, %d) = %d, want %d", name, target, amount, got, want)
+		}
 	}
 
+	check("full-HP target", 0, 50, 0)
+	check("full-HP party", partySize, 50, 0)
+	g.PlayerHP[1], g.PlayerHP[2] = 80, 10
+	check("injured target", 1, 50, 20)
+	check("injured party", partySize, 50, 70)
 	g.PlayerHP[1] = 0
-	if g.menuHealCanApply(1, 50) {
-		t.Fatal("dead target: menuHealCanApply() = true, want false")
-	}
-	if g.menuHealCanApply(partySize, 0) {
-		t.Fatal("zero heal amount: menuHealCanApply() = true, want false")
-	}
+	check("dead target", 1, 50, 0)
+	check("party with a dead member", partySize, 50, 50)
 }

@@ -12,7 +12,7 @@ func rectInside(in, out tapRect) bool {
 	return in.x >= out.x && in.y >= out.y && in.x+in.w <= out.x+out.w && in.y+in.h <= out.y+out.h
 }
 
-func keyRectsOverlap(a, b tapRect) bool {
+func tapRectsOverlap(a, b tapRect) bool {
 	return a.x < b.x+b.w && b.x < a.x+a.w && a.y < b.y+b.h && b.y < a.y+a.h
 }
 
@@ -39,17 +39,15 @@ func TestKeyCapsStayInPlace(t *testing.T) {
 	screen := tapRect{w: gameWidth, h: gameHeight}
 
 	// 会話のオート・ログ・スキップ(A・L・Ctrl): 押せる範囲の中で、互いに重ならない。
-	px, py, pw, ph := msgControlPanelRect()
-	panel := tapRect{x: px, y: py, w: pw, h: ph}
-	y := ctrlRowY()
+	panel := msgControlPanelRect()
 	var caps []tapRect
-	for i, c := range []struct{ label, key string }{{"オート", "A"}, {"ログ", "L"}, {"スキップ", "Ctrl"}} {
-		r := drawKeyHintPC(dst, g, ctrlIconXAt(i), y, c.label, c.key)
+	for _, c := range messageControls {
+		r := c.drawKeyHint(dst, g)
 		if !rectInside(r, panel) || !rectInside(r, screen) {
 			t.Errorf("会話の「%s」のキー%vが押せる範囲%vか画面から出る", c.key, r, panel)
 		}
 		for _, o := range caps {
-			if keyRectsOverlap(r, o) {
+			if tapRectsOverlap(r, o) {
 				t.Errorf("会話の「%s」のキー%vがほかのキー%vに重なる", c.key, r, o)
 			}
 		}
@@ -57,17 +55,14 @@ func TestKeyCapsStayInPlace(t *testing.T) {
 	}
 
 	// 戻るボタンの上のEsc: 画面の中で、ボタンに重ならない。
-	cx, cy := backBtnCenter()
-	esc := drawKeyCap(dst, g, "Esc", ctrlLabelFontSize, cx, cy-backBtnR-backBtnKeyGapY, uiColorText, text.AlignCenter, text.AlignEnd)
-	bx, by, bw, bh := backBtnRect()
-	if !rectInside(esc, screen) || keyRectsOverlap(esc, tapRect{x: bx, y: by, w: bw, h: bh}) {
+	esc := drawKeyCap(dst, g, "Esc", ctrlLabelFontSize, backBtnCX, backBtnRect.y-backBtnKeyGapY, uiColorText, text.AlignCenter, text.AlignEnd)
+	if !rectInside(esc, screen) || tapRectsOverlap(esc, backBtnRect) {
 		t.Errorf("Escのキー%vが画面から出るか、戻るボタンに重なる", esc)
 	}
 
 	// フィールドのメニューボタンの下のM: 画面の中で、ボタンに重ならない。
 	m := drawKeyCap(dst, g, "M", ctrlLabelFontSize, touchMenuCenterX, touchMenuCenterY+touchMenuSize/2+touchMenuKeyGapY, uiColorText, text.AlignCenter, text.AlignStart)
-	menuBtn := tapRect{x: touchMenuCenterX - touchMenuSize/2, y: touchMenuCenterY - touchMenuSize/2, w: touchMenuSize, h: touchMenuSize}
-	if !rectInside(m, screen) || keyRectsOverlap(m, menuBtn) {
+	if !rectInside(m, screen) || tapRectsOverlap(m, touchMenuRect) {
 		t.Errorf("Mのキー%vが画面から出るか、メニューボタンに重なる", m)
 	}
 
@@ -75,8 +70,9 @@ func TestKeyCapsStayInPlace(t *testing.T) {
 	// コマンドの箱の中に、選択中の枠線(3px)にかからず、間を1px以上あけて収まり、
 	// いちばん長い名前も箱の中に収まる。
 	s := &BattleScene{game: g, gaugeUnlocked: true}
-	for row, cmd := range s.battleCommandList() {
-		box := battleRowBoxRect(s.battleCommandCell(row))
+	cmds := s.battleCommandList()
+	for row, cmd := range cmds {
+		box := battleRowBoxRect(battleCommandGrid.cellAt(len(cmds), row, 0))
 		key := strconv.Itoa(row + 1)
 		inner := tapRect{x: box.x + 4, y: box.y + 4, w: box.w - 8, h: box.h - 8}
 		r := drawKeyCap(dst, g, key, battleCommandKeyFontSize, box.x+battleCommandKeyInsetX, box.y+box.h/2, uiColorText, text.AlignStart, text.AlignCenter)
@@ -91,7 +87,7 @@ func TestKeyCapsStayInPlace(t *testing.T) {
 
 	// エンディングのスキップ(Ctrl): 押せる範囲の中。
 	sx, sy := skipHintCenter(g)
-	skip := drawKeyCap(dst, g, "Ctrl", skipHintKeyFontSize, sx, sy, uiColorText, text.AlignCenter, text.AlignCenter)
+	skip := drawKeyCap(dst, g, "Ctrl", skipHintFontSize, sx, sy, uiColorText, text.AlignCenter, text.AlignCenter)
 	hit := tapRect{x: sx - skipHintRadius - 8, y: sy - skipHintRadius, w: gameWidth - (sx - skipHintRadius - 8), h: skipHintRadius * 2}
 	if !rectInside(skip, hit) {
 		t.Errorf("スキップのCtrlのキー%vが押せる範囲%vから出る", skip, hit)

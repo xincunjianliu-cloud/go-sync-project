@@ -2,7 +2,6 @@ package main
 
 import (
 	"fmt"
-	"image/color"
 	"slices"
 
 	"github.com/hajimehoshi/ebiten/v2"
@@ -328,21 +327,17 @@ func (s *BalanceScene) drawTweak(screen *ebiten.Image) {
 	face := s.game.FontFace(balFont)
 	rows := s.shownTweakRows()
 	if len(rows) == 0 {
-		drawText(screen, "条件の画面で、戦う相手を選んでください", face, balLeftX, balTweakRowY, balColorSub)
+		drawText(screen, "条件の画面で、戦う相手を選んでください", face, balLeftX, balTweakRowY, uiColorText)
 		return
 	}
 	for i, r := range rows {
 		cell := tweakRowRect(i, balTweakX+3*balTweakStepW, balTweakStepW-balGridGap)
-		clr := color.Color(uiColorText)
-		if r.changed() {
-			clr = uiColorSelect
-		}
 		labelY := cell.y + (balTweakCellH-balFont)/2
 		if r.add != 0 {
 			labelY = cell.y
 			drawText(screen, fmt.Sprintf("%+d", r.add), s.game.FontFace(balTweakAddFont), balLeftX, cell.y+balFont+3, uiColorSelect)
 		}
 		drawText(screen, r.label, face, balLeftX, labelY, uiColorText)
-		drawTextAligned(screen, fmt.Sprint(r.value), s.game.FontFace(balFontBig), cell.x+cell.w/2, cell.y+cell.h/2, clr, text.AlignCenter, text.AlignCenter)
+		drawTextAligned(screen, fmt.Sprint(r.value), s.game.FontFace(balFontBig), cell.x+cell.w/2, cell.y+cell.h/2, keyHintColor(r.changed(), true), text.AlignCenter, text.AlignCenter)
 	}
 }

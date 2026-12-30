@@ -6,24 +6,19 @@ import (
 	"strings"
 )
 
-// イベントの「歩く道順」(route)の読み方。2通りの書き方ができる。
+// イベントの「歩く道順」(route)の読み方。向き(下・左・右・上)+ マス数を並べる。
 //
-//	上4,右2       … 向き(下・左・右・上)+ マス数。マップを作る人向け
-//	up128,right64 … 向き(down/left/right/up)+ ピクセル(前からの書き方)
+//	上4,右2.5 … 上に4マス、右に2マス半
 //
 // 区切りは半角の「,」でも全角の「、」「，」でもよい。数字は全角でもよい。
 var routeDirs = []struct {
 	prefix string
 	dir    int
-	tiles  bool // true ならマス数、false ならピクセル
 }{
-	{"down", 0, false}, {"left", 1, false}, {"right", 2, false}, {"up", 3, false},
-	{"下", 0, true}, {"左", 1, true}, {"右", 2, true}, {"上", 3, true},
+	{"下", 0}, {"左", 1}, {"右", 2}, {"上", 3},
 }
 
-const routeTileSize = 32
-
-// parseRoute は道順を歩く手順にする。書き方が違えば、その理由を返す。
+// parseRoute は道順を歩く手順(距離は画面の大きさ)にする。書き方が違えば、その理由を返す。
 func parseRoute(route string) ([]MoveStep, string) {
 	route = strings.NewReplacer("、", ",", "，", ",").Replace(route)
 	if strings.TrimSpace(route) == "" {
@@ -39,14 +34,11 @@ func parseRoute(route string) ([]MoveStep, string) {
 				continue
 			}
 			rest = strings.TrimSuffix(strings.TrimSpace(halfWidthDigits(rest)), "マス")
-			dist, err := strconv.ParseFloat(rest, 64)
-			if err != nil || dist < 0 {
+			tiles, err := strconv.ParseFloat(rest, 64)
+			if err != nil || tiles < 0 {
 				break
 			}
-			if d.tiles {
-				dist *= routeTileSize
-			}
-			steps = append(steps, MoveStep{Dir: d.dir, Dist: dist})
+			steps = append(steps, MoveStep{Dir: d.dir, Dist: tiles * screenTileSize})
 			ok = true
 			break
 		}

@@ -35,11 +35,8 @@ func migrateSaveMapPaths(d *SaveData) {
 }
 
 // renameMapKeys は「マップのパス」または「マップのパス|...」の形のキーを
-// 新しいパスに置き換える。
+// 新しいパスに置き換える。セーブに無かった(nilの)ものは空のmapになる。
 func renameMapKeys[V any](m map[string]V) map[string]V {
-	if len(m) == 0 {
-		return m
-	}
 	out := make(map[string]V, len(m))
 	for k, v := range m {
 		mapPath, _, _ := strings.Cut(k, "|")

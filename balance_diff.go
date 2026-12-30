@@ -76,7 +76,7 @@ func changeColor(c simChange, clr color.Color) color.Color {
 // drawChangeLegend は、色の付いた数字が画面にあるとき、色の意味を右上に出す。
 // 自動の途中は、同じ場所に進み具合が出るので出さない。
 func (s *BalanceScene) drawChangeLegend(screen *ebiten.Image, changes ...[3]simChange) {
-	if s.running() {
+	if s.sweepRunning {
 		return
 	}
 	for _, c := range changes {

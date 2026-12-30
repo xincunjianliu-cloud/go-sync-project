@@ -2,7 +2,6 @@ package main
 
 import (
 	"fmt"
-	"image/color"
 	"strings"
 
 	"github.com/hajimehoshi/ebiten/v2"
@@ -77,14 +76,6 @@ func skillUpgradeTutorialSkillName() string {
 // point this tutorial fires.
 const skillUpgradeTutorialMockLevel = 2
 
-// skillUpgradeTutorialMenuCommands/Index mirror the real command list built
-// in NewMenuScene (menu_scene.go) - kept in sync there, since this tutorial
-// mocks up the pause menu's look without constructing (or navigating to) a
-// real MenuScene.
-var skillUpgradeTutorialMenuCommands = []string{"アイテム", "スキル", "ステータス", "セーブ", "ロード", "オプション", "タイトルに戻る"}
-
-const skillUpgradeTutorialMenuCommandIndex = 1 // "スキル"
-
 // withMockSkillLevel briefly forces the tutorial's example skill to
 // skillUpgradeTutorialMockLevel, runs draw, and restores the real level
 // immediately after - the same save/override/restore trick the gauge
@@ -112,14 +103,7 @@ func (s *FieldScene) drawSkillUpgradeTutorialMockup(scene *ebiten.Image, page in
 		return
 	}
 
-	if bg := s.game.MenuBgImg; bg != nil {
-		op := &ebiten.DrawImageOptions{}
-		op.GeoM.Scale(
-			float64(gameWidth)/float64(bg.Bounds().Dx()),
-			float64(gameHeight)/float64(bg.Bounds().Dy()),
-		)
-		scene.DrawImage(bg, op)
-	}
+	scene.DrawImage(s.game.MenuBgImg, nil)
 	drawMenuBgFrame(scene)
 
 	switch page {
@@ -127,21 +111,10 @@ func (s *FieldScene) drawSkillUpgradeTutorialMockup(scene *ebiten.Image, page in
 		// Nothing is selected yet on this page (menuIndex -1 matches no
 		// row, so drawCommandList highlights none of them) - it's just
 		// showing the menu that's about to be opened.
-		mockMenu := &MenuScene{
-			game:      s.game,
-			commands:  skillUpgradeTutorialMenuCommands,
-			menuIndex: -1,
-		}
-		mockMenu.drawCommandList(scene)
+		(&MenuScene{game: s.game, menuIndex: -1}).drawCommandList(scene)
 
 	case skillUpgradeTutorialPageSelectSkill:
-		mockMenu := &MenuScene{
-			game:      s.game,
-			commands:  skillUpgradeTutorialMenuCommands,
-			menuIndex: skillUpgradeTutorialMenuCommandIndex,
-			menuState: menuStateMain, // コマンドを選んでいる場面なので黄色で描く
-		}
-		mockMenu.drawCommandList(scene)
+		(&MenuScene{game: s.game, menuIndex: menuCmdSkill, menuState: menuStateMain}).drawCommandList(scene)
 
 	case skillUpgradeTutorialPageSpendSP, skillUpgradeTutorialPageLevelUpEffects, skillUpgradeTutorialPageKnockbackExample, skillUpgradeTutorialPageAttackStatExample:
 		s.withMockSkillLevel(func() {
@@ -157,9 +130,7 @@ func (s *FieldScene) drawSkillUpgradeTutorialMockup(scene *ebiten.Image, page in
 
 // skillUpgradeTutorialMockBattleScene lazily builds (and caches on
 // FieldScene) the throwaway BattleScene the level-switch page mocks up.
-// It's reused across frames/calls instead of a fresh literal each time so
-// its drawSkillSubMenu's scratch buffer (skillSubMenuImg) is allocated once,
-// not every single Draw call.
+// It's reused across frames/calls instead of built anew every Draw call.
 func (s *FieldScene) skillUpgradeTutorialMockBattleScene() *BattleScene {
 	if s.skillUpgradeTutorialMockBattle == nil {
 		s.skillUpgradeTutorialMockBattle = &BattleScene{
@@ -183,7 +154,7 @@ func (s *FieldScene) drawBattleLevelSwitchMockup(scene *ebiten.Image) {
 
 	s.withMockSkillLevel(func() {
 		mockBattle.skillLevelCursors[skillUpgradeTutorialCharIdx][skillUpgradeTutorialSkillIdx] = skillUpgradeTutorialMockLevel
-		mockBattle.drawSkillSubMenuEnlarged(scene)
+		mockBattle.drawSkillSubMenu(scene)
 	})
 }
 
@@ -192,17 +163,17 @@ func (s *FieldScene) drawBattleLevelSwitchMockup(scene *ebiten.Image) {
 // exact same layout constants as the real screens being mocked up
 // (menu_draw.go / battle_submenu_touch.go) so the box always lands on the
 // element it names regardless of later layout tweaks there.
-func (s *FieldScene) skillUpgradeTutorialBox(page int) *battleTutorialBox {
+func (s *FieldScene) skillUpgradeTutorialBox(page int) *tapRect {
 	switch page {
 	case skillUpgradeTutorialPageSelectSkill:
 		cmdFace := s.game.FontFace(cmdListFontSize)
-		label := "▶ " + skillUpgradeTutorialMenuCommands[skillUpgradeTutorialMenuCommandIndex]
+		label := "▶ " + menuCommands[menuCmdSkill].name
 		rowW := text.Advance(label, cmdFace)
 		rowH := cmdFace.Metrics().HAscent + cmdFace.Metrics().HDescent
 		baseX := cmdListStartX
-		baseY := cmdListStartY + float64(skillUpgradeTutorialMenuCommandIndex)*cmdListRowGapY
+		baseY := cmdListStartY + float64(menuCmdSkill)*cmdListRowGapY
 		const padX, padTop, padBottom = 14.0, 8.0, 10.0
-		return &battleTutorialBox{baseX - padX, baseY - padTop, rowW + padX*2, rowH + padTop + padBottom}
+		return &tapRect{baseX - padX, baseY - padTop, rowW + padX*2, rowH + padTop + padBottom}
 
 	case skillUpgradeTutorialPageSpendSP:
 		spFace := s.game.FontFace(skillSPHeaderFontSize)
@@ -210,7 +181,7 @@ func (s *FieldScene) skillUpgradeTutorialBox(page int) *battleTutorialBox {
 		spW := text.Advance(spText, spFace)
 		spH := spFace.Metrics().HAscent + spFace.Metrics().HDescent
 		const padX, padY = 14.0, 10.0
-		return &battleTutorialBox{skillSPHeaderX - spW - padX, skillSPHeaderY - padY, spW + padX*2, spH + padY*2}
+		return &tapRect{skillSPHeaderX - spW - padX, skillSPHeaderY - padY, spW + padX*2, spH + padY*2}
 
 	case skillUpgradeTutorialPageKnockbackExample, skillUpgradeTutorialPageAttackStatExample:
 		maxLv := len(s.game.CharacterSkills(skillUpgradeTutorialCharIdx)[skillUpgradeTutorialSkillIdx].Levels)
@@ -218,39 +189,21 @@ func (s *FieldScene) skillUpgradeTutorialBox(page int) *battleTutorialBox {
 		lastX := skillLevelStartX + float64(maxLv-1)*skillLevelGapX
 		lvFace := s.game.FontFace(skillLevelFontSize)
 		lvH := lvFace.Metrics().HAscent + lvFace.Metrics().HDescent
-		centerY := skillRowStartY + skillLevelOffsetY
+		centerY := skillRowStartY
 		const padX, padTop, bottomReach = 40.0, 16.0, 40.0
 		top := centerY - lvH/2 - padTop
 		bottom := centerY + bottomReach
 		left := firstX - skillLevelGapX/2 - padX
 		right := lastX + skillLevelGapX/2 + padX
-		return &battleTutorialBox{left, top, right - left, bottom - top}
+		return &tapRect{left, top, right - left, bottom - top}
 
 	case skillUpgradeTutorialPageLevelSwitch:
 		mock := s.skillUpgradeTutorialMockBattleScene()
 		// Lvの▲・数字・▼を囲む。
 		spin := mock.skillLevelSpinnerBox(0)
-		leftX := spin.x
-		blockRightX := spin.x + spin.w
-		rowH := spin.h
-		textY := spin.y
-
-		// drawBattleLevelSwitchMockup draws this panel through
-		// BattleScene.drawSkillSubMenuEnlarged, which scales the whole panel up
-		// around battleSkillPanelPivot (see battle_draw_hud.go /
-		// battle_submenu_touch.go) - leftX/blockRightX/textY/rowH above are
-		// still in that function's unscaled local space, so the highlight
-		// box has to go through the same scale-about-pivot transform or it
-		// frames empty space next to the real (bigger, shifted) buttons.
-		pivotX, pivotY := mock.battleSkillPanelPivot()
-		scaledLeftX := pivotX + (leftX-pivotX)*battleSkillPanelScale
-		scaledBlockRightX := pivotX + (blockRightX-pivotX)*battleSkillPanelScale
-		scaledTextY := pivotY + (textY-pivotY)*battleSkillPanelScale
-		scaledRowH := rowH * battleSkillPanelScale
-
 		// 列は画面の右端の近くにあるので、横の余白は少なめにする。
 		const padX, padY = 8.0, 8.0
-		return &battleTutorialBox{scaledLeftX - padX, scaledTextY - padY, (scaledBlockRightX - scaledLeftX) + padX*2, scaledRowH + padY*2}
+		return &tapRect{spin.x - padX, spin.y - padY, spin.w + padX*2, spin.h + padY*2}
 
 	default:
 		return nil
@@ -264,19 +217,12 @@ func (s *FieldScene) skillUpgradeTutorialBox(page int) *battleTutorialBox {
 // white border framing the box, and body text positioned beside/above/below
 // it so the two never overlap.
 func (s *FieldScene) drawSkillUpgradeTutorial(screen *ebiten.Image) {
-	if s.skillUpgradeTutorialSceneImg == nil {
-		s.skillUpgradeTutorialSceneImg = ebiten.NewImage(gameWidth, gameHeight)
-	}
-	scene := s.skillUpgradeTutorialSceneImg
-	scene.Clear()
+	scene := reuseImage(&s.skillUpgradeTutorialSceneImg, gameWidth, gameHeight)
 	s.drawSkillUpgradeTutorialMockup(scene, s.skillUpgradeTutorialPage)
 
 	box := s.skillUpgradeTutorialBox(s.skillUpgradeTutorialPage)
 
-	if s.skillUpgradeTutorialOverlay == nil {
-		s.skillUpgradeTutorialOverlay = ebiten.NewImage(gameWidth, gameHeight)
-	}
-	dimImageExceptBox(scene, s.skillUpgradeTutorialOverlay, s.game.MenuBgImg, box)
+	dimImageExceptBox(scene, reuseImage(&s.skillUpgradeTutorialOverlay, gameWidth, gameHeight), s.game.MenuBgImg, box)
 
 	drawTutorialFrame(s.game, screen, scene, box, "スキル強化")
 
@@ -286,7 +232,7 @@ func (s *FieldScene) drawSkillUpgradeTutorial(screen *ebiten.Image) {
 	bodyX, bodyY := tutorialBodyOrigin(box, lines, bodyFace, lineSpacing)
 
 	for i, line := range lines {
-		drawText(screen, line, bodyFace, bodyX, bodyY+float64(i)*lineSpacing, color.White)
+		drawText(screen, line, bodyFace, bodyX, bodyY+float64(i)*lineSpacing, uiColorText)
 	}
 
 	if (s.wallAnimTick/30)%2 == 0 {

@@ -25,7 +25,6 @@ const (
 
 	chestTextPrefix    = "event_chest_"
 	chestKeyTextPrefix = "event_chest_key_"
-	bossTextPrefix     = "event_boss_"
 	storyTextPrefix    = "event_story_"
 )
 
@@ -34,17 +33,17 @@ const (
 // タイルが、オブジェクトレイヤーなら置いた四角・多角形が通れない。
 // 当たり判定(field_update.go / field_scene.go)とミニマップの色分け
 // (menu_draw_misc.go)がこれを見る。
-func isBlockingLayer(layer TiledLayer) bool { return layerFlag(layer, "blocking") }
+func isBlockingLayer(layer TiledLayer) bool { return hasFlag(layer.Properties, "blocking") }
 
 // isPassableLayer はクラス「通れるレイヤー」にしたタイルレイヤーか(名札 passable=true)。
 // 描いたマスは、これより下の通れないレイヤー(水など)に関係なく通れる(passableAbove)。
 func isPassableLayer(layer TiledLayer) bool {
-	return layer.Type == "tilelayer" && layerFlag(layer, "passable")
+	return layer.Type == "tilelayer" && hasFlag(layer.Properties, "passable")
 }
 
 // isEventsLayer はクラス「しかけレイヤー」にしたオブジェクトレイヤーか
 // (名札 eventlayer=true)。宝箱・ドアなどのしかけはここに置いたものだけが動く。
-func isEventsLayer(layer TiledLayer) bool { return layerFlag(layer, "eventlayer") }
+func isEventsLayer(layer TiledLayer) bool { return hasFlag(layer.Properties, "eventlayer") }
 
 // eventObjects はしかけレイヤーに置かれたオブジェクトを、名札(objProps)と一緒に
 // 順に返す。
@@ -65,19 +64,10 @@ func eventObjects(layers []TiledLayer) iter.Seq2[TiledObject, map[string]string]
 
 // isPlayerLayer はクラス「主人公の高さ」にしたレイヤーか(名札 playerlayer=true)。
 // 主人公はこのレイヤーの位置(重なり順)で描かれる。
-func isPlayerLayer(layer TiledLayer) bool { return layerFlag(layer, "playerlayer") }
-
-func layerFlag(layer TiledLayer, key string) bool {
-	for _, p := range layer.Properties {
-		if b, _ := propBool(p.Value); b && strings.EqualFold(p.Name, key) {
-			return true
-		}
-	}
-	return false
-}
+func isPlayerLayer(layer TiledLayer) bool { return hasFlag(layer.Properties, "playerlayer") }
 
 // 会話データ中の演出命令。Speakerがsystemスピーカーの行は台詞ではなく
-// Textを命令として解釈する(tools/dialoguegenが生成する文字列と対応)。
+// Textを命令として解釈する(internal/storysheetが作る文字列と対応)。
 const (
 	systemSpeaker    = "SYSTEM_COMMAND"
 	cmdStopBGM       = "STOP_BGM"
@@ -104,12 +94,8 @@ func isChestObj(p map[string]string) bool {
 	return isKeyChestObj(p) || isItemChestObj(p)
 }
 
-// isWallObj は壁オブジェクトか。type=event, text=event_wall のほか、
-// type/textを書かずにleverだけを付けたオブジェクトもレバー壁として扱う。
+// isWallObj は壁オブジェクト(鍵の壁・レバーの壁)か。
 func isWallObj(p map[string]string) bool {
-	if p["type"] == "" && p["text"] == "" && p["lever"] != "" {
-		return true
-	}
 	return p["type"] == evTypeEvent && p["text"] == evTextWall
 }
 

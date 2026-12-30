@@ -10,7 +10,6 @@ import (
 )
 
 const (
-	logColumnWidth  = 640.0
 	logBottomMargin = 12.0
 
 	logEntryGap  = 35.0
@@ -24,173 +23,121 @@ const (
 	logNameCenterY  = 10.0
 	logNameFontSize = 20.0
 
-	logTextOffsetX = 180.0
-	logTextOffsetY = 30.0
+	logTextOffsetX  = 180.0
+	logTextOffsetY  = 30.0
+	logTextFontSize = 16.0
+	// 箱の右端はななめで、下の行ほどせまい。3行目でもはみ出さない幅で折り返す。
+	logTextMaxWidth   = 288.0
+	logMaxLines       = 3
+	logTextTightLineH = 17.0
 
-	logVisibleCount    = 4
-	logScrollBarGap    = 16.0
-	logScrollBarMinH   = 24.0
-	logScrollBarTrackH = 461.0
+	logVisibleCount = 4
+	logScrollBarX   = 816.0
 
 	logSelectPulseSpeed = 3.0
 )
 
-var logTextColor = color.RGBA{0, 0, 0, 255}
-
-func lerpColor(a, b color.NRGBA, t float64) color.NRGBA {
-	return color.NRGBA{
-		R: uint8(float64(a.R) + (float64(b.R)-float64(a.R))*t),
-		G: uint8(float64(a.G) + (float64(b.G)-float64(a.G))*t),
-		B: uint8(float64(a.B) + (float64(b.B)-float64(a.B))*t),
-		A: 255,
-	}
-}
-
+// selectedLogPulseColor は選んでいるログの色。明るい赤と暗い赤の間をゆっくり行き来する。
 func selectedLogPulseColor(elapsed float64) color.NRGBA {
-	lightRed := color.NRGBA{255, 140, 140, 255}
-	darkRed := color.NRGBA{190, 80, 80, 255}
 	t := (math.Sin(elapsed*logSelectPulseSpeed) + 1) / 2
-	return lerpColor(lightRed, darkRed, t)
+	gb := uint8(lerp(140, 80, t))
+	return color.NRGBA{uint8(lerp(255, 190, t)), gb, gb, 255}
 }
 
-func wrapLines(s string) []string {
-	return strings.Split(s, "\n")
+// logEntryLines はログの箱に入るように折り返した文章。会話の改行を残すと
+// logMaxLines 行をこえるときは、改行をつめて折り返し直す。
+func logEntryLines(s string, face text.Face) []string {
+	lines := wrapMapBubbleText(s, face, logTextMaxWidth)
+	if len(lines) > logMaxLines {
+		lines = wrapByWidth(strings.ReplaceAll(s, "\n", ""), face, logTextMaxWidth)
+	}
+	if len(lines) > logMaxLines {
+		lines = lines[:logMaxLines]
+		last := []rune(lines[logMaxLines-1])
+		lines[logMaxLines-1] = string(last[:len(last)-1]) + "…"
+	}
+	return lines
 }
 
-type logEntryLayout struct {
-	cmd   EventCommand
-	lines []string
+// logLineHeight は1行の高さ。3行のときだけ、箱に入るように行の間をつめる。
+func logLineHeight(lineCount int) float64 {
+	if lineCount >= logMaxLines {
+		return logTextTightLineH
+	}
+	return logTextLineH
 }
 
-func drawMessageLog(screen *ebiten.Image, game *Game, log []EventCommand, scrollOffset float64, cursorIndex int) {
-	fillRect(screen, 0, 0, float64(gameWidth), float64(gameHeight), color.NRGBA{0, 0, 0, 170})
-
-	titleFace := game.FontFace(30)
-	drawText(screen, "EVENT LOG", titleFace, logBottomMargin, logBottomMargin, uiColorText)
-
-	bounds := game.LogEntryImg.Bounds()
-	imgH := float64(bounds.Dy())
-	imgStartX := logImageStartX
-	imgStartY := logImageStartY
-	if len(log) == 0 {
-		return
-	}
-
-	maxTextLinesF := (imgH - logTextOffsetY) / logTextLineH
-	maxTextLines := max(int(maxTextLinesF), 1)
-	entries := make([]logEntryLayout, 0, len(log))
-	for _, cmd := range log {
-		lines := wrapLines(cmd.Text)
-		if len(lines) > maxTextLines {
-			lines = lines[:maxTextLines]
-			last := lines[len(lines)-1]
-			lines[len(lines)-1] = last + "…"
-		}
-		entries = append(entries, logEntryLayout{cmd: cmd, lines: lines})
-	}
-
-	maxScroll := float64(len(entries) - logVisibleCount)
-	if maxScroll < 0 {
-		maxScroll = 0
-	}
-	intScroll := math.Floor(scrollOffset)
-	frac := scrollOffset - intScroll
-	endIndex := len(entries) - int(intScroll)
-	startIndex := endIndex - logVisibleCount
-	rowPitch := imgH + logEntryGap
-	contentH := float64(logVisibleCount)*imgH + float64(logVisibleCount-1)*logEntryGap
-	dst := clipRows(screen, imgStartY, imgStartY+contentH)
-
-	for dispIdx := -1; dispIdx <= logVisibleCount; dispIdx++ {
-		idx := startIndex + dispIdx
-		if idx < 0 || idx >= len(entries) {
-			continue
-		}
-		e := entries[idx]
-		imgY := imgStartY + float64(dispIdx)*rowPitch + frac*rowPitch
-		imgX := imgStartX
-		isSelected := idx == cursorIndex
-		imgOp := &ebiten.DrawImageOptions{}
-		imgOp.GeoM.Translate(imgX, imgY)
-		if isSelected {
-			pulse := selectedLogPulseColor(game.TotalPlayTime)
-			imgOp.ColorScale.Scale(float32(pulse.R)/255, float32(pulse.G)/255, float32(pulse.B)/255, 1)
-		}
-		dst.DrawImage(game.LogEntryImg, imgOp)
-
-		speakerLabel := e.cmd.Speaker
-		if speakerLabel == "" {
-			speakerLabel = "・・・"
-		}
-		logFace := game.FontFace(16)
-		drawTextAligned(dst, speakerLabel, game.FontFace(logNameFontSize), imgX+logNameOffsetX, imgY+logNameCenterY, logTextColor, text.AlignStart, text.AlignCenter)
-
-		textX := imgX + logTextOffsetX
-		textY := imgY + logTextOffsetY
-		for li, line := range e.lines {
-			drawText(dst, line, logFace, textX, textY+float64(li)*logTextLineH, logTextColor)
-		}
-	}
-
-	if maxScroll > 0 {
-		barX, trackY, trackHeight, thumbH := logScrollBarGeometry(game, len(entries))
-		fillRect(screen, barX, trackY, scrollBarTrackWidth, trackHeight, scrollBarTrackColor)
-		thumbY := scrollBarThumbY(trackY, trackHeight, thumbH, maxScroll-scrollOffset, maxScroll)
-		fillRect(screen, barX, thumbY, scrollBarCursorWidth, thumbH, scrollBarCursorColor)
-	}
-}
-
+// messageLogViewport はログの箱を並べる範囲。
 func messageLogViewport(game *Game) tapRect {
-	imgH := float64(game.LogEntryImg.Bounds().Dy())
-	contentHeight := float64(logVisibleCount)*imgH + float64(logVisibleCount-1)*logEntryGap
+	b := game.LogEntryImg.Bounds()
 	return tapRect{
 		x: logImageStartX,
 		y: logImageStartY,
-		w: float64(game.LogEntryImg.Bounds().Dx()),
-		h: contentHeight,
+		w: float64(b.Dx()),
+		h: float64(logVisibleCount*b.Dy()) + (logVisibleCount-1)*logEntryGap,
 	}
 }
 
-func logScrollBarGeometry(game *Game, entryCount int) (barX, trackY, trackHeight, thumbH float64) {
-	imgH := float64(game.LogEntryImg.Bounds().Dy())
-	colX := (float64(gameWidth) - logColumnWidth) / 2
-	barX = colX + logColumnWidth + logScrollBarGap
-	contentHeight := float64(logVisibleCount)*imgH + float64(logVisibleCount-1)*logEntryGap
-	trackHeight = min(logScrollBarTrackH, contentHeight)
-	trackY = (float64(gameHeight) - trackHeight) / 2
-	if entryCount <= 0 {
-		entryCount = 1
-	}
-	thumbH = min(trackHeight, max(logScrollBarMinH, trackHeight*(float64(logVisibleCount)/float64(entryCount))))
-	return
+// logEntryRect は、count個のログをいちばん下からscroll行だけ上へスクロールしたときの、
+// idx番目の箱。
+func logEntryRect(game *Game, count, idx int, scroll float64) tapRect {
+	b := game.LogEntryImg.Bounds()
+	w, h := float64(b.Dx()), float64(b.Dy())
+	row := float64(idx-(count-logVisibleCount)) + scroll
+	return tapRect{x: logImageStartX, y: logImageStartY + row*(h+logEntryGap), w: w, h: h}
 }
 
-func logScrollBarRect(game *Game, entryCount int) (x, y, w, h float64) {
-	barX, trackY, trackHeight, _ := logScrollBarGeometry(game, entryCount)
-	return barX - scrollBarTouchPad, trackY, scrollBarCursorWidth + scrollBarTouchPad*2, trackHeight
-}
+func drawMessageLog(screen *ebiten.Image, game *Game, log []EventCommand, scroll float64, cursorIndex int) {
+	fillRect(screen, 0, 0, gameWidth, gameHeight, uiColorVeil)
+	drawText(screen, "EVENT LOG", game.FontFace(30), logBottomMargin, logBottomMargin, uiColorText)
 
-func hitTestLogEntries(game *Game, entryCount int, scrollOffset, tapX, tapY float64) (int, bool) {
-	if entryCount == 0 {
-		return -1, false
-	}
-	bounds := game.LogEntryImg.Bounds()
-	imgW := float64(bounds.Dx())
-	imgH := float64(bounds.Dy())
-	rowPitch := imgH + logEntryGap
-	intScroll := math.Floor(scrollOffset)
-	frac := scrollOffset - intScroll
-	endIndex := entryCount - int(intScroll)
-	startIndex := endIndex - logVisibleCount
-	p := touchPoint{tapX, tapY}
-	for dispIdx := range logVisibleCount {
-		idx := startIndex + dispIdx
-		if idx < 0 || idx >= entryCount {
+	view := messageLogViewport(game)
+	dst := clipRows(screen, view.y, view.y+view.h)
+	nameFace, textFace := game.FontFace(logNameFontSize), game.FontFace(logTextFontSize)
+	for i, cmd := range log {
+		r := logEntryRect(game, len(log), i, scroll)
+		if r.y+r.h <= view.y || r.y >= view.y+view.h {
 			continue
 		}
-		imgY := logImageStartY + float64(dispIdx)*rowPitch + frac*rowPitch
-		if (tapRect{x: logImageStartX, y: imgY, w: imgW, h: imgH}).contains(p) {
-			return idx, true
+		imgOp := &ebiten.DrawImageOptions{}
+		imgOp.GeoM.Translate(r.x, r.y)
+		if i == cursorIndex {
+			imgOp.ColorScale.ScaleWithColor(selectedLogPulseColor(game.TotalPlayTime))
+		}
+		dst.DrawImage(game.LogEntryImg, imgOp)
+
+		speaker := cmd.Speaker
+		if speaker == "" {
+			speaker = "・・・"
+		}
+		drawTextAligned(dst, speaker, nameFace, r.x+logNameOffsetX, r.y+logNameCenterY, uiColorBlack, text.AlignStart, text.AlignCenter)
+
+		lines := logEntryLines(cmd.Text, textFace)
+		for li, line := range lines {
+			drawText(dst, line, textFace, r.x+logTextOffsetX, r.y+logTextOffsetY+float64(li)*logLineHeight(len(lines)), uiColorBlack)
+		}
+	}
+
+	maxScroll := float64(len(log) - logVisibleCount)
+	logScrollBar(game, len(log)).draw(screen, maxScroll-scroll, maxScroll, 1)
+}
+
+// logScrollBar はログのスクロールバー。全部見えていれば空。
+func logScrollBar(game *Game, entryCount int) scrollBar {
+	if entryCount <= logVisibleCount {
+		return scrollBar{}
+	}
+	h := messageLogViewport(game).h
+	return newScrollBar(logScrollBarX, (gameHeight-h)/2, h, logVisibleCount/float64(entryCount))
+}
+
+// hitTestLogEntries はtapが当たったログの番号を返す。
+func hitTestLogEntries(game *Game, entryCount int, scroll float64, tap touchPoint) (int, bool) {
+	if messageLogViewport(game).contains(tap) {
+		for i := range entryCount {
+			if logEntryRect(game, entryCount, i, scroll).contains(tap) {
+				return i, true
+			}
 		}
 	}
 	return -1, false

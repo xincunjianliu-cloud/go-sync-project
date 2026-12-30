@@ -31,7 +31,7 @@ var PlayerNames = [partySize]string{
 	"凛葉",
 }
 
-var BossNames = [4]string{
+var BossNames = [bossCount]string{
 	"花子さん",
 	"人体模型",
 	"ベートーヴェン",
@@ -42,40 +42,40 @@ type Game struct {
 	fontSource   *text.GoTextFaceSource
 	currentScene Scene
 
-	PlayerHP            [4]int
-	PlayerMaxHP         [4]int
-	PlayerMP            [4]int
-	PlayerMaxMP         [4]int
-	PlayerAtk           [4]int
-	PlayerMagicAtk      [4]int
-	PlayerDef           [4]int
-	PlayerMagicDef      [4]int
-	PlayerSpd           [4]int
-	PlayerLuck          [4]int
-	PlayerSP            [4]int
-	PlayerSkillLv       [4][8]int
-	PlayerLv            [4]int
-	PlayerEXP           [4]int
-	PlayerNextEXP       [4]int
-	PlayerAttackSprites [4]*ebiten.Image
-	TimelineIcons       [4]*ebiten.Image
-	TimelineIconsLarge  [4]*ebiten.Image
+	PlayerHP            [partySize]int
+	PlayerMaxHP         [partySize]int
+	PlayerMP            [partySize]int
+	PlayerMaxMP         [partySize]int
+	PlayerAtk           [partySize]int
+	PlayerMagicAtk      [partySize]int
+	PlayerDef           [partySize]int
+	PlayerMagicDef      [partySize]int
+	PlayerSpd           [partySize]int
+	PlayerLuck          [partySize]int
+	PlayerSP            [partySize]int
+	PlayerSkillLv       [partySize][8]int
+	PlayerLv            [partySize]int
+	PlayerEXP           [partySize]int
+	PlayerNextEXP       [partySize]int
+	PlayerAttackSprites [partySize]*ebiten.Image
+	TimelineIcons       [partySize]*ebiten.Image
+	TimelineIconsLarge  [partySize]*ebiten.Image
 	MapNameBannerImg    *ebiten.Image
 
-	BossDefeatedFlags  [4]bool
+	BossDefeatedFlags  [bossCount]bool
 	EnemyImgs          map[string]*ebiten.Image
 	EnemyIconImgs      map[string]*ebiten.Image
 	EnemyIconLargeImgs map[string]*ebiten.Image
 	SpriteSheet        *ebiten.Image
-	BossSpriteSheets   [4]*ebiten.Image
-	BossImgs           [4]*ebiten.Image
-	BossIconImgs       [4]*ebiten.Image
-	BossIconLargeImgs  [4]*ebiten.Image
+	BossSpriteSheets   [bossCount]*ebiten.Image
+	BossImgs           [bossCount]*ebiten.Image
+	BossIconImgs       [bossCount]*ebiten.Image
+	BossIconLargeImgs  [bossCount]*ebiten.Image
 	fadeAlpha          float64
 	fadeMode           int
 	fadeSpeed          float64
 	pendingScene       Scene
-	// pendingBuild はChangeSceneWhenReadyで、画像の読み込み完了を待ってから
+	// pendingBuild はChangeScenePreparedで、画像の読み込み完了を待ってから
 	// 遷移先シーンを組み立てる場合の組み立て処理(暗転中に呼ばれる)。
 	pendingBuild    func() Scene
 	pendingDuration float64
@@ -83,7 +83,6 @@ type Game struct {
 	GoalImg  *ebiten.Image
 	GaugeImg *ebiten.Image
 
-	BattleBgImg *ebiten.Image
 	// battleBgImgs は戦闘背景(assets/images/battle/bg/<名前>.png)の
 	// キャッシュ。マップの"battlebg"とbossBattleBgで指定された名前で引く
 	// (battle_bg.go)。
@@ -108,7 +107,7 @@ type Game struct {
 	// GetCharaImage が遅延読み込みしてキャッシュする。
 	CharaImgs map[string]*ebiten.Image
 	// charaSlugs は表示名から立ち絵ファイル名の接頭辞への対応表
-	// (例: ボス1の表示名 -> "boss1")。無い場合は表示名をそのまま
+	// (例: ボス1の表示名 -> "boss_1")。無い場合は表示名をそのまま
 	// ファイル名として使う(NPCの立ち絵をassets/images/talk/portraits/に
 	// 置くだけで使えるようにするため)。
 	charaSlugs map[string]string
@@ -136,8 +135,8 @@ type Game struct {
 
 	TitleLogoImg *ebiten.Image
 
-	PartyIconImgs      [4]*ebiten.Image
-	StatusPortraitImgs [4]*ebiten.Image
+	PartyIconImgs      [partySize]*ebiten.Image
+	StatusPortraitImgs [partySize]*ebiten.Image
 
 	ExamineIconImg *ebiten.Image
 
@@ -315,7 +314,7 @@ func (g *Game) ResetForNewGame() {
 		}
 	}
 
-	g.BossDefeatedFlags = [4]bool{}
+	g.BossDefeatedFlags = [bossCount]bool{}
 	g.TotalPlayTime = 0
 	g.Inventory = nil
 	g.OpenedChests = make(map[string]bool)
@@ -343,19 +342,14 @@ func (g *Game) ResetForNewGame() {
 
 func NewGame() *Game {
 	g := &Game{
-		CharaImgs:            make(map[string]*ebiten.Image),
-		charaSlugs:           buildCharaSlugs(),
-		charaImgMissing:      make(map[string]bool),
-		bgImgs:               make(map[string]*ebiten.Image),
-		bgImgMissing:         make(map[string]bool),
-		OpenedChests:         make(map[string]bool),
-		UnlockedWalls:        make(map[string]bool),
-		Keys:                 make(map[string]int),
-		RaisedLevers:         make(map[string]bool),
-		SeenAutoHealMapIntro: make(map[string]bool),
-		SeenEvents:           make(map[string]bool),
-		BlockPositions:       make(map[string][2]float64),
-		UnlockedBlockDoors:   make(map[string]bool),
+		CharaImgs:          make(map[string]*ebiten.Image),
+		charaSlugs:         buildCharaSlugs(),
+		charaImgMissing:    make(map[string]bool),
+		bgImgs:             make(map[string]*ebiten.Image),
+		bgImgMissing:       make(map[string]bool),
+		EnemyImgs:          make(map[string]*ebiten.Image),
+		EnemyIconImgs:      make(map[string]*ebiten.Image),
+		EnemyIconLargeImgs: make(map[string]*ebiten.Image),
 	}
 
 	g.ResetForNewGame()
@@ -370,11 +364,7 @@ func NewGame() *Game {
 	g.AutoSaveEnabled = settings.AutoSaveEnabled
 	g.ScreenBrightness = settings.ScreenBrightness
 
-	g.EnemyImgs = make(map[string]*ebiten.Image)
-	g.EnemyIconImgs = make(map[string]*ebiten.Image)
-	g.EnemyIconLargeImgs = make(map[string]*ebiten.Image)
-
-	g.LightMaskImg = generateLightMaskImage(256)
+	g.LightMaskImg = generateLightMaskImage(darknessRadius * 2)
 
 	g.Audio = NewAudioManager()
 	g.Audio.SetVolume(settings.BGMVolume)
@@ -405,12 +395,12 @@ func (g *Game) loadBootAssetsAsync() {
 	// 届いてデコードできた時点でフェードインさせる(pumpBootAssets)。
 	assetStore.request(bgmTitle, prioSoon)
 	prefetchAssetBytes([]string{
-		gameFontPath,
+		gameFontPaths()[0],
 		"assets/images/title/title_logo.png",
 		selectCursorPath,
 	})
 
-	fontData, err := loadAssetBytesCached(gameFontPath)
+	fontData, err := loadGameFont()
 	if err != nil {
 		log.Fatal("フォントファイルの読み込みに失敗しました: ", err)
 	}
@@ -446,13 +436,16 @@ func (g *Game) pumpBootAssets() {
 		setSelectCursorImage(item.cursor)
 
 		g.currentScene = NewTitleScene(g)
-		if balanceMode {
+		switch {
+		case balanceMode:
 			g.currentScene = newBalanceScene(g)
-		} else if *devStartMap != "" {
+		case scenarioMode:
+			g.currentScene = newScenarioScene(g)
+		case *devStartMap != "":
 			g.startDevMap()
 		}
 		// 曲がまだ届いていなければ、届いてデコードでき次第フェードインする。
-		g.Audio.PlayBGMFadeIn(bgmTitle, 2.0)
+		g.Audio.PlayBGM(bgmTitle, 2.0)
 		g.prewarmSE()
 
 		// フィールド・戦闘・メニューなどタイトル画面自体には不要な画像と
@@ -542,7 +535,7 @@ func (g *Game) Update() error {
 // durationSeconds で開始する(Game.Update内で両者は毎フレーム同じdtで
 // 進むため、暗転完了と曲の無音化がほぼ同時に起きる)。
 type bgmScene interface {
-	desiredBGM(transitionDuration float64) (path string, fadeInDuration float64, hardCut bool)
+	desiredBGM(transitionDuration float64) (path string, fadeInDuration float64)
 }
 
 type sceneRevealGate interface {
@@ -563,18 +556,12 @@ func (g *Game) ChangeSceneWithFade(nextScene Scene, durationSeconds float64) {
 
 // switchToSceneBGM は遷移先が希望する曲へ切り替える(空なら無音にする)。
 func (g *Game) switchToSceneBGM(bs bgmScene, durationSeconds float64) {
-	path, fadeIn, hardCut := bs.desiredBGM(durationSeconds)
+	path, fadeIn := bs.desiredBGM(durationSeconds)
 	if path == "" {
 		g.Audio.FadeOutBGM(durationSeconds)
 		return
 	}
-	g.Audio.FadeOutThenPlay(path, durationSeconds, fadeIn, hardCut)
-}
-
-// ChangeSceneWhenReady は、フィールド段階の画像が読み込み終わっていないと
-// 組み立てられないシーン(ロード画面など)へ遷移する。
-func (g *Game) ChangeSceneWhenReady(build func() Scene, durationSeconds float64) {
-	g.ChangeSceneWhenTierReady(assetTierField, build, durationSeconds)
+	g.Audio.FadeOutThenPlay(path, durationSeconds, fadeIn)
 }
 
 // assetTierReady は段階tierまでの画像が読み込み終わっているかを返す。
@@ -594,8 +581,8 @@ func (g *Game) ChangeSceneWhenTierReady(tier assetTier, build func() Scene, dura
 // ロード地点は準備済みでも必ず暗転中にLoadingを出してから組み立てる。
 // buildがnilを返した場合(マップ読み込み失敗など)は元のシーンへ戻る。
 func (g *Game) ChangeScenePrepared(prep scenePrep, build func() Scene, durationSeconds float64) {
-	g.startScenePrep(prep)
-	if !prep.loadPoint && g.scenePrepReady(prep) {
+	// 準備は、ここで始まる(scenePrepReady)。
+	if g.scenePrepReady(prep) && !prep.loadPoint {
 		if next := build(); next != nil {
 			g.ChangeSceneWithFade(next, durationSeconds)
 		}
@@ -620,10 +607,8 @@ func (g *Game) fadeOutBGMForLoadPoint(mapPath string, durationSeconds float64) {
 	if g.Audio == nil {
 		return
 	}
-	if tmap, ok := peekTiledMap(mapPath); ok {
-		if p, ok := mapBGMPath(tmap); ok && p == g.Audio.bgmName {
-			return
-		}
+	if tmap, ok := peekTiledMap(mapPath); ok && mapBGMPath(tmap) == g.Audio.bgmName {
+		return
 	}
 	g.Audio.FadeOutBGM(durationSeconds)
 }
@@ -679,8 +664,11 @@ func (g *Game) isLoading() bool {
 	if g.fadeMode == FadeLoading && g.pendingPrep.loadPoint {
 		return true
 	}
-	_, trial := g.currentScene.(*BalanceScene)
-	return !trial && !g.assetTierReady(assetTierField)
+	switch g.currentScene.(type) {
+	case *BalanceScene, *ScenarioScene:
+		return false
+	}
+	return !g.assetTierReady(assetTierField)
 }
 
 // loadProgress は今待っている段階の読み込み進捗(0〜1)を返す。段階の読み込みを
@@ -709,7 +697,7 @@ func (g *Game) loadProgress() (progress float64, ok bool) {
 
 func (g *Game) Draw(screen *ebiten.Image) {
 	if !g.bootReady {
-		screen.Fill(color.RGBA{10, 10, 30, 255})
+		screen.Fill(uiColorBlack) // 直前のWebページの読み込み画面(web/index.html)と同じ黒
 		drawLoadingIndicator(screen, g.loadingAnimTime, 0, false)
 		return
 	}
@@ -717,12 +705,7 @@ func (g *Game) Draw(screen *ebiten.Image) {
 	drawTarget := screen
 	applyBrightness := g.ScreenBrightness != defaultScreenBrightness
 	if applyBrightness {
-		if g.brightnessSourceImg == nil {
-			g.brightnessSourceImg = ebiten.NewImage(gameWidth, gameHeight)
-		} else {
-			g.brightnessSourceImg.Clear()
-		}
-		drawTarget = g.brightnessSourceImg
+		drawTarget = reuseImage(&g.brightnessSourceImg, gameWidth, gameHeight)
 	}
 
 	if g.currentScene != nil {
@@ -779,36 +762,34 @@ func (g *Game) GetEnemyTimelineIconLarge(evType, name string) *ebiten.Image {
 // 原因になるので1枚を使い回す。次に呼ばれた時点で上書きされるので、
 // 使う側は使い終わるまでの間だけ持つこと。
 func (g *Game) screenScratch() *ebiten.Image {
-	if g.screenScratchImg == nil {
-		g.screenScratchImg = ebiten.NewImage(gameWidth, gameHeight)
+	return reuseImage(&g.screenScratchImg, gameWidth, gameHeight)
+}
+
+// reuseImage は*slotの画像を消去して返す(まだ無ければ作る)。毎回作り直さずに、
+// 1枚を使い回すためのもの。
+func reuseImage(slot **ebiten.Image, w, h int) *ebiten.Image {
+	if *slot == nil {
+		*slot = ebiten.NewImage(w, h)
 	} else {
-		g.screenScratchImg.Clear()
+		(*slot).Clear()
 	}
-	return g.screenScratchImg
+	return *slot
 }
 
 func (g *Game) captureMenuEntryThumb(full *ebiten.Image) {
-	if g.MenuEntryThumb == nil {
-		g.MenuEntryThumb = ebiten.NewImage(196, 110)
-	} else {
-		g.MenuEntryThumb.Clear()
-	}
+	const w, h = 196, 110
 	op := &ebiten.DrawImageOptions{}
-	op.GeoM.Scale(196.0/float64(gameWidth), 110.0/float64(gameHeight))
-	g.MenuEntryThumb.DrawImage(full, op)
+	op.GeoM.Scale(float64(w)/gameWidth, float64(h)/gameHeight)
+	reuseImage(&g.MenuEntryThumb, w, h).DrawImage(full, op)
 }
 
 // captureFieldThumbnail は今のフィールド画面(文字やボタンを除く)を、セーブスロットに
 // 出す小さな画像(MenuEntryThumb)に写す。マップ全体を描き直すので、セーブに
 // 使う直前(メニューを開く・オートセーブ・エンディング)にだけ呼ぶこと。
 func (g *Game) captureFieldThumbnail(field *FieldScene) {
-	if g.saveThumbSourceImg == nil {
-		g.saveThumbSourceImg = ebiten.NewImage(gameWidth, gameHeight)
-	} else {
-		g.saveThumbSourceImg.Clear()
-	}
-	field.drawWorld(g.saveThumbSourceImg)
-	g.captureMenuEntryThumb(g.saveThumbSourceImg)
+	full := reuseImage(&g.saveThumbSourceImg, gameWidth, gameHeight)
+	field.drawWorld(full)
+	g.captureMenuEntryThumb(full)
 }
 
 func (g *Game) saveThumbToFile(slot int) {
@@ -862,12 +843,12 @@ func (g *Game) updateMouseCursorVisibility(dt float64) {
 }
 
 // buildCharaSlugs はボス・プレイヤーの表示名から立ち絵ファイル名の
-// 接頭辞への対応表を作る(例: ボス1の表示名 -> "boss1")。NPCなど
+// 接頭辞への対応表を作る(例: ボス1の表示名 -> "boss_1")。NPCなど
 // この表に無い名前はGetCharaImageが表示名そのものをファイル名として使う。
 func buildCharaSlugs() map[string]string {
 	m := make(map[string]string, len(BossNames)+partySize)
 	for i, name := range BossNames {
-		m[name] = fmt.Sprintf("boss%d", i+1)
+		m[name] = fmt.Sprintf("boss_%d", i+1)
 	}
 	for i := range partySize {
 		m[PlayerNames[i]] = fmt.Sprintf("player_%d", i+1)

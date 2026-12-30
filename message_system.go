@@ -12,29 +12,26 @@ import (
 const (
 	msgTextSpeedDefault = 5
 
-	charaInsideX  = 0.0
-	charaOutsideX = -300.0
-
-	charaRightInsideX  = 0.0
-	charaRightOutsideX = 300.0
+	// charaOutsideX は左右の立ち絵が画面の外にいるときの、いつもの位置からのずれ
+	// (左の枠は左へ、右の枠は右へ)。
+	charaOutsideX = 300.0
 
 	charaSlideSpeed = 0.12
 	charaFadeSpeed  = 0.08
-	charaDarkTone   = 0.45
 
-	// msgNameCenterXRatio は名前の横の中心。window.pngの名前の下線(x=109〜311)の真ん中。
-	msgNameCenterXRatio = 210.0 / float64(gameWidth)
-	msgNameYRatio       = 407.0 / float64(gameHeight)
+	// msgNameCenterX は名前の横の中心。window.pngの名前の下線(x=109〜311)の真ん中。
+	msgNameCenterX = 210.0
+	msgNameY       = 404.5
 
-	msgTextStartXRatio = 180.0 / float64(gameWidth)
-	msgTextStartYRatio = 450.0 / float64(gameHeight)
+	msgTextStartX = 180.0
+	msgTextStartY = 450.0
 
-	msgArrowXRatio = 720.0 / float64(gameWidth)
-	msgArrowYRatio = 521.0 / float64(gameHeight)
+	msgArrowX = 720.0
+	msgArrowY = 521.0
 
 	msgLineSpacingExtra = 10.0
 	// msgArrowFontSize は文字送りの「▼」の大きさ。大きさを変えても、▼の真ん中は
-	// 大きさ10で(msgArrowXRatio, msgArrowYRatio)に描いていたときの位置のまま。
+	// 大きさ10で(msgArrowX, msgArrowY)に描いていたときの位置のまま。
 	msgArrowFontSize = 26.0
 	// msgArrowBaseFontSize は▼の位置を決めたときの大きさ(位置の基準にだけ使う)。
 	msgArrowBaseFontSize = 10.0
@@ -75,8 +72,6 @@ type MessageSystem struct {
 
 	Speed int
 
-	WindowImg *ebiten.Image
-
 	// SpeakerSides は話者ごとの左(0)/右(1)/真ん中(2)固定指定(任意、
 	// BossDialogue.SpeakerSidesをそのまま渡す)。指定の無い話者は左右に
 	// 自動割り当てになる。
@@ -97,6 +92,7 @@ func (m *MessageSystem) speed() int {
 	}
 	return m.Speed
 }
+
 func (m *MessageSystem) Start() {
 	m.msgStart = m.ticks
 }
@@ -171,21 +167,11 @@ func (m *MessageSystem) UpdateCharaAnim(currentSpeaker string, currentExpression
 			continue
 		}
 
-		var target float32 = charaDarkTone
+		var target float32 = uiDimScale
 		if i == activeSlot || activeSlot == -1 {
-			target = 1.0
+			target = 1
 		}
-		if m.slots[i].light < target {
-			m.slots[i].light += charaFadeSpeed
-			if m.slots[i].light > target {
-				m.slots[i].light = target
-			}
-		} else if m.slots[i].light > target {
-			m.slots[i].light -= charaFadeSpeed
-			if m.slots[i].light < target {
-				m.slots[i].light = target
-			}
-		}
+		s.light = approach(s.light, target, charaFadeSpeed)
 	}
 }
 
@@ -227,9 +213,9 @@ func (m *MessageSystem) spawnChara(slot int, speaker string) {
 	s := charaState{speaker: speaker, spawned: true, alpha: 1}
 	switch slot {
 	case slotLeft:
-		s.x, s.targetX = charaOutsideX, charaInsideX
+		s.x = -charaOutsideX
 	case slotRight:
-		s.x, s.targetX = charaRightOutsideX, charaRightInsideX
+		s.x = charaOutsideX
 	default:
 		s.alpha = 0
 	}
@@ -245,9 +231,9 @@ func (m *MessageSystem) dismissChara(slot int) {
 	s.leaving = true
 	switch slot {
 	case slotLeft:
-		s.targetX = charaOutsideX
+		s.targetX = -charaOutsideX
 	case slotRight:
-		s.targetX = charaRightOutsideX
+		s.targetX = charaOutsideX
 	}
 }
 
@@ -269,71 +255,52 @@ func (m *MessageSystem) DrawChara(screen *ebiten.Image, g *Game) {
 			continue
 		}
 
-		charaY := 0.0
-		imgW := float64(img.Bounds().Dx())
-
-		var drawX float64
+		drawX := s.x
+		space := gameWidth - float64(img.Bounds().Dx())*pixelArtScale
 		switch slot {
-		case slotLeft:
-			drawX = s.x
 		case slotRight:
-			drawX = float64(gameWidth) - imgW + s.x
-		default:
-			drawX = (float64(gameWidth)-imgW)/2 + s.x
+			drawX += space
+		case slotCenter:
+			drawX += space / 2
 		}
 
 		op := &ebiten.DrawImageOptions{}
-		op.GeoM.Translate(drawX, charaY)
+		op.GeoM.Scale(pixelArtScale, pixelArtScale)
+		op.GeoM.Translate(drawX, 0)
 		l := s.light * s.alpha
 		op.ColorScale.Scale(l, l, l, s.alpha)
-		op.Filter = ebiten.FilterNearest
 		screen.DrawImage(img, op)
 	}
 }
 
-// Draw renders the message box for cmd. size is the nominal font size.
-func (m *MessageSystem) Draw(screen *ebiten.Image, cmd EventCommand, g *Game, size float64) {
-	winOp := &ebiten.DrawImageOptions{}
-	winY := float64(gameHeight - m.WindowImg.Bounds().Dy())
-	winOp.GeoM.Translate(0, winY)
-	winOp.Filter = ebiten.FilterNearest
-	screen.DrawImage(m.WindowImg, winOp)
-
-	if cmd.Speaker != "" && cmd.Speaker != systemSpeaker {
-		nameX := float64(gameWidth) * msgNameCenterXRatio
-		// 大きくした分だけ上にずらし、文字の縦の中心を元の位置に保つ。
-		nameY := float64(gameHeight)*msgNameYRatio - (msgNameFontSize-size)/2
-		drawTextAligned(screen, cmd.Speaker, g.FontFace(msgNameFontSize), nameX, nameY, uiColorText, text.AlignCenter, text.AlignStart)
-	}
-
+// visibleText はcmdの文章の、もう表示した分。1文字ずつ増えていく。
+func (m *MessageSystem) visibleText(cmd EventCommand) string {
 	runes := []rune(cmd.Text)
-	count := min((m.ticks-m.msgStart)/m.speed(), len(runes))
-	visibleText := string(runes[:count])
+	return string(runes[:min((m.ticks-m.msgStart)/m.speed(), len(runes))])
+}
 
-	fontFace := g.FontFace(size)
-	lines := wrapMapBubbleText(visibleText, fontFace, msgTextMaxWidth)
-	lineSpacing := fontFace.Metrics().HAscent + fontFace.Metrics().HDescent + msgLineSpacingExtra
+// Draw は会話の箱に、cmdの名前と文章を描く。
+func (m *MessageSystem) Draw(screen *ebiten.Image, cmd EventCommand, g *Game) {
+	winOp := &ebiten.DrawImageOptions{}
+	winOp.GeoM.Translate(0, float64(gameHeight-g.WindowImg.Bounds().Dy()))
+	screen.DrawImage(g.WindowImg, winOp)
 
-	startY := float64(gameHeight) * msgTextStartYRatio
-	startX := float64(gameWidth) * msgTextStartXRatio
+	drawTextAligned(screen, cmd.Speaker, g.FontFace(msgNameFontSize), msgNameCenterX, msgNameY, uiColorText, text.AlignCenter, text.AlignStart)
 
-	for i, line := range lines {
-		if i >= msgMaxLines {
-			break
+	face := g.FontFace(msgFontSize)
+	lineSpacing := face.Metrics().HAscent + face.Metrics().HDescent + msgLineSpacingExtra
+	for i, line := range wrapMapBubbleText(m.visibleText(cmd), face, msgTextMaxWidth) {
+		if i < msgMaxLines {
+			drawText(screen, line, face, msgTextStartX, msgTextStartY+float64(i)*lineSpacing, uiColorText)
 		}
-		drawText(screen, line, fontFace, startX, startY+float64(i)*lineSpacing, uiColorText)
 	}
 
-	if count >= len(runes) && len(runes) > 0 {
-		if (m.ticks/30)%2 == 0 {
-			// 大きさ10で(arrowX, arrowY)に描いた▼と、真ん中が同じ所に来るように描く。
-			arrowX := float64(gameWidth) * msgArrowXRatio
-			arrowY := float64(gameHeight) * msgArrowYRatio
-			baseCX, baseCY := glyphInkCenter("▼", g.FontFace(msgArrowBaseFontSize))
-			arrowFace := g.FontFace(msgArrowFontSize)
-			cx, cy := glyphInkCenter("▼", arrowFace)
-			drawText(screen, "▼", arrowFace, arrowX+baseCX-cx, arrowY+baseCY-cy, uiColorText)
-		}
+	if m.IsFinished(cmd) && (m.ticks/30)%2 == 0 {
+		// 大きさ10で(msgArrowX, msgArrowY)に描いた▼と、真ん中が同じ所に来るように描く。
+		baseCX, baseCY := glyphInkCenter("▼", g.FontFace(msgArrowBaseFontSize))
+		arrowFace := g.FontFace(msgArrowFontSize)
+		cx, cy := glyphInkCenter("▼", arrowFace)
+		drawText(screen, "▼", arrowFace, msgArrowX+baseCX-cx, msgArrowY+baseCY-cy, uiColorText)
 	}
 }
 

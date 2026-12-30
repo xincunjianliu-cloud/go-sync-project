@@ -18,7 +18,7 @@ func TestDepthBaseRows(t *testing.T) {
 }
 
 func TestPlayerBehindDepthSwitchesAtBase(t *testing.T) {
-	cfg := DefaultFieldPlayerConfig()
+	cfg := gamePlayerConfig(t)
 	s := &FieldScene{playerCfg: cfg, tileMap: TiledMap{TileWidth: 32, TileHeight: 32}}
 	base := []int{3} // 足もと(当たり判定のある段)は3行目 = y 96〜128
 	_, _, _, b := cfg.CollisionRectForDirAt(0, 0, 0)

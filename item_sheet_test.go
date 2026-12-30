@@ -239,6 +239,7 @@ func TestItemSheetProblems(t *testing.T) {
 		{"同じ名前", strings.Replace(items, "\nすごい絆創膏,", "\n絆創膏,", 1), "", "", "2行目にもあります"},
 		{"名前が空", strings.Replace(items, "\n絆創膏,", "\n,", 1), "", "", "名前が空です"},
 		{"対象", strings.Replace(items, ",味方1人,", ",だれか,", 1), "", "", "対象の「だれか」"},
+		{"対象を選ばない回復", strings.Replace(items, ",味方1人,", ",選ばない,", 1), "", "", "「選ばない」にできません"},
 		{"HP回復", strings.Replace(items, ",50,", ",たくさん,", 1), "", "", "HP回復の「たくさん」"},
 		{"使える場所", strings.Replace(items, ",どこでも,", ",家,", 1), "", "", "使える場所の「家」"},
 		{"名前が長い", strings.Replace(items, "\n絆創膏ドリンク,", "\nとてもすごい絆創膏ドリンク,", 1), "", "", "13文字です"},

@@ -4,31 +4,18 @@ package main
 
 import (
 	"flag"
-	"fmt"
-	"io"
-	"net/http"
-	"os"
-	"strings"
-	"time"
+
+	"my-rpg/internal/sheetfile"
 )
 
-// PC版は go run . -balance でお試しモードになる(Web版は ?test=1)。
-var devBalance = flag.Bool("balance", false, "お試しモード(スプレッドシートの数値ですぐ戦う)で始める")
+// PC版は、このどちらかを付けて始めるとお試しモードになる(Web版は ?test=1 と ?test=2)。
+var (
+	devBalance  = flag.Bool("balance", false, "お試しモード(スプレッドシートの数値ですぐ戦う)で始める")
+	devScenario = flag.Bool("scenario", false, "お試しモード(スプレッドシートの会話をすぐ見る)で始める")
+)
 
 func detectBalanceMode() bool { return *devBalance }
 
-func fetchStatSheet(source string) ([]byte, error) {
-	if !strings.HasPrefix(source, "http://") && !strings.HasPrefix(source, "https://") {
-		return os.ReadFile(source)
-	}
-	client := http.Client{Timeout: 20 * time.Second}
-	resp, err := client.Get(source)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("status %s", resp.Status)
-	}
-	return io.ReadAll(resp.Body)
-}
+func detectScenarioMode() bool { return *devScenario }
+
+func fetchSheet(source string) ([]byte, error) { return sheetfile.Read(source) }

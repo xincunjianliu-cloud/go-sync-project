@@ -108,7 +108,7 @@ func classEnums() []struct {
 		{"アイテム", append([]string{enumUnset}, items...), false},
 		{"敵", enemies, true},
 		{"曲", bgms, false},
-		{"戦闘背景", append([]string{enumDefault}, bgs...), false},
+		{"戦闘背景", append([]string{enumUnset}, bgs...), false},
 		{"会話", append([]string{enumNone}, stories...), false},
 		{"ボス", bosses, false},
 		{"向き", append([]string{enumKeep}, dirLabels...), false},
@@ -178,10 +178,7 @@ func listBattleBgNames() ([]string, error) {
 	}
 	var names []string
 	for _, e := range entries {
-		// いつもの背景は、何も選ばないときに使うものなので一覧に出さない。
-		if e == path.Base(defaultBattleBgPath) {
-			continue
-		}
+
 		if strings.EqualFold(path.Ext(e), ".png") {
 			names = append(names, strings.TrimSuffix(e, path.Ext(e)))
 		}

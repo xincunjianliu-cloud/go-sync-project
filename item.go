@@ -1,6 +1,9 @@
 package main
 
-import "math/rand"
+import (
+	"math/rand"
+	"slices"
+)
 
 type ItemDef struct {
 	ID          string
@@ -60,17 +63,8 @@ type ItemDrop struct {
 }
 
 func (d ItemDrop) rollCount() int {
-	min, max := d.MinCount, d.MaxCount
-	if min <= 0 {
-		min = 1
-	}
-	if max < min {
-		max = min
-	}
-	if max == min {
-		return min
-	}
-	return min + rand.Intn(max-min+1)
+	low := max(d.MinCount, 1)
+	return low + rand.Intn(max(d.MaxCount-low, 0)+1)
 }
 
 type InventorySlot struct {
@@ -106,21 +100,16 @@ func (g *Game) AddItem(itemID string, qty int) {
 	g.Inventory = append(g.Inventory, InventorySlot{ItemID: itemID, Count: qty})
 }
 
-func (g *Game) ConsumeItem(itemID string, qty int) bool {
-	for i := range g.Inventory {
-		if g.Inventory[i].ItemID != itemID {
-			continue
-		}
-		if g.Inventory[i].Count < qty {
-			return false
-		}
-		g.Inventory[i].Count -= qty
-		if g.Inventory[i].Count <= 0 {
-			g.Inventory = append(g.Inventory[:i], g.Inventory[i+1:]...)
-		}
-		return true
+// ConsumeItem は、アイテムを1つ減らす(最後の1つなら持ち物から消す)。
+func (g *Game) ConsumeItem(itemID string) {
+	i := slices.IndexFunc(g.Inventory, func(slot InventorySlot) bool { return slot.ItemID == itemID })
+	if i < 0 {
+		return
 	}
-	return false
+	g.Inventory[i].Count--
+	if g.Inventory[i].Count <= 0 {
+		g.Inventory = slices.Delete(g.Inventory, i, i+1)
+	}
 }
 
 func (g *Game) ItemCount(itemID string) int {
@@ -135,75 +124,37 @@ func (g *Game) ItemCount(itemID string) int {
 // firstValidItemTarget はdefを使える味方を返す(使えるならlastのまま、だめなら先頭から探す)。
 // 復活アイテムは倒れている味方、それ以外は生きている味方に使える。
 func firstValidItemTarget(g *Game, def ItemDef, last int) int {
-	return firstValidTarget(last, partySize, func(i int) bool {
-		return (g.PlayerHP[i] <= 0) == def.Revive
-	})
+	return firstValidTarget(last, partySize, func(i int) bool { return itemTargetValid(g, def, i) })
+}
+
+func itemTargetValid(g *Game, def ItemDef, i int) bool {
+	return (g.PlayerHP[i] <= 0) == def.Revive
+}
+
+// itemTargetModes は、アイテムを1人に使えるかと、全体に使えるか。
+func itemTargetModes(def ItemDef) (allowSingle, allowAll bool) {
+	return def.Target != TargetAll, def.Target == TargetAll || def.Target == TargetBoth
 }
 
 // itemTargetOptions は、アイテムの対象として選べる味方と「全体」(partySize)。
 func itemTargetOptions(g *Game, def ItemDef) []int {
-	allowSingle, allowAll := itemTargetModes(def)
-	var options []int
-	if allowSingle {
-		for i := range partySize {
-			if (g.PlayerHP[i] <= 0) == def.Revive {
-				options = append(options, i)
-			}
-		}
-	}
-	if allowAll {
-		options = append(options, partySize)
-	}
-	return options
+	return partyTargetOptions(def.Target, func(i int) bool { return itemTargetValid(g, def, i) })
 }
 
 func applyItemEffect(g *Game, def ItemDef, target int) (hpHealed int, mpHealed int, applied bool) {
-	if target < 0 || target >= partySize {
+	if !itemTargetValid(g, def, target) {
 		return 0, 0, false
 	}
-
-	isDead := g.PlayerHP[target] <= 0
-
-	if isDead && !def.Revive {
-		if def.CureDebuff {
-			return 0, 0, true
-		}
-		return 0, 0, false
-	}
-
-	if !isDead && def.Revive {
-		return 0, 0, false
-	}
-
-	if isDead && def.Revive {
-		amt := max(def.HealHP+g.PlayerMaxHP[target]*def.HealHPPercent/100, 1)
-		g.PlayerHP[target] = min(amt, g.PlayerMaxHP[target])
+	hp := def.HealHP + g.PlayerMaxHP[target]*def.HealHPPercent/100
+	if def.Revive {
+		g.PlayerHP[target] = min(max(hp, 1), g.PlayerMaxHP[target])
 		return g.PlayerHP[target], 0, true
 	}
+	mp := def.HealMP + g.PlayerMaxMP[target]*def.HealMPPercent/100
 
-	if def.HealHP > 0 || def.HealHPPercent > 0 {
-		amt := def.HealHP + g.PlayerMaxHP[target]*def.HealHPPercent/100
-		if amt > 0 {
-			before := g.PlayerHP[target]
-			g.PlayerHP[target] += amt
-			if g.PlayerHP[target] > g.PlayerMaxHP[target] {
-				g.PlayerHP[target] = g.PlayerMaxHP[target]
-			}
-			hpHealed = g.PlayerHP[target] - before
-		}
-	}
-	if def.HealMP > 0 || def.HealMPPercent > 0 {
-		amt := def.HealMP + g.PlayerMaxMP[target]*def.HealMPPercent/100
-		if amt > 0 {
-			before := g.PlayerMP[target]
-			g.PlayerMP[target] += amt
-			if g.PlayerMP[target] > g.PlayerMaxMP[target] {
-				g.PlayerMP[target] = g.PlayerMaxMP[target]
-			}
-			mpHealed = g.PlayerMP[target] - before
-		}
-	}
-
-	applied = hpHealed > 0 || mpHealed > 0 || def.CureDebuff
-	return hpHealed, mpHealed, applied
+	hpHealed = min(hp, g.PlayerMaxHP[target]-g.PlayerHP[target])
+	mpHealed = min(mp, g.PlayerMaxMP[target]-g.PlayerMP[target])
+	g.PlayerHP[target] += hpHealed
+	g.PlayerMP[target] += mpHealed
+	return hpHealed, mpHealed, hpHealed > 0 || mpHealed > 0 || def.CureDebuff
 }

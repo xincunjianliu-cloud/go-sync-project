@@ -3,8 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
-
-	"github.com/hajimehoshi/ebiten/v2"
+	"image"
 )
 
 type FieldDirectionConfig struct {
@@ -13,14 +12,6 @@ type FieldDirectionConfig struct {
 	DashRow int `json:"dashRow"`
 	Frames  int `json:"frames"`
 }
-
-type PlayerMoveState int
-
-const (
-	MoveStateIdle PlayerMoveState = iota
-	MoveStateWalk
-	MoveStateDash
-)
 
 type FieldDrawConfig struct {
 	FootOffsetX float64 `json:"footOffsetX"`
@@ -37,8 +28,8 @@ type FieldCollisionConfig struct {
 	OffsetX float64 `json:"offsetX"`
 	OffsetY float64 `json:"offsetY"`
 
-	Left  *FieldHorizontalCollisionOverride `json:"left,omitempty"`
-	Right *FieldHorizontalCollisionOverride `json:"right,omitempty"`
+	Left  FieldHorizontalCollisionOverride `json:"left"`
+	Right FieldHorizontalCollisionOverride `json:"right"`
 }
 
 type FieldCameraConfig struct {
@@ -46,11 +37,11 @@ type FieldCameraConfig struct {
 	OffsetY float64 `json:"offsetY"`
 }
 
+// FieldPlayerConfig の FrameWidth/Height は画像の1コマの大きさ(等倍)。それ以外の
+// 長さ(足もとのずれ・当たり判定・速さなど)は画面の大きさで書く。
 type FieldPlayerConfig struct {
-	Sprite      string  `json:"sprite"`
-	FrameWidth  int     `json:"frameWidth"`
-	FrameHeight int     `json:"frameHeight"`
-	Scale       float64 `json:"scale"`
+	FrameWidth  int `json:"frameWidth"`
+	FrameHeight int `json:"frameHeight"`
 
 	Directions [4]FieldDirectionConfig `json:"directions"`
 
@@ -63,129 +54,47 @@ type FieldPlayerConfig struct {
 	DashSpeedMultiplier float64 `json:"dashSpeedMultiplier"`
 }
 
-func DefaultFieldPlayerConfig() FieldPlayerConfig {
-	return FieldPlayerConfig{
-		Sprite:      "assets/images/field/characters/player_walk.png",
-		FrameWidth:  64,
-		FrameHeight: 96,
-		Scale:       1,
-		Directions: [4]FieldDirectionConfig{
-			{IdleRow: 0, WalkRow: 4, DashRow: 8, Frames: 4},
-			{IdleRow: 1, WalkRow: 5, DashRow: 9, Frames: 4},
-			{IdleRow: 2, WalkRow: 6, DashRow: 10, Frames: 4},
-			{IdleRow: 3, WalkRow: 7, DashRow: 11, Frames: 4},
-		},
-		Draw:                FieldDrawConfig{FootOffsetX: 16, FootOffsetY: 10},
-		Collision:           FieldCollisionConfig{Width: 20, Height: 12, OffsetX: 0, OffsetY: -4},
-		Camera:              FieldCameraConfig{OffsetX: 0, OffsetY: -14},
-		AnimFramesPerStep:   12,
-		MoveSpeed:           180,
-		DashSpeedMultiplier: 1.5,
-	}
-}
-
 const fieldPlayerConfigPath = "assets/field_player.json"
 
-// fieldPlayerConfigCache はLoadFieldPlayerConfigの結果のキャッシュ。
-// マップ移動のたびに設定JSONの再取得とスプライト画像の再デコード
-// (+GPUテクスチャの作り直し)が走っていたのを1回だけにする。
-var fieldPlayerConfigCache = map[string]fieldPlayerConfigEntry{}
+// fieldPlayerConfig は loadFieldPlayerConfig が最初に読んだもの。
+var fieldPlayerConfig *FieldPlayerConfig
 
-// preloadedPlayerSprites はフィールド段階の読み込み(assets_deferred.go)で
-// デコード済みのプレイヤーのスプライト画像(パス → 画像)。
-var preloadedPlayerSprites = map[string]*ebiten.Image{}
-
-type fieldPlayerConfigEntry struct {
-	cfg FieldPlayerConfig
-	img *ebiten.Image
-}
-
-func LoadFieldPlayerConfig(path string) (FieldPlayerConfig, *ebiten.Image, error) {
-	if c, ok := fieldPlayerConfigCache[path]; ok {
-		return c.cfg, c.img, nil
+func loadFieldPlayerConfig() (FieldPlayerConfig, error) {
+	if fieldPlayerConfig != nil {
+		return *fieldPlayerConfig, nil
 	}
-	cfg, img, err := loadFieldPlayerConfigUncached(path)
+	data, err := loadAssetBytesCached(fieldPlayerConfigPath)
 	if err != nil {
-		return cfg, img, err
+		return FieldPlayerConfig{}, err
 	}
-	fieldPlayerConfigCache[path] = fieldPlayerConfigEntry{cfg, img}
-	return cfg, img, nil
-}
-
-// readFieldPlayerConfig は設定だけを読む(画像は読まない)。マップのチェックやテスト用。
-func readFieldPlayerConfig(path string) (FieldPlayerConfig, error) {
-	cfg := DefaultFieldPlayerConfig()
-
-	data, err := loadAssetBytesCached(path)
-	if err == nil {
-		if err := json.Unmarshal(data, &cfg); err != nil {
-			return cfg, fmt.Errorf("field player config parse: %w", err)
-		}
+	var cfg FieldPlayerConfig
+	if err := json.Unmarshal(data, &cfg); err != nil {
+		return cfg, fmt.Errorf("%s: %w", fieldPlayerConfigPath, err)
 	}
-
-	if cfg.FrameWidth <= 0 || cfg.FrameHeight <= 0 {
-		return cfg, fmt.Errorf("invalid frame size")
-	}
-	if cfg.Scale <= 0 {
-		cfg.Scale = 1
-	}
-	for i := range cfg.Directions {
-		if cfg.Directions[i].Frames <= 0 {
-			cfg.Directions[i].Frames = 1
-		}
-	}
-	if cfg.AnimFramesPerStep <= 0 {
-		cfg.AnimFramesPerStep = 12
-	}
-	if cfg.MoveSpeed <= 0 {
-		cfg.MoveSpeed = 180
-	}
-
-	if cfg.DashSpeedMultiplier <= 0 {
-		cfg.DashSpeedMultiplier = 1.5
-	}
+	fieldPlayerConfig = &cfg
 	return cfg, nil
-}
-
-func loadFieldPlayerConfigUncached(path string) (FieldPlayerConfig, *ebiten.Image, error) {
-	cfg, err := readFieldPlayerConfig(path)
-	if err != nil {
-		return cfg, nil, err
-	}
-
-	// フィールド段階の読み込みでデコード済みなら、それを使う(同じ画像を
-	// マップに入る瞬間にもう一度、画面を止めてデコードしないように)。
-	if img, ok := preloadedPlayerSprites[cfg.Sprite]; ok {
-		return cfg, img, nil
-	}
-	img, err := loadAssetImage(cfg.Sprite)
-	if err != nil {
-		return cfg, nil, fmt.Errorf("load player sprite %q: %w", cfg.Sprite, err)
-	}
-
-	return cfg, img, nil
 }
 
 func (cfg FieldPlayerConfig) CollisionRectForDirAt(dir int, px, py float64) (left, top, right, bottom float64) {
 	offsetX := cfg.Collision.OffsetX
 	switch dir {
 	case 1:
-		if cfg.Collision.Left != nil {
-			offsetX = cfg.Collision.Left.OffsetX
-		}
+		offsetX = cfg.Collision.Left.OffsetX
 	case 2:
-		if cfg.Collision.Right != nil {
-			offsetX = cfg.Collision.Right.OffsetX
-		}
+		offsetX = cfg.Collision.Right.OffsetX
 	}
 	cx := px + offsetX
 	cy := py + cfg.Collision.OffsetY
 	return cx, cy, cx + cfg.Collision.Width, cy + cfg.Collision.Height
 }
 
+// DrawSize は主人公を画面に描く大きさ。
+func (cfg FieldPlayerConfig) DrawSize() (w, h float64) {
+	return float64(cfg.FrameWidth * pixelArtScale), float64(cfg.FrameHeight * pixelArtScale)
+}
+
 func (cfg FieldPlayerConfig) DrawTopLeftAt(px, py float64) (x, y float64) {
-	fw := float64(cfg.FrameWidth) * cfg.Scale
-	fh := float64(cfg.FrameHeight) * cfg.Scale
+	fw, fh := cfg.DrawSize()
 	footX := px + cfg.Draw.FootOffsetX
 	footY := py + cfg.Draw.FootOffsetY
 	return footX - fw/2, footY - fh
@@ -195,38 +104,18 @@ func (cfg FieldPlayerConfig) CameraAnchorAt(px, py float64) (x, y float64) {
 	return px + cfg.Camera.OffsetX, py + cfg.Camera.OffsetY
 }
 
-func (cfg FieldPlayerConfig) AnimFrame(dir, animCount int) int {
-	if dir < 0 || dir >= 4 {
-		dir = 0
-	}
-	if animCount <= 0 {
-		return 0
-	}
-	count := cfg.Directions[dir].Frames
-	if count <= 0 {
-		count = 1
-	}
-	return (animCount / cfg.AnimFramesPerStep) % count
-}
-
-func (cfg FieldPlayerConfig) SourceRect(dir int, state PlayerMoveState, frame int) (sx, sy, sw, sh int) {
-	if dir < 0 || dir >= 4 {
-		dir = 0
-	}
-	row := cfg.Directions[dir].IdleRow
-	switch state {
-	case MoveStateWalk:
-		row = cfg.Directions[dir].WalkRow
-		if frame >= cfg.Directions[dir].Frames {
-			frame = 0
+// SourceRect は歩き画像の、今描くコマの範囲。animCountは歩き続けているフレーム数で、
+// 0なら立ち止まっている。
+func (cfg FieldPlayerConfig) SourceRect(dir, animCount int, dashing bool) image.Rectangle {
+	d := cfg.Directions[dir]
+	row, frame := d.IdleRow, 0
+	if animCount > 0 {
+		row = d.WalkRow
+		if dashing {
+			row = d.DashRow
 		}
-	case MoveStateDash:
-		row = cfg.Directions[dir].DashRow
-		if frame >= cfg.Directions[dir].Frames {
-			frame = 0
-		}
-	default:
-		frame = 0
+		frame = animCount / cfg.AnimFramesPerStep % d.Frames
 	}
-	return frame * cfg.FrameWidth, row * cfg.FrameHeight, cfg.FrameWidth, cfg.FrameHeight
+	w, h := cfg.FrameWidth, cfg.FrameHeight
+	return image.Rect(frame*w, row*h, (frame+1)*w, (row+1)*h)
 }

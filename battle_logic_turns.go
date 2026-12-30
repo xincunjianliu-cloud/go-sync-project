@@ -2,7 +2,6 @@ package main
 
 import (
 	"math"
-	"math/rand"
 	"sort"
 	"strings"
 )
@@ -12,10 +11,8 @@ import (
 func (s *BattleScene) skillSpriteAnim(p, skillIdx int) (row, frames int) {
 	row = spriteRowAttack
 	skills := s.game.CharacterSkills(p)
-	if skillIdx >= 0 && skillIdx < len(skills) {
-		if r, ok := partySkillSpriteRow[p][skills[skillIdx].Name]; ok {
-			row = r
-		}
+	if r, ok := partySkillSpriteRow[p][skills[skillIdx].Name]; ok {
+		row = r
 	}
 	return row, partySpriteRowFrames[p][row]
 }
@@ -23,12 +20,8 @@ func (s *BattleScene) skillSpriteAnim(p, skillIdx int) (row, frames int) {
 // startCast は回復・補助スキルを使ったアニメ（スプライトシートのrow行の
 // 先頭framesコマ）をactorに再生させる。
 func (s *BattleScene) startCast(actor, row, frames int) {
-	if actor < 0 || actor >= partySize {
-		return
-	}
 	s.healingCaster = actor
-	s.playerPose[actor] = poseHealCast
-	s.playerAnimTimer[actor] = 0
+	s.startPose(actor, poseHealCast)
 	s.actionRow[actor] = row
 	s.actionFrames[actor] = frames
 	s.healingAnimTimer[actor] = actionAnimDuration(frames)
@@ -37,53 +30,25 @@ func (s *BattleScene) startCast(actor, row, frames int) {
 // startRecv は回復・補助スキルを受けたアニメ（スプライトシートのrow行）を
 // targetに再生させる。
 func (s *BattleScene) startRecv(target, row int) {
-	if target < 0 || target >= partySize || s.game.PlayerHP[target] <= 0 {
-		return
-	}
 	s.recvRow[target] = row
 	s.recvTimer[target] = actionAnimDuration(partySpriteRowFrames[target][row])
-	s.playerPose[target] = poseRecv
-	s.playerAnimTimer[target] = 0
-}
-
-func (s *BattleScene) endCast(actor int) {
-	if actor < 0 || actor >= partySize {
-		return
-	}
-	if s.healingCaster == actor {
-		s.healingCaster = -1
-	}
-	s.playerPose[actor] = poseIdle
-	s.playerAnimTimer[actor] = 0
-	s.healingAnimTimer[actor] = 0
+	s.startPose(target, poseRecv)
 }
 
 func (s *BattleScene) tickATB(dt float64) {
 	for i := range partySize {
-		if s.waitStance[i] || s.waitCancelHold[i] > 0 || s.atbGauge[i] >= atbMax || s.game.PlayerHP[i] <= 0 {
+		if s.waitStance[i] || s.waitCancelHold[i] > 0 || s.game.PlayerHP[i] <= 0 {
 			continue
 		}
 		speed := atbBaseSpeed
 		if s.rewindActive {
 			speed *= 1.5
 		}
-		s.atbGauge[i] += speed * dt
-		if s.atbGauge[i] > atbMax {
-			s.atbGauge[i] = atbMax
-		}
+		s.atbGauge[i] = min(s.atbGauge[i]+speed*dt, atbMax)
 	}
-	for i := range s.enemies {
-		if s.enemies[i].HP <= 0 {
-			continue
-		}
+	for _, i := range s.aliveEnemyIndices() {
 		actor := s.enemyActorIndex(i)
-		if s.atbGauge[actor] >= atbMax {
-			continue
-		}
-		s.atbGauge[actor] += atbBaseSpeed * dt
-		if s.atbGauge[actor] > atbMax {
-			s.atbGauge[actor] = atbMax
-		}
+		s.atbGauge[actor] = min(s.atbGauge[actor]+atbBaseSpeed*dt, atbMax)
 	}
 }
 
@@ -95,8 +60,7 @@ func (s *BattleScene) updateRewind(dt float64) {
 	if s.rewindTimer <= 0 {
 		s.rewindTimer = 0
 		s.rewindActive = false
-		s.battleLog = "巻き戻し効果が切れた"
-		s.battleLogTimer = battleLogDuration
+		s.showBattleLog("巻き戻し効果が切れた", battleLogDuration)
 	}
 }
 
@@ -114,13 +78,7 @@ func (s *BattleScene) fleeSuccessRate() int {
 	}
 	avgLv := float64(totalLv) / float64(len(alive))
 	rate := 70 + int((float64(s.game.PlayerLv[0])-avgLv)*10)
-	if rate < 10 {
-		return 10
-	}
-	if rate > 100 {
-		return 100
-	}
-	return rate
+	return min(max(rate, 10), 100)
 }
 
 func (s *BattleScene) isBossBattle() bool {
@@ -144,6 +102,9 @@ const (
 	fleeFailReturnPosition          = 5.0
 )
 
+// fleeMessageDuration は、逃げられたか・逃げられなかったかを知らせる秒数。
+const fleeMessageDuration = 1.5
+
 // normalAttackGaugePoint is how many synergy gauge points a normal attack
 // adds. Skill uses instead add their own SkillLevelData.GaugePoint.
 const normalAttackGaugePoint = 1
@@ -162,23 +123,7 @@ const spdStartBonusMax = 40.0
 
 // atbIconSpacing is the minimum gap, in the same 0-100 units as atbGauge,
 // between two icons on the timeline so they don't overlap.
-func atbIconSpacing() float64 {
-	trackLen := goalAnchorLayout.X - timelineStartX
-	if trackLen <= 0 {
-		return 0
-	}
-	return iconSize / trackLen * atbMax
-}
-
-func clampAtbPosition(pos float64) float64 {
-	if pos < 0 {
-		return 0
-	}
-	if pos > atbMax {
-		return atbMax
-	}
-	return pos
-}
+const atbIconSpacing = iconSize / (goalCenterX - timelineStartX) * atbMax
 
 // spdBonus maps spd linearly onto 0..bonusMax across [minSpd, maxSpd].
 func spdBonus(spd, minSpd, maxSpd, bonusMax float64) float64 {
@@ -202,8 +147,8 @@ type timelineOccupant struct {
 // the track it tries the opposite direction, and failing both keeps pos.
 // Landing at atbMax is never resolved: the goal is a queue, not the track.
 func resolveTimelinePos(pos, spd float64, others []timelineOccupant, spacing float64) float64 {
-	pos = clampAtbPosition(pos)
-	if pos >= atbMax || spacing <= 0 {
+	pos = min(max(pos, 0), atbMax)
+	if pos >= atbMax {
 		return pos
 	}
 	const eps = 1e-6
@@ -224,9 +169,9 @@ func resolveTimelinePos(pos, spd float64, others []timelineOccupant, spacing flo
 		dir = 1.0
 	}
 	for _, d := range []float64{dir, -dir} {
-		p, o := pos, first
+		o := first
 		for range len(others) + 1 {
-			p = o.pos + d*spacing
+			p := o.pos + d*spacing
 			if p < 0 || p >= atbMax {
 				break
 			}
@@ -256,13 +201,18 @@ func (s *BattleScene) actorOnTrack(actor int) bool {
 // placeOnTimeline sets actor's gauge to pos, nudged by resolveTimelinePos
 // so it doesn't land on top of another icon already on the track.
 func (s *BattleScene) placeOnTimeline(actor int, pos float64) {
+	s.atbGauge[actor] = s.timelineLanding(actor, pos)
+}
+
+// timelineLanding は、actor を pos に置くと実際に止まる位置。
+func (s *BattleScene) timelineLanding(actor int, pos float64) float64 {
 	var others []timelineOccupant
 	for a := 0; a < partySize+len(s.enemies); a++ {
 		if a != actor && s.actorOnTrack(a) {
 			others = append(others, timelineOccupant{s.atbGauge[a], s.actorSpd(a)})
 		}
 	}
-	s.atbGauge[actor] = resolveTimelinePos(pos, s.actorSpd(actor), others, atbIconSpacing())
+	return resolveTimelinePos(pos, s.actorSpd(actor), others, atbIconSpacing)
 }
 
 // actorReturnBonus is actor's Spd-based bonus added to return positions.
@@ -271,20 +221,62 @@ func (s *BattleScene) actorReturnBonus(actor int) float64 {
 }
 
 func (s *BattleScene) resetPlayerGaugeTo(actor int, pos float64) {
-	if actor < 0 || actor >= partySize {
-		return
-	}
+	s.atbGauge[actor] = s.playerReturnLanding(actor, pos)
+	s.nextActionCTReductions[actor] = max(s.nextActionCTReductions[actor]-1, 0)
+}
+
+// playerReturnLanding は、復帰位置 pos の行動をした味方 actor が戻る位置。
+func (s *BattleScene) playerReturnLanding(actor int, pos float64) float64 {
 	if s.nextActionCTReductions[actor] > 0 {
-		pos *= 0.5
-		s.nextActionCTReductions[actor]--
+		pos = atbMax - (atbMax-pos)*0.5 // CT(ゴールまでの残り)を半分にする
 	}
-	s.placeOnTimeline(actor, pos+s.actorReturnBonus(actor))
+	return s.timelineLanding(actor, pos+s.actorReturnBonus(actor))
+}
+
+// nextTurnPreview は、いま選んでいる行動をした後に、番の来ている味方が行動順の
+// どこへ戻るか。戻る位置が決まらない行動(たいき・巻き戻し・にげる)は false。
+func (s *BattleScene) nextTurnPreview() (pos float64, ok bool) {
+	p := s.waitingActor
+	if p < 0 || s.autoBattleOn() {
+		return 0, false
+	}
+	switch s.battlePhase {
+	case phasePlayerMenu:
+		if s.commandIndex != cmdNormalAttack {
+			return 0, false
+		}
+		pos = normalAttackReturnPosition
+	case phaseSkillMenu:
+		if !s.game.IsSkillUnlocked(p, s.skillIndex) {
+			return 0, false
+		}
+		pos = s.selectedSkillData().ReturnPosition
+	case phaseTargetSelect, phaseHealSelect:
+		if s.pendingSynergy {
+			return 0, false
+		}
+		pos = s.pendingActionReturnPosition()
+	case phaseItemMenu, phaseItemTarget:
+		id := s.pendingItemID
+		if s.battlePhase == phaseItemMenu {
+			items := s.battleUsableItems()
+			if s.itemIndex >= len(items) {
+				return 0, false
+			}
+			id = items[s.itemIndex].ItemID
+		}
+		def, found := GetItemDef(id)
+		if !found || def.GuaranteedEscape {
+			return 0, false
+		}
+		pos = def.ReturnPosition
+	default:
+		return 0, false
+	}
+	return s.playerReturnLanding(p, pos), true
 }
 
 func (s *BattleScene) resetEnemyGaugeTo(slot int, pos float64) {
-	if slot < 0 || slot >= len(s.enemies) {
-		return
-	}
 	actor := s.enemyActorIndex(slot)
 	s.placeOnTimeline(actor, pos+s.actorReturnBonus(actor))
 }
@@ -316,35 +308,23 @@ func (s *BattleScene) initTimelinePositions() {
 // pendingActionReturnPosition resolves the return position for whatever
 // player action is currently recorded in s.pendingSkill.
 func (s *BattleScene) pendingActionReturnPosition() float64 {
-	p := s.waitingActor
-	if p < 0 || p >= partySize || s.pendingSkill < 1 {
-		return normalAttackReturnPosition
+	if data, ok := s.pendingSkillData(); ok {
+		return data.ReturnPosition
 	}
-	skillIdx := s.pendingSkill - 1
-	skills := s.game.CharacterSkills(p)
-	if skillIdx < 0 || skillIdx >= len(skills) {
-		return normalAttackReturnPosition
-	}
-	levels := skills[skillIdx].Levels
-	lv := s.lastSkillLevel[p][skillIdx]
-	if lv < 1 || lv > len(levels) {
-		lv = 1
-	}
-	return levels[lv-1].ReturnPosition
+	return normalAttackReturnPosition
 }
 
 func (s *BattleScene) actorPosX(actor int) float64 {
-	start := timelineStartX
-	end := s.goalScreenX()
-	ratio := s.atbGauge[actor] / atbMax
-	if ratio > 1 {
-		ratio = 1
-	}
-	return start + ratio*(end-start) - iconSize/2
+	return s.timelineIconX(s.atbGauge[actor])
+}
+
+// timelineIconX は、行動順の pos の位置にあるアイコンの左端。
+func (s *BattleScene) timelineIconX(pos float64) float64 {
+	return timelineStartX + min(pos/atbMax, 1)*(goalCenterX-timelineStartX) - iconSize/2
 }
 
 func (s *BattleScene) isActorReady(actor int) bool {
-	if actor >= 0 && actor < partySize && s.waitCancelHold[actor] > 0 {
+	if actor < partySize && s.waitCancelHold[actor] > 0 {
 		return false
 	}
 	return s.atbGauge[actor] >= atbMax
@@ -368,15 +348,9 @@ func (s *BattleScene) tryStartNextActor() {
 		return
 	}
 	bestEnemy := -1
-	for i := range s.enemies {
-		if s.enemies[i].HP <= 0 {
-			continue
-		}
+	for _, i := range s.aliveEnemyIndices() {
 		actor := s.enemyActorIndex(i)
-		if !s.isActorReady(actor) {
-			continue
-		}
-		if bestEnemy < 0 || s.actsBefore(actor, s.enemyActorIndex(bestEnemy)) {
+		if s.isActorReady(actor) && (bestEnemy < 0 || s.actsBefore(actor, s.enemyActorIndex(bestEnemy))) {
 			bestEnemy = i
 		}
 	}
@@ -417,18 +391,15 @@ func (s *BattleScene) openPlayerMenu(actor int) {
 	}
 	s.battlePhase = phasePlayerMenu
 	s.commandScroll = scrollView{}
-	s.playerPose[actor] = poseReady
-	s.playerAnimTimer[actor] = 0
+	s.startPose(actor, poseReady)
 	s.readySlideX[actor] = 0.0
-	if s.game.Audio != nil {
-		s.game.Audio.PlaySEByKey("action_start")
-	}
+	s.game.Audio.PlaySEByKey("action_start")
 }
 
-func (s *BattleScene) updatePlayerMenu(dt float64) Scene {
+func (s *BattleScene) updatePlayerMenu(dt float64) {
 	if s.autoBattleOn() {
 		s.runAutoAttack()
-		return nil
+		return
 	}
 	cmds := s.battleCommandList()
 	row := s.battleCommandRow(cmds)
@@ -444,10 +415,10 @@ func (s *BattleScene) updatePlayerMenu(dt float64) Scene {
 		}
 	}
 	// コマンドは全部見えているのでスクロールしない。押した所を知るのに使う。
-	scroll := s.commandScroll.update(dt, battleCommandGrid.scrollArea(&s.commandScroll, len(cmds)))
+	scroll := s.commandScroll.update(dt, battleCommandGrid.scrollArea(len(cmds)))
 	if scroll.busy {
 		s.commandIndex = cmds[row]
-		return nil
+		return
 	}
 	tappedRow, tappedOk := -1, false
 	if scroll.tapped {
@@ -455,112 +426,82 @@ func (s *BattleScene) updatePlayerMenu(dt float64) Scene {
 	}
 	tapped := tapArmSelectOrConfirm(tappedRow, tappedOk, &row, &s.commandTapArmed, s.game.Audio)
 	s.commandIndex = cmds[row]
-	confirm := isConfirmKeyPressed() || tapped
-
-	if !confirm {
-		return nil
+	if isConfirmKeyPressed() || tapped {
+		s.runPlayerCommand()
 	}
-
-	s.runPlayerCommand()
-	return nil
 }
 
 // runPlayerCommand は、選んでいるコマンド(commandIndex)を決定する。
 func (s *BattleScene) runPlayerCommand() {
-	p := s.waitingActor
-	if p < 0 || p >= partySize {
-		s.battlePhase = phaseATB
-		s.waitingActor = -1
-		return
-	}
-
-	cmd := s.commandIndex
+	p, cmd := s.waitingActor, s.commandIndex
 	if !s.battleCommandEnabled(cmd) {
 		s.game.Audio.PlaySEByKey("error")
 		return
 	}
 	s.game.Audio.PlaySEByKey("decide")
+	if cmd != cmdItem && cmd != cmdRewind {
+		s.lastCommandIndex[p] = cmd
+	}
 
 	switch cmd {
 	case cmdItem:
 		s.itemIndex = s.lastItemIndex[p]
 		s.itemScroll = scrollView{}
 		s.battlePhase = phaseItemMenu
-		return
 	case cmdRewind:
 		s.executeRewind()
-		return
-	}
-
-	s.lastCommandIndex[p] = cmd
-
-	switch cmd {
 	case cmdNormalAttack:
 		s.pendingSkill = 0
 		s.pendingSynergy = false
-		s.targetIndex = firstValidTarget(s.lastEnemyTarget[p], len(s.enemies), func(i int) bool {
-			return s.enemies[i].HP > 0
-		})
-		s.battlePhase = phaseTargetSelect
-		return
+		s.openEnemyTargetSelect(TargetSingle)
 	case cmdSkill:
-		skills := s.game.CharacterSkills(p)
 		s.skillIndex = s.lastSkillIndex[p]
-		if s.skillIndex < 0 || s.skillIndex >= len(skills) || !s.game.IsSkillUnlocked(p, s.skillIndex) {
-			s.skillIndex = s.firstUnlockedSkillIndex(p, skills)
-		}
-		for i := range s.skillLevelCursors[p] {
-			if s.skillLevelCursors[p][i] < 1 {
-				lv := max(s.lastSkillLevel[p][i], 1)
-				s.skillLevelCursors[p][i] = lv
-			}
+		if !s.game.IsSkillUnlocked(p, s.skillIndex) {
+			s.skillIndex, _ = s.game.SkillAtDisplayRow(p, 0)
 		}
 		s.skillMenuOpenTimer = 0.1
 		s.battlePhase = phaseSkillMenu
 		battleSubGrid.scrollTo(&s.skillScroll, s.game.SkillDisplayRow(p, s.skillIndex), s.battleSkillRowCount(p))
-		return
 	case cmdWait:
 		// The member completing the 4-person wait picks the synergy target.
 		if s.othersAllInWaitStance(p) {
 			s.pendingSkill = 0
 			s.pendingSynergy = true
-			if waitAttack.Target == TargetAll {
-				s.targetIndex = maxEnemies
-			} else {
-				s.targetIndex = firstValidTarget(s.lastEnemyTarget[p], len(s.enemies), func(i int) bool {
-					return s.enemies[i].HP > 0
-				})
-			}
-			s.battlePhase = phaseTargetSelect
+			s.openEnemyTargetSelect(waitAttack.Target)
 			return
 		}
 		s.enterWaitStance(p)
 		s.waitingActor = -1
 		s.battlePhase = phaseATB
 		s.tryStartNextActor()
-		return
 	case cmdFlee:
 		s.game.Audio.PlaySEByKeyRepeated("dash", 3)
-		if rand.Intn(100) >= s.fleeSuccessRate() {
-			s.game.Audio.PlaySEByKey("error")
-			s.resetPlayerGaugeTo(p, fleeFailReturnPosition)
-			s.waitingActor = -1
-			s.battlePhase = phaseATB
-			s.battleLog = "逃げられなかった"
-			s.battleLogTimer = 1.5
+		if rollPercent(s.fleeSuccessRate()) {
+			s.completeFlee()
 			return
 		}
-		s.completeFlee()
-		return
+		s.game.Audio.PlaySEByKey("error")
+		s.showBattleLog("逃げられなかった", fleeMessageDuration)
+		s.finishPlayerTurn(fleeFailReturnPosition)
 	}
+}
+
+// openEnemyTargetSelect は、敵を選ぶところに進む。最初に選ばれているのは、全体に出す
+// 行動なら全員、そうでなければ前に狙った敵(倒れていれば、いちばん前の敵)。
+func (s *BattleScene) openEnemyTargetSelect(target SkillTarget) {
+	if target == TargetAll {
+		s.targetIndex = maxEnemies
+	} else {
+		s.targetIndex = s.livingEnemyTarget(s.lastEnemyTarget[s.waitingActor])
+	}
+	s.battlePhase = phaseTargetSelect
 }
 
 func (s *BattleScene) completeFlee() {
 	s.fleeSucceeded = true
 	s.restoreMaxHP()
 	s.balance.finish(s, balanceFled)
-	s.battleLog = "逃げきれた！"
-	s.battleLogTimer = 1.5
+	s.showBattleLog("逃げきれた！", fleeMessageDuration)
 	s.battlePhase = phaseMessage
 }
 
@@ -577,14 +518,11 @@ func (s *BattleScene) playSkillLevelCursorSE(level int) {
 
 func (s *BattleScene) updateSkillMenu(dt float64) {
 	if s.skillMenuOpenTimer > 0 {
-		s.skillMenuOpenTimer -= 1.0 / 60.0
+		s.skillMenuOpenTimer -= dt
 		menuKeys.wait()
 		return
 	}
 	p := s.waitingActor
-	if p < 0 || p >= partySize {
-		return
-	}
 	skills := s.game.CharacterSkills(p)
 
 	// 下のコマンドを押したら、そちらに切り替える。
@@ -604,7 +542,7 @@ func (s *BattleScene) updateSkillMenu(dt float64) {
 
 	tappedIdx, tappedOk := -1, false
 	battleSubGrid.showIndex(&s.skillScroll, s.game.SkillDisplayRow(p, s.skillIndex), rowCount)
-	scroll := s.skillScroll.update(dt, battleSubGrid.scrollArea(&s.skillScroll, rowCount))
+	scroll := s.skillScroll.update(dt, battleSubGrid.scrollArea(rowCount))
 	if scroll.moved {
 		row := battleSubGrid.visibleIndex(&s.skillScroll, s.game.SkillDisplayRow(p, s.skillIndex), rowCount)
 		if idx, ok := s.game.SkillAtDisplayRow(p, row); ok {
@@ -617,7 +555,7 @@ func (s *BattleScene) updateSkillMenu(dt float64) {
 	if scroll.tapped {
 		// 選んでいるスキルのLvの▲・▼を押して離したら、レベルを1つ変える
 		// (決定はしない)。フリックでは変わらない。
-		if lv, ok := s.skillLevelTapped(p, skills, scroll.tap); ok {
+		if lv, ok := s.skillLevelTapped(p, scroll.tap); ok {
 			s.setSkillLevelCursor(p, lv)
 			return
 		}
@@ -627,23 +565,13 @@ func (s *BattleScene) updateSkillMenu(dt float64) {
 	}
 	tapped := tapSelectOrConfirm(tappedIdx, tappedOk, &s.skillIndex, s.game.Audio)
 
-	curLv := min(max(s.game.PlayerSkillLv[p][s.skillIndex], 1), len(skills[s.skillIndex].Levels))
-
-	if s.skillLevelCursors[p][s.skillIndex] < 1 {
-		s.skillLevelCursors[p][s.skillIndex] = 1
-	}
-	if s.skillLevelCursors[p][s.skillIndex] > curLv {
-		s.skillLevelCursors[p][s.skillIndex] = curLv
-	}
-
-	levelIdx := s.skillLevelCursors[p][s.skillIndex] - 1
+	s.skillLevelCursors[p][s.skillIndex] = s.skillLevelCursor(p, s.skillIndex)
 	// 数字キーでLvを直接選ぶ(メニューのスキル画面と同じ。覚えているLvより
 	// 大きい数字なら一番上のLv)。左右キーはマス目の中を動くのに使うので、
 	// キーでLvを変えるのはこの数字キーだけ(指ではLvの▲・▼)。
 	if dg, ok := pressedDigitKey(); ok {
-		if idx, ok := digitToIndex(dg, curLv, true); ok && idx != levelIdx {
-			s.skillLevelCursors[p][s.skillIndex] = idx + 1
-			s.playSkillLevelCursorSE(idx + 1)
+		if idx, ok := digitToIndex(dg, s.game.skillLevel(p, s.skillIndex), true); ok {
+			s.setSkillLevelCursor(p, idx+1)
 		}
 	}
 	if isEscapePressed() || (!tappedOk && isTapOutsideBattleSubWindow()) {
@@ -652,33 +580,22 @@ func (s *BattleScene) updateSkillMenu(dt float64) {
 		return
 	}
 
-	confirm := isConfirmKeyPressed() || tapped
-	if !confirm {
+	if !isConfirmKeyPressed() && !tapped {
 		return
 	}
 
-	lv := max(s.skillLevelCursors[p][s.skillIndex], 1)
+	lv := s.skillLevelCursors[p][s.skillIndex]
 	data := skills[s.skillIndex].Levels[lv-1]
-	if !s.game.IsSkillUnlocked(p, s.skillIndex) {
-		s.game.Audio.PlaySEByKey("error")
-		return
-	}
-	if s.game.PlayerMP[p] < s.effectiveMPCost(data.MPCost) {
-		s.game.Audio.PlaySEByKey("error")
-		return
-	}
-	if data.targetsAlly() && data.Target != TargetSelf && len(s.allyAllTargets(data)) == 0 {
-		// e.g. レイズ with nobody down.
+	// 使える相手がいないのは、倒れている味方がいないときの復活など。
+	noTarget := data.targetsAlly() && data.Target != TargetSelf && len(s.allyAllTargets(data)) == 0
+	if !s.game.IsSkillUnlocked(p, s.skillIndex) || s.game.PlayerMP[p] < s.effectiveMPCost(data.MPCost) || noTarget {
 		s.game.Audio.PlaySEByKey("error")
 		return
 	}
 	s.game.Audio.PlaySEByKey("decide")
 	s.pendingSkill = s.skillIndex + 1
 	s.lastSkillIndex[p] = s.skillIndex
-
-	if s.skillIndex < len(s.lastSkillLevel[p]) {
-		s.lastSkillLevel[p][s.skillIndex] = lv
-	}
+	s.lastSkillLevel[p][s.skillIndex] = lv
 
 	if data.Target == TargetSelf {
 		s.executeSelfSkill()
@@ -696,12 +613,5 @@ func (s *BattleScene) updateSkillMenu(dt float64) {
 		return
 	}
 
-	if data.Target == TargetAll {
-		s.targetIndex = maxEnemies
-	} else {
-		s.targetIndex = firstValidTarget(s.lastEnemyTarget[p], len(s.enemies), func(i int) bool {
-			return s.enemies[i].HP > 0
-		})
-	}
-	s.battlePhase = phaseTargetSelect
+	s.openEnemyTargetSelect(data.Target)
 }

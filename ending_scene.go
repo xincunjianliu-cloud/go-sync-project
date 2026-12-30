@@ -3,8 +3,6 @@ package main
 import (
 	"encoding/json"
 	"fmt"
-	"image/color"
-	"slices"
 
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/text/v2"
@@ -49,8 +47,11 @@ func (p CreditPage) height() float64 {
 	return float64(len(p.Lines)) * creditLineGap
 }
 
-func loadCredits(path string) ([]CreditPage, error) {
-	data, err := loadAssetBytes(path)
+// creditsPath はスタッフロールの文章。
+const creditsPath = "assets/credits.json"
+
+func loadCredits() ([]CreditPage, error) {
+	data, err := loadAssetBytesCached(creditsPath)
 	if err != nil {
 		return nil, err
 	}
@@ -77,40 +78,28 @@ type EndingScene struct {
 	game  *Game
 	field *FieldScene
 
-	pages                 []CreditPage
-	creditScrollDistance  float64
-	creditMusicOffset     float64
-	creditDuration        float64
-	creditElapsed         float64
-	creditFallbackElapsed float64
-	creditPlaybackStarted bool
+	pages                []CreditPage
+	creditScrollDistance float64
+	creditMusicOffset    float64
+	creditDuration       float64
+	creditElapsed        float64
 
 	phase              int
 	creditPauseElapsed float64
 	logoElapsed        float64
-	endingBGMStopped   bool
 
 	skipConfirm    bool
-	skipConfirmIdx int
-
-	askSaveIndex int
-
-	slotIndex  int
-	slotScroll scrollView
-	slotData   [saveSlotCount]*SaveData
-	slotThumbs [saveSlotCount]*ebiten.Image
-
-	confirmIndex  int
-	pendingSlot   int
-	saveResultMsg string
-
+	confirmIndex   int
 	inputLockTicks int
+
+	slots         slotList
+	saveResultMsg string
 
 	nextScene Scene
 }
 
 func NewEndingScene(game *Game, field *FieldScene) *EndingScene {
-	pages, err := loadCredits("assets/credits.json")
+	pages, err := loadCredits()
 	if err != nil || len(pages) == 0 {
 		pages = []CreditPage{{Lines: []string{"THE END"}}}
 	}
@@ -119,81 +108,50 @@ func NewEndingScene(game *Game, field *FieldScene) *EndingScene {
 		field:                field,
 		pages:                pages,
 		creditScrollDistance: creditRollDistance(pages),
-		creditDuration:       creditFallbackMusicDuration,
-		phase:                endingPhaseCredits,
+		creditDuration:       endingCreditRollDuration(creditFallbackMusicDuration, 0),
 	}
 }
 
 // desiredBGM starts the ending track as the transition reveals the credits.
-func (s *EndingScene) desiredBGM(transitionDuration float64) (string, float64, bool) {
+func (s *EndingScene) desiredBGM(transitionDuration float64) (string, float64) {
 	s.creditMusicOffset = transitionDuration
-	return bgmEnding, 2.0, false
+	return bgmEnding, 2.0
 }
 
 func creditRollDistance(pages []CreditPage) float64 {
 	contentHeight := 0.0
 	for i, page := range pages {
-		if len(page.Lines) == 0 {
-			continue
-		}
 		if i > 0 {
 			contentHeight += page.gapBefore()
 		}
 		contentHeight += page.height()
 	}
-	return float64(gameHeight) + contentHeight
+	return gameHeight + contentHeight
 }
 
 func creditScrollProgress(elapsed, duration float64) float64 {
 	if duration <= 0 {
 		return 1
 	}
-	progress := elapsed / duration
-	return max(0, min(progress, 1))
+	return max(0, min(elapsed/duration, 1))
 }
 
 func (s *EndingScene) Update(dt float64) Scene {
-	if s == nil {
-		return s
-	}
 	if s.nextScene != nil {
 		return s.nextScene
 	}
-
-	if s.phase == endingPhaseCredits {
-		if s.skipConfirm {
-			s.updateSkipConfirm()
-			return s
-		}
-		if isSkipKeyPressed() || isSkipHintJustPressed(s.game) {
-			s.skipConfirm = true
-			s.skipConfirmIdx = 1 // ほかの確認と同じく「いいえ」から
-			lockDialogInput(&s.inputLockTicks)
-			if s.game != nil {
-				if s.game.Audio != nil {
-					s.game.Audio.PauseBGM()
-					s.game.Audio.PlaySEByKey("decide")
-				}
-			}
-			return s
-		}
-	}
-
 	switch s.phase {
 	case endingPhaseCredits:
 		s.updateCredits(dt)
 	case endingPhaseCreditPause:
 		s.creditPauseElapsed += dt
 		if s.creditPauseElapsed >= endingCreditsClearPause {
-			s.enterEndingLogo()
+			s.phase = endingPhaseLogo
 		}
 	case endingPhaseLogo:
 		s.logoElapsed += dt
-		if !s.endingBGMStopped && s.logoElapsed >= endingLogoDuration-endingBGMFinishBeforeLogo {
-			if s.game != nil && s.game.Audio != nil {
-				s.game.Audio.StopBGM()
-			}
-			s.endingBGMStopped = true
+		if s.logoElapsed >= endingLogoDuration-endingBGMFinishBeforeLogo {
+			s.game.Audio.StopBGM()
 		}
 		if s.logoElapsed >= endingLogoDuration {
 			s.enterAskSave()
@@ -205,32 +163,49 @@ func (s *EndingScene) Update(dt float64) Scene {
 	case endingPhaseSlotConfirm:
 		s.updateSlotConfirm()
 	case endingPhaseSaveDone:
-		s.updateSaveDone()
+		if pollMessageDialog(s.game, &s.inputLockTicks) {
+			s.nextScene = NewTitleScene(s.game)
+		}
 	}
 	return s
 }
 
+// openDialog は、確認の窓を出す場面に移る。はじめはindex番目を選んでいる。
+func (s *EndingScene) openDialog(phase, index int) {
+	s.phase = phase
+	s.confirmIndex = index
+	lockDialogInput(&s.inputLockTicks)
+}
+
 func (s *EndingScene) updateCredits(dt float64) {
-	playbackAvailable := false
-	if s.game != nil && s.game.Audio != nil {
-		if position, musicDuration, ok := s.game.Audio.BGMPlaybackInfo(bgmEnding); ok {
-			s.creditDuration = endingCreditRollDuration(musicDuration.Seconds(), s.creditMusicOffset)
-			s.creditElapsed = max(0, min(position.Seconds()-s.creditMusicOffset, s.creditDuration))
-			s.creditPlaybackStarted = s.creditDuration > 0
-			playbackAvailable = s.creditPlaybackStarted
-		}
+	if s.skipConfirm {
+		s.updateSkipConfirm()
+		return
 	}
-	if !playbackAvailable && s.creditPlaybackStarted {
-		s.creditElapsed = min(s.creditElapsed+dt, s.creditDuration)
-	} else if !playbackAvailable {
-		s.creditDuration = endingCreditRollDuration(creditFallbackMusicDuration, 0)
-		s.creditFallbackElapsed += dt
-		s.creditElapsed = min(s.creditFallbackElapsed, s.creditDuration)
+	if isSkipKeyPressed() || isSkipHintJustPressed(s.game) {
+		s.skipConfirm = true
+		s.openDialog(endingPhaseCredits, 1) // ほかの確認と同じく「いいえ」から
+		s.game.Audio.PauseBGM()
+		s.game.Audio.PlaySEByKey("decide")
+		return
 	}
 
-	if s.creditElapsed >= s.creditDuration {
-		s.enterCreditPause()
+	if position, musicDuration, ok := s.game.Audio.BGMPlaybackInfo(bgmEnding); ok {
+		s.creditDuration = endingCreditRollDuration(musicDuration.Seconds(), s.creditMusicOffset)
+		s.creditElapsed = followMusic(s.creditElapsed, min(position.Seconds()-s.creditMusicOffset, s.creditDuration), dt)
+	} else {
+		s.creditElapsed += dt
 	}
+	if s.creditElapsed >= s.creditDuration {
+		s.phase = endingPhaseCreditPause
+	}
+}
+
+// followMusic は、elapsedまで流れたクレジットを、曲の再生位置targetに合わせて進める。
+// 戻らず、進むのもふつうの倍の速さまで。ブラウザのタブを離れて音が止まっていた
+// 間も再生位置は時計で進んで見えるので、そのまま使うと戻ってきたときに最後まで飛ぶ。
+func followMusic(elapsed, target, dt float64) float64 {
+	return max(elapsed, min(target, elapsed+2*dt))
 }
 
 func endingCreditRollDuration(musicDuration, musicOffset float64) float64 {
@@ -238,219 +213,97 @@ func endingCreditRollDuration(musicDuration, musicOffset float64) float64 {
 }
 
 func (s *EndingScene) updateSkipConfirm() {
-	switch pollYesNoDialog(s.game, &s.skipConfirmIdx, &s.inputLockTicks, true) {
-	case confirmPending:
-		return
+	switch pollYesNoDialog(s.game, &s.confirmIndex, &s.inputLockTicks, true) {
 	case confirmNo:
 		s.skipConfirm = false
-		s.resumeCredits()
-		return
-	}
-	s.skipConfirm = false
-	s.game.Audio.StopBGM()
-	s.endingBGMStopped = true
-	s.enterEndingLogo()
-}
-
-func (s *EndingScene) resumeCredits() {
-	if s.game != nil && s.game.Audio != nil {
 		s.game.Audio.ResumeBGM()
+	case confirmYes:
+		s.skipConfirm = false
+		s.game.Audio.StopBGM()
+		s.phase = endingPhaseLogo
 	}
-}
-
-func (s *EndingScene) enterEndingLogo() {
-	s.phase = endingPhaseLogo
-	s.logoElapsed = 0
-}
-
-func (s *EndingScene) enterCreditPause() {
-	s.phase = endingPhaseCreditPause
-	s.creditPauseElapsed = 0
 }
 
 func (s *EndingScene) enterAskSave() {
-	s.phase = endingPhaseAskSave
-	s.askSaveIndex = 0
-	lockDialogInput(&s.inputLockTicks)
+	s.openDialog(endingPhaseAskSave, 0)
 }
 
 func (s *EndingScene) updateAskSave() {
 	// 「いいえ」はセーブせずにタイトルへ戻るので、キャンセルキーや
 	// 枠の外のタップでは選ばせない。
-	switch pollYesNoDialog(s.game, &s.askSaveIndex, &s.inputLockTicks, false) {
-	case confirmPending:
-		return
+	switch pollYesNoDialog(s.game, &s.confirmIndex, &s.inputLockTicks, false) {
 	case confirmNo:
 		s.nextScene = NewTitleScene(s.game)
-		return
+	case confirmYes:
+		s.slots.openFullScreen(s.game, true)
+		s.phase = endingPhaseSaveSlot
 	}
-	loadSlots(s.game, &s.slotData, &s.slotThumbs)
-	s.slotIndex = 1
-	s.slotScroll = scrollView{list: dragScrollState{suppressUntilRelease: true}}
-	s.phase = endingPhaseSaveSlot
 }
 
 func (s *EndingScene) updateSaveSlot(dt float64) {
 	if isBackPressed() {
 		s.game.Audio.PlaySEByKey("cancel")
 		s.phase = endingPhaseAskSave
-		s.askSaveIndex = 0
+		s.confirmIndex = 0
 		return
 	}
-
-	if !updateSlotSelection(dt, s.game, &s.slotScroll, &s.slotIndex, slotCardStartX-80, slotCardStartY, 0, true) {
-		return
+	if s.slots.update(dt, s.game) {
+		s.game.Audio.PlaySEByKey("decide")
+		s.openDialog(endingPhaseSlotConfirm, 1)
 	}
-	s.game.Audio.PlaySEByKey("decide")
-	s.pendingSlot = s.slotIndex
-	s.confirmIndex = 1
-	s.phase = endingPhaseSlotConfirm
-	lockDialogInput(&s.inputLockTicks)
 }
 
 func (s *EndingScene) updateSlotConfirm() {
 	switch pollYesNoDialog(s.game, &s.confirmIndex, &s.inputLockTicks, true) {
-	case confirmPending:
-		return
 	case confirmNo:
-		s.slotScroll.list = dragScrollState{suppressUntilRelease: true}
+		s.slots.ignoreHeldTouch()
 		s.phase = endingPhaseSaveSlot
-		return
-	}
-
-	slot := s.pendingSlot
-	if s.field == nil {
-		s.saveResultMsg = "セーブに失敗しました（保存元のデータが見つかりません）"
-	} else {
-		globalActiveFieldInstanceForSave = s.field
-		err := SaveGame(slot, s.field.currentMap, s.field.px, s.field.py, s.game.PlayerHP)
-		s.game.saveThumbToFile(slot)
-		if err != nil {
+	case confirmYes:
+		s.saveResultMsg = "セーブしました"
+		if err := s.field.saveToSlot(s.slots.index); err != nil {
 			s.saveResultMsg = fmt.Sprintf("セーブに失敗しました（%v）", err)
-			s.game.Audio.PlaySEByKey("error")
-		} else {
-			s.saveResultMsg = "セーブしました"
-			s.game.Audio.PlaySEByKey("save_done")
 		}
+		s.openDialog(endingPhaseSaveDone, 0)
 	}
-	s.phase = endingPhaseSaveDone
-	lockDialogInput(&s.inputLockTicks)
-}
-
-func (s *EndingScene) updateSaveDone() {
-	if consumeDialogInputLock(&s.inputLockTicks) {
-		return
-	}
-	tapped := endingSaveDoneButtonTapped(justPressedTouchPoints())
-	if !isConfirmKeyPressed() && !tapped {
-		return
-	}
-	s.game.Audio.PlaySEByKey("decide")
-	s.nextScene = NewTitleScene(s.game)
-}
-
-func endingSaveDoneButtonRect() tapRect {
-	panel := confirmDialogRect()
-	const (
-		buttonWidth  = 200.0
-		buttonHeight = 42.0
-		buttonBottom = 14.0
-	)
-	return tapRect{
-		x: panel.x + (panel.w-buttonWidth)/2,
-		y: panel.y + panel.h - buttonBottom - buttonHeight,
-		w: buttonWidth,
-		h: buttonHeight,
-	}
-}
-
-func endingSaveDoneButtonTapped(points []touchPoint) bool {
-	button := endingSaveDoneButtonRect()
-	return slices.ContainsFunc(points, button.contains)
-}
-
-func (s *EndingScene) drawSaveDone(screen *ebiten.Image) {
-	panel := confirmDialogRect()
-	fillRect(screen, panel.x, panel.y, panel.w, panel.h, uiColorText)
-	fillRect(
-		screen,
-		panel.x+confirmPanelBorderWidth,
-		panel.y+confirmPanelBorderWidth,
-		panel.w-confirmPanelBorderWidth*2,
-		panel.h-confirmPanelBorderWidth*2,
-		uiColorConfirmBg,
-	)
-
-	drawTextAligned(screen, s.saveResultMsg, s.game.FontFace(confirmFontSize), panel.x+panel.w/2, panel.y+48, uiColorText, text.AlignCenter, text.AlignCenter)
-
-	button := endingSaveDoneButtonRect()
-	fillRect(screen, button.x, button.y, button.w, button.h, uiColorSelect)
-	drawTextAligned(screen, "タイトルへ", s.game.FontFace(confirmFontSize), button.x+button.w/2, button.y+button.h/2, color.NRGBA{20, 20, 20, 255}, text.AlignCenter, text.AlignCenter)
 }
 
 func (s *EndingScene) Draw(screen *ebiten.Image) {
-	if s == nil {
-		return
-	}
-	screen.Fill(color.RGBA{0, 0, 0, 255})
-
+	screen.Fill(uiColorBlack)
 	switch s.phase {
-	case endingPhaseAskSave:
-		drawConfirmDialog(screen, s.game, "クリアデータを保存しますか？", s.askSaveIndex, confirmImageOffsetX)
-		return
+	case endingPhaseCredits:
+		s.drawCredits(screen)
 	case endingPhaseLogo:
-		s.drawEndingLogo(screen)
-		return
+		drawTitleLogo(screen, s.game.TitleLogoImg, 0, endingLogoAlpha(s.logoElapsed))
+	case endingPhaseAskSave:
+		drawConfirmDialog(screen, s.game, "クリアデータを保存しますか？", s.confirmIndex)
 	case endingPhaseSaveSlot:
-		drawSlotList(screen, s.game, s.slotIndex, s.slotData, s.slotThumbs, s.slotScroll.offset, slotCardStartX-80, slotCardStartY, true)
-		// 「クリアデータを保存しますか？」へ戻る。
-		drawBackButton(screen, s.game)
-		return
+		s.slots.draw(screen, s.game)
+		drawBackButton(screen, s.game) // 「クリアデータを保存しますか？」へ戻る
 	case endingPhaseSlotConfirm:
-		drawSlotList(screen, s.game, s.slotIndex, s.slotData, s.slotThumbs, s.slotScroll.offset, slotCardStartX-80, slotCardStartY, true)
-		drawConfirmDialog(screen, s.game, "セーブしますか？", s.confirmIndex, confirmImageOffsetX)
-		return
+		s.slots.draw(screen, s.game)
+		drawConfirmDialog(screen, s.game, "セーブしますか？", s.confirmIndex)
 	case endingPhaseSaveDone:
-		drawSlotList(screen, s.game, s.slotIndex, s.slotData, s.slotThumbs, s.slotScroll.offset, slotCardStartX-80, slotCardStartY, true)
-		s.drawSaveDone(screen)
-		return
+		s.slots.draw(screen, s.game)
+		drawMessageDialog(screen, s.game, s.saveResultMsg)
 	}
+}
 
-	if s.phase == endingPhaseCredits {
-		drawSkipHint(screen, s.game)
-		progress := creditScrollProgress(s.creditElapsed, s.creditDuration)
-		scrollOffset := s.creditScrollDistance * progress
-		pageY := float64(gameHeight) - scrollOffset
-		for pageIndex, page := range s.pages {
-			if len(page.Lines) == 0 {
-				continue
-			}
-			if pageIndex > 0 {
-				pageY += page.gapBefore()
-			}
-			s.drawCreditPage(screen, page, pageY)
-			pageY += page.height()
+func (s *EndingScene) drawCredits(screen *ebiten.Image) {
+	drawSkipHint(screen, s.game)
+	face := s.game.FontFace(creditFontSize)
+	y := gameHeight - s.creditScrollDistance*creditScrollProgress(s.creditElapsed, s.creditDuration)
+	for i, page := range s.pages {
+		if i > 0 {
+			y += page.gapBefore()
 		}
+		for line, str := range page.Lines {
+			drawTextAligned(screen, str, face, gameWidth/2, y+float64(line)*creditLineGap, uiColorText, text.AlignCenter, text.AlignStart)
+		}
+		y += page.height()
 	}
 	if s.skipConfirm {
-		drawConfirmDialog(screen, s.game,
-			"エンディングをスキップしますか？",
-			s.skipConfirmIdx, confirmImageOffsetX)
+		drawConfirmDialog(screen, s.game, "エンディングをスキップしますか？", s.confirmIndex)
 	}
-}
-
-func (s *EndingScene) drawCreditPage(screen *ebiten.Image, page CreditPage, y float64) {
-	face := s.game.FontFace(creditFontSize)
-	for i, line := range page.Lines {
-		drawTextAligned(screen, line, face, float64(gameWidth)/2, y+float64(i)*creditLineGap, color.White, text.AlignCenter, text.AlignStart)
-	}
-}
-
-func (s *EndingScene) drawEndingLogo(screen *ebiten.Image) {
-	if s.game == nil || s.game.TitleLogoImg == nil {
-		return
-	}
-	drawTitleLogo(screen, s.game.TitleLogoImg, 0, endingLogoAlpha(s.logoElapsed))
 }
 
 func endingLogoAlpha(elapsed float64) float64 {

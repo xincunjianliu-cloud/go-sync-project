@@ -20,9 +20,18 @@ func firstValidTarget(last, count int, valid func(int) bool) int {
 	return 0
 }
 
+// rememberTarget は、次に1人を選ぶときのために、選んだ相手targetをlastに覚える。
+// 全体(all)に使ったときは、その前に選んだ相手を覚えたままにする。
+func rememberTarget(last *int, target, all int) {
+	if target != all {
+		*last = target
+	}
+}
+
 const (
-	partySize  = 4
-	maxEnemies = 4
+	partySize  = 4 // 仲間の人数
+	bossCount  = 4 // ボスの人数(ボス番号は 1〜bossCount)
+	maxEnemies = 4 // 1回の戦闘に出る敵の最大数
 	atbMax     = 100.0
 )
 
@@ -80,6 +89,7 @@ type pendingPlayerHit struct {
 	slot int
 	dmg  int
 	crit bool
+	weak bool // 弱点の属性で当てた
 	// nonLethal hits never take the enemy below 1 HP.
 	nonLethal bool
 	// scan reveals the enemy's HP and weaknesses (みやぶる) when the hit
@@ -136,11 +146,13 @@ const (
 )
 
 const (
-	trackX         = 20.0
-	trackY         = 53.0
 	iconSize       = 58.0 // must match timeline icon PNG width; atbIconSpacing uses it
-	timelineStartX = trackX + 10.0
+	timelineStartX = 30.0
+	// goalCenterX と trackCenterY は、行動順のゴールの絵の真ん中。アイコンもこの高さに並ぶ。
+	goalCenterX  = 860.0
+	trackCenterY = 57.0
 
+	// logPanelY/H は、バトルログの帯の上端と高さ。
 	logPanelY = 390.0
 	logPanelH = 28.0
 
@@ -157,7 +169,7 @@ const (
 	statusBlockW         = 140.0
 	battleStatusBlockW   = 112.0
 	battleStatusBlockGap = 34.0
-	statusBarH           = 5.5
+	statusBarH           = 5.0
 	statusBarSlant       = 8.0
 	statusHPBarY         = 44.0
 	statusMPBarY         = 71.0
@@ -166,19 +178,19 @@ const (
 	statusValueGapAboveBar = 1.0
 	statusValueOffsetX     = 10.0
 
-	// statIconGap/OffsetX/OffsetY position the per-stat up/down icons drawn
-	// to the right of a party member's name (see drawPartyStatIcons in
-	// battle_draw_status.go). statIconOffsetX is a single fixed offset used for
-	// every party member (not measured from each member's actual name width);
-	// statIconGapX is the separate, independently-tunable gap between
-	// consecutive icons.
-	// 絵(assets/images/battle/stat_icons/stat_*.png)は24×25pxで、名前の文字より大きいので、
-	// 高さがstatIconHになるように縮めて描く。名前の文字(上下1〜15px)と
-	// 真ん中の高さをそろえる。全部並べても隣の人の名前にかからない。
-	statIconGapX    = 0.0
+	// statIconOffsetX/OffsetY position the per-stat up/down icons drawn to the
+	// right of a party member's name (see drawPartyStatIcons in
+	// battle_draw_status.go), packed with no gap between them.
+	// statIconOffsetX is a single fixed offset used for every party member
+	// (not measured from each member's actual name width).
+	// statIconW/H は絵(assets/images/battle/stat_icons/stat_*.png)の大きさで、
+	// そのまま描く。名前の文字(上下1〜15px)と真ん中の高さをそろえる。全部
+	// 並べても隣の人の名前にかからない。大きくしすぎると、いちばん下の敵の
+	// 足元のアイコンとくっついて見分けにくい。
 	statIconOffsetX = 44.0
-	statIconOffsetY = -1.0
-	statIconH       = 18.0
+	statIconOffsetY = -2.0
+	statIconW       = 19.0
+	statIconH       = 20.0
 
 	// statusValueFontSizeLarge/Small size the current/max numbers drawn by
 	// drawStatusValue in the menu party list (menuStatusLayout). The battle
@@ -213,27 +225,42 @@ const (
 )
 
 // spriteFrameW/H は味方1人が画面上で占める枠（足元の位置やタップ判定、
-// ダメージ表示の基準）。スプライトは元サイズで、この枠の下端・左右中央にそろえて描く。
+// ダメージ表示の基準）。スプライトはbattleSpriteScale倍で、この枠の下端・左右中央にそろえて描く。
 const (
 	spriteFrameW = 64
 	spriteFrameH = 96
 
-	battleSpriteScale = 1
+	battleSpriteScale = pixelArtScale
 )
 
-// damagePopHeadOffsetRatio positions damage/heal popups a fraction of the
-// target's sprite height above its top edge, so the popup lands at roughly
-// the same spot on the head regardless of how tall that particular sprite
-// (party member or enemy) is.
-const damagePopHeadOffsetRatio = 0.08
+// ダメージ・回復の数字の位置と大きさ。
+const (
+	// damagePopBodyRatio は、数字の真ん中を絵の高さの上からどれだけの所に置くか。
+	// 味方でも敵でも(絵の高さが違っても)、数字が体に重なる。
+	damagePopBodyRatio = 0.45
 
-const partyDamagePopOffsetY = spriteFrameH * damagePopHeadOffsetRatio
+	damagePopFontSize      = 40.0
+	damagePopCritFontSize  = 48.0
+	damagePopLabelFontSize = 20.0 // 「CRITICAL」と「WEAK」
+	// damagePopCritLabelGapY は、会心の数字の真ん中から「CRITICAL」の真ん中まで。
+	damagePopCritLabelGapY = 32.0
+	// damagePopWeakLabelGapY は、会心でない数字の真ん中から「WEAK」の真ん中まで。
+	damagePopWeakLabelGapY = 28.0
+	// damagePopLabelStepY は、「CRITICAL」と「WEAK」が重なるときの上下の間隔。
+	damagePopLabelStepY = 18.0
+)
 
 // Damage popup lifetime in seconds: fully opaque until damagePopHoldTime,
 // then fading out until damagePopLifetime.
 const (
 	damagePopHoldTime = 0.6
 	damagePopLifetime = 1.1
+	// damagePopGap は、同じ相手に数字がいくつも出るとき、次の数字までの秒数。
+	// damagePopReplaceFade は、次が出たときに前の数字が消えるまでの秒数。
+	damagePopGap         = 0.4
+	damagePopReplaceFade = 0.08
+	// healPopSpeed は、回復の数字が浮かび始める速さ(1秒に動くピクセル。上がマイナス)。
+	healPopSpeed = -45.0
 )
 
 const (
@@ -282,26 +309,21 @@ var glowLevelRange = [4][2]int{
 }
 
 const (
-	resSubStillWait    = 0
-	resSubWinWait      = 1
-	resSubResultFadeIn = 2
-	resSubBarAnimate   = 3
-	resSubDoneWait     = 4
+	resSubStillWait = iota
+	resSubWinWait
+	resSubResultFadeIn
+	resSubBarAnimate
+	resSubDoneWait
 )
 
 const levelUpPauseDuration = 0.35
 
 const (
-	// waitIconFirstGap はゴール画像の下端と1人目の待機アイコンの
-	// すき間、waitIconStackGap は待機アイコン同士のすき間（どちらもpx）。
-	waitIconFirstGap      = 0.0
-	waitIconStackGap      = 0.0
 	introStartOffsetX     = 960.0
 	introStartOffsetVertY = 540.0
 
-	introHorizDecay = 0.0000001
-	introVertDecay  = 0.0000001
-	introCharDecay  = 0.0000001
+	// introDecay は、始まりの演出で、1秒後に残っている距離の割合。
+	introDecay = 0.0000001
 
 	introGoalWait        = 0.15
 	introATBWait         = 0.2
@@ -309,18 +331,21 @@ const (
 )
 
 const (
-	gaugeMaxStage = 5
-	gaugePointCap = 8
+	gaugeMaxStage       = 5
+	gaugePointsPerStage = 8
+	gaugePoolMax        = gaugeMaxStage * gaugePointsPerStage
 )
 
 var gaugeStageAtkBonus = [gaugeMaxStage]int{0, 3, 5, 7, 20}
 
+// gaugeStageColors はゲージの段階ごとの色。たまるほど青から紫、赤へと熱くなる。いっぱいの
+// ときは、この5色を順に移り変わる。暗い戦闘画面で浮かないよう、彩度と明度を抑えてある。
 var gaugeStageColors = [gaugeMaxStage]color.RGBA{
-	{90, 210, 120, 255},
-	{235, 205, 60, 255},
-	{235, 140, 50, 255},
-	{225, 70, 70, 255},
-	{175, 90, 225, 255},
+	{62, 104, 128, 255},
+	{78, 92, 140, 255},
+	{108, 78, 138, 255},
+	{140, 60, 98, 255},
+	{156, 48, 60, 255},
 }
 
 const (
@@ -329,10 +354,9 @@ const (
 )
 
 const (
-	gaugeImgBorder      = 2.0
-	gaugeFillPerPoint   = 2.0
-	gaugePointsPerStage = 8
-	gaugeDividerHeight  = 2.0
+	gaugeImgBorder     = 2.0
+	gaugeFillPerPoint  = 2.0
+	gaugeDividerHeight = 2.0
 )
 
 const (
@@ -415,23 +439,7 @@ const (
 )
 
 var resultBarFillColor = color.RGBA{255, 200, 130, 255}
-var resultBarBgColor = color.RGBA{30, 30, 40, 255}
-var resultPanelBgColor = color.RGBA{0, 0, 0, 200}
-var resultLevelUpColor = color.RGBA{255, 255, 100, 255}
 var resultSkillUnlockColor = color.RGBA{150, 220, 255, 255}
-var resultItemsDividerColor = color.RGBA{255, 255, 255, 255}
-
-var commandDescriptions = [4]string{
-	"敵に物理ダメージを与えます",
-	"MPを消費して特殊な技を使います",
-	"", // たいきは waitAttack の説明(味方の技のシート)
-	"戦闘から離脱します",
-}
-
-const (
-	itemButtonDescription = "回復アイテムなどを使います"
-	rewindDescription     = "敵の直前の攻撃を無効化し、行動回数が一定時間2倍になります"
-)
 
 type EnemyUnit struct {
 	Name              string
@@ -469,7 +477,10 @@ type EnemyUnit struct {
 	FirstSkill int
 	// Scanned is set once みやぶる reveals this enemy's HP and weaknesses.
 	Scanned bool
+	// ScanShowTimer は、みやぶるを使った直後にHPと弱点を出しておく残り秒数。
+	ScanShowTimer float64
 
+	// Image は等倍で保存した絵。描くときの倍率はenemyImageScale。
 	Image *ebiten.Image
 
 	Alpha         float64
@@ -514,13 +525,14 @@ type BattleScene struct {
 	waitCancelOrder []int
 	waitCancelHold  [partySize]float64
 	deadWaitStuck   [partySize]bool
-	waitingActor    int
+	// waitCancelNotice は、たいきが解けた知らせをまだ出していないこと。
+	waitCancelNotice bool
+	waitingActor     int
 
-	rewindActive            bool
-	rewindTimer             float64
-	rewindUsed              bool
-	rewindSnapshot          rewindSnapshot
-	pendingDamage2Scheduled bool
+	rewindActive   bool
+	rewindTimer    float64
+	rewindUsed     bool
+	rewindSnapshot rewindSnapshot
 
 	// talk は会話の途中で始まった戦闘のとき、勝った後に続ける会話。この
 	// 戦闘からは逃げられない。それ以外の戦闘ではnil。
@@ -583,9 +595,6 @@ type BattleScene struct {
 
 	earnedItems []EarnedItemEntry
 
-	resultFadeAlpha float64
-
-	isLevelUp        [partySize]bool
 	resultStartLevel [partySize]int
 
 	pendingPlayerHits  []pendingPlayerHit
@@ -601,7 +610,7 @@ type BattleScene struct {
 
 	itemIndex       int
 	itemScroll      scrollView
-	commandScroll   scrollView // コマンドの一覧のスクロール
+	commandScroll   scrollView // コマンドの一覧(全部見えているので動かない。タップの判定に使う)
 	skillScroll     scrollView // スキルの一覧のスクロール
 	pendingItemID   string
 	itemTargetIndex int
@@ -617,10 +626,9 @@ type BattleScene struct {
 	readySlideX      [partySize]float64
 	returnDelayTimer [partySize]float64
 
-	tlFrozenX     [partySize]float64
-	tlFrozenY     [partySize]float64
-	tlFrozenSize  [partySize]float64
-	tlFrozenLarge [partySize]bool
+	// timelineIcons は、最後に描いた味方のアイコンの位置と大きさ。負けた後は
+	// これで止めて描く。
+	timelineIcons [partySize]timelineIcon
 
 	shakeX      float64
 	shakeY      float64
@@ -634,7 +642,6 @@ type BattleScene struct {
 
 	introActive      bool
 	introOffsetX     float64
-	introProgress    float64
 	introVertOffsetY float64
 	introCharOffsetX float64
 	introPhase       int
@@ -716,11 +723,12 @@ type BattleScene struct {
 
 	// balance はお試しモード(balance_mode.go)の記録係。ふつうの戦闘ではnil。
 	balance *balanceRun
+}
 
-	// skillSubMenuImg is the scratch buffer drawSkillSubMenuEnlarged (used
-	// only by the skill-upgrade tutorial mockup) renders into before
-	// compositing it back onto screen scaled up by battleSkillPanelScale.
-	skillSubMenuImg *ebiten.Image
+// timelineIcon は、行動順に並べるアイコン1つの枠の左上と大きさ。largeなら大きい絵。
+type timelineIcon struct {
+	x, y, size float64
+	large      bool
 }
 
 type DamagePop struct {
@@ -732,9 +740,16 @@ type DamagePop struct {
 	IsHeal bool
 	IsMP   bool // MP recovery; drawn blue, combined with IsHeal for motion
 	IsCrit bool
+	IsWeak bool // 敵の弱点に当たった。数字の上に「WEAK」と出す
 	IsMiss bool
 	// Label, when set, is drawn instead of the number (e.g. "無敵").
 	Label string
+	// SlideX は、数字を出した相手が今どれだけ前に出ているか。描くときにXへ足す。
+	// 同じ相手の数字かどうかも、これで見分ける。
+	SlideX *float64
+	// ReplacedAt は、同じ場所に次の数字が出て、この数字が消え始めるときのTimer。
+	// 0なら次の数字はない。
+	ReplacedAt float64
 }
 
 type DeathParticle struct {
@@ -832,10 +847,7 @@ func NewBattleScene(game *Game, originMap string, originX, originY float64, orig
 		game.SeenGaugeTutorial = true
 	}
 
-	for i := range partySize {
-		s.preBattlePlayerHP[i] = game.PlayerHP[i]
-		s.preBattlePlayerMP[i] = game.PlayerMP[i]
-	}
+	s.preBattlePlayerHP, s.preBattlePlayerMP = game.PlayerHP, game.PlayerMP
 
 	s.initTimelinePositions()
 
@@ -853,10 +865,6 @@ func NewBattleScene(game *Game, originMap string, originX, originY float64, orig
 // desiredBGM plays the battle BGM with a hard cut the instant the screen
 // finishes fading to black. Cutting straight in without a fade-in better
 // matches the tension of the encounter and the excitement of a boss fight.
-func (s *BattleScene) desiredBGM(transitionDuration float64) (string, float64, bool) {
-	return s.bgmPath, 0, true
+func (s *BattleScene) desiredBGM(float64) (string, float64) {
+	return s.bgmPath, 0
 }
-
-var gaugeCumThresholds = [gaugeMaxStage - 1]int{8, 16, 24, 32}
-
-const gaugePoolMax = 32 + gaugePointCap

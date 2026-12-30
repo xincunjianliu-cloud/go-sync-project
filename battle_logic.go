@@ -9,15 +9,6 @@ import (
 	"github.com/hajimehoshi/ebiten/v2/inpututil"
 )
 
-func (s *BattleScene) firstUnlockedSkillIndex(charIdx int, skills []SkillDef) int {
-	for i := range skills {
-		if s.game.IsSkillUnlocked(charIdx, i) {
-			return i
-		}
-	}
-	return 0
-}
-
 // skillUnlockedByDrawLevel reports whether the level animation currently
 // displayed for character i (s.drawPlayerLv[i]) has reached or passed a
 // skill's UnlockLevel that wasn't already reached before this battle's
@@ -31,35 +22,54 @@ func (s *BattleScene) skillUnlockedByDrawLevel(i int) bool {
 	return false
 }
 
-// spawnDamagePop adds a damage/heal popup, nudging it sideways when another
-// very recent popup already occupies roughly the same spot so consecutive
-// hits on the same target don't render on top of each other.
+// spawnDamagePop は数字を1つ出す。同じ相手に前の数字が出たばかりなら、
+// damagePopGap秒だけ後にずらして同じ場所に出し、前の数字はそこで消す。
 func (s *BattleScene) spawnDamagePop(pop DamagePop) {
-	const overlapRadiusX = 26.0
-	const overlapRadiusY = 30.0
-	const overlapFreshWindow = 0.2
-	const stackStepX = 22.0
-	const stackStepY = -10.0
-
-	stack := 0
-	for _, existing := range s.damagePops {
-		if existing.Timer < 0 || existing.Timer > overlapFreshWindow {
-			continue
-		}
-		if math.Abs(existing.X-pop.X) < overlapRadiusX && math.Abs(existing.Y-pop.Y) < overlapRadiusY {
-			stack++
+	if pop.IsHeal {
+		pop.Vy = healPopSpeed
+	}
+	last := -1
+	for i, p := range s.damagePops {
+		if p.SlideX == pop.SlideX && (last < 0 || p.Timer < s.damagePops[last].Timer) {
+			last = i
 		}
 	}
-	if stack > 0 {
-		dir := 1.0
-		if stack%2 == 0 {
-			dir = -1.0
-		}
-		step := float64((stack + 1) / 2)
-		pop.X += dir * step * stackStepX
-		pop.Y += step * stackStepY
+	if last >= 0 {
+		prev := &s.damagePops[last]
+		pop.Timer = min(pop.Timer, prev.Timer-damagePopGap)
+		prev.ReplacedAt = prev.Timer - pop.Timer
 	}
 	s.damagePops = append(s.damagePops, pop)
+}
+
+// updateDamagePops は数字の時間を進める。消えた数字を詰めながら同じ配列の上で
+// 進める(毎フレーム作り直さない)。
+func (s *BattleScene) updateDamagePops(dt float64) {
+	activePops := s.damagePops[:0]
+	for _, pop := range s.damagePops {
+		pop.Timer += dt
+		if pop.IsHeal && pop.Timer > 0 {
+			pop.Vy *= math.Pow(0.05, dt)
+			pop.Y += pop.Vy * dt
+		}
+		if pop.alpha() > 0 {
+			activePops = append(activePops, pop)
+		}
+	}
+	s.damagePops = activePops
+}
+
+// alpha は数字の濃さ(0〜1)。しばらくはっきり出てから消えていく。次の数字に
+// 場所をゆずるときは、すぐに消える。まだ出ていない間(Timerが負)は1。
+func (p DamagePop) alpha() float64 {
+	a := 1.0
+	if p.Timer > damagePopHoldTime {
+		a = 1 - (p.Timer-damagePopHoldTime)/(damagePopLifetime-damagePopHoldTime)
+	}
+	if p.ReplacedAt > 0 && p.Timer > p.ReplacedAt {
+		a = min(a, 1-(p.Timer-p.ReplacedAt)/damagePopReplaceFade)
+	}
+	return max(a, 0)
 }
 
 func (s *BattleScene) applyDebugCheats() {
@@ -78,10 +88,7 @@ func (s *BattleScene) applyDebugCheats() {
 		s.checkBattleEnd()
 
 	case inpututil.IsKeyJustPressed(ebiten.Key2):
-		for i := range partySize {
-			s.game.PlayerHP[i] = s.game.PlayerMaxHP[i]
-			s.game.PlayerMP[i] = s.game.PlayerMaxMP[i]
-		}
+		s.game.PlayerHP, s.game.PlayerMP = s.game.PlayerMaxHP, s.game.PlayerMaxMP
 
 	case inpututil.IsKeyJustPressed(ebiten.Key3):
 		for i := range partySize {
@@ -96,66 +103,40 @@ func (s *BattleScene) applyDebugCheats() {
 		}
 
 	case inpututil.IsKeyJustPressed(ebiten.Key5):
-		for i := range partySize {
-			s.game.PlayerMP[i] = 0
-		}
+		s.game.PlayerMP = [partySize]int{}
 
 	case inpututil.IsKeyJustPressed(ebiten.Key6):
 		s.gaugeUnlocked = true
-		s.gaugePoint = gaugePoolMax
-		s.recomputeGaugeStage()
+		s.addGaugePoint(gaugePoolMax)
 
 	case inpututil.IsKeyJustPressed(ebiten.Key7):
-		for i := range partySize {
-			skills := s.game.CharacterSkills(i)
-			for j, sk := range skills {
-				if j >= len(s.game.PlayerSkillLv[i]) {
-					continue
-				}
-				maxLv := len(sk.Levels)
-				if maxLv > 0 {
-					s.game.PlayerSkillLv[i][j] = maxLv
-				}
-			}
-		}
-		s.battleLog = "全スキルLv最大化（デバッグ）"
-		s.battleLogTimer = battleLogDuration
+		s.debugSetSkillLevels(MaxSkillLevel)
+		s.showBattleLog("全スキルLv最大化（デバッグ）", battleLogDuration)
 
 	case inpututil.IsKeyJustPressed(ebiten.Key8):
 		for i := range partySize {
 			s.game.PlayerSP[i] += 9999
 		}
-		s.battleLog = "SP+9999（デバッグ）"
-		s.battleLogTimer = battleLogDuration
+		s.showBattleLog("SP+9999（デバッグ）", battleLogDuration)
 
 	case inpututil.IsKeyJustPressed(ebiten.Key9):
 		for _, def := range ItemDatabase {
 			s.game.AddItem(def.ID, 5)
 		}
-		s.battleLog = "全アイテムを5個ずつ入手（デバッグ）"
-		s.battleLogTimer = battleLogDuration
+		s.showBattleLog("全アイテムを5個ずつ入手（デバッグ）", battleLogDuration)
 
 	case inpututil.IsKeyJustPressed(ebiten.Key0):
-		for i := range partySize {
-			s.game.PlayerHP[i] = 0
-		}
+		s.game.PlayerHP = [partySize]int{}
 		s.checkBattleEnd()
 
 	case inpututil.IsKeyJustPressed(ebiten.KeyB):
 		if s.debugStatIconTest {
-			for i := range partySize {
-				s.PlayerBuffs[i] = nil
-				s.PlayerDebuffs[i] = nil
-			}
-			s.sealTimer = [partySize]float64{}
-			s.counterTimer = [partySize]float64{}
-			s.coverCount = [partySize]int{}
-			s.guardCount = [partySize]int{}
+			s.PlayerBuffs, s.PlayerDebuffs = [partySize][]Buff{}, [partySize][]Debuff{}
 			for i := range s.enemies {
 				s.enemies[i].Buffs, s.enemies[i].Debuffs = nil, nil
 			}
 			s.debugStatIconTest = false
-			s.battleLog = "ステータスアイコンのテスト表示を解除（デバッグ）"
+			s.showBattleLog("ステータスアイコンのテスト表示を解除（デバッグ）", battleLogDuration)
 		} else {
 			const testSeconds = 9999
 			s.PlayerBuffs[0] = []Buff{{Type: StatAtk, Percent: 20, Seconds: testSeconds}}
@@ -170,16 +151,13 @@ func (s *BattleScene) applyDebugCheats() {
 			s.PlayerDebuffs[2] = []Debuff{{Type: StatDef, Percent: 20, Seconds: testSeconds}}
 			s.PlayerBuffs[3] = []Buff{{Type: StatMdf, Percent: 20, Seconds: testSeconds}}
 			s.PlayerDebuffs[3] = []Debuff{{Type: StatDef, Percent: 20, Seconds: testSeconds}}
-			s.sealTimer[0] = 60
-			s.counterTimer[2], s.coverCount[2], s.guardCount[2] = 30, 2, 1
 			for i := range s.enemies {
 				s.enemies[i].Buffs = slices.Clone(s.PlayerBuffs[i%partySize])
 				s.enemies[i].Debuffs = slices.Clone(s.PlayerDebuffs[i%partySize])
 			}
 			s.debugStatIconTest = true
-			s.battleLog = "ステータスアイコンのテスト表示（デバッグ）"
+			s.showBattleLog("ステータスアイコンのテスト表示（デバッグ）", battleLogDuration)
 		}
-		s.battleLogTimer = battleLogDuration
 
 	case inpututil.IsKeyJustPressed(ebiten.KeyT):
 		s.tutorialKind = battleTutorialKindBasics
@@ -193,19 +171,44 @@ func (s *BattleScene) applyDebugCheats() {
 		s.tutorialActive = true
 
 	case inpututil.IsKeyJustPressed(ebiten.KeyK):
-		for i := range partySize {
-			skills := s.game.CharacterSkills(i)
-			for j, sk := range skills {
-				if j >= len(s.game.PlayerSkillLv[i]) {
-					continue
-				}
-				if len(sk.Levels) > 1 {
-					s.game.PlayerSkillLv[i][j] = 2
-				}
-			}
+		s.debugSetSkillLevels(2)
+		s.showBattleLog("全キャラのスキルLvを2に設定（デバッグ）", battleLogDuration)
+	}
+}
+
+// debugSetSkillLevels は、全員の全部のスキルのレベルを lv にする(そこまで無い技は、いちばん上のレベル)。
+func (s *BattleScene) debugSetSkillLevels(lv int) {
+	for i := range partySize {
+		for j, sk := range s.game.CharacterSkills(i) {
+			s.game.PlayerSkillLv[i][j] = min(lv, len(sk.Levels))
 		}
-		s.battleLog = "全キャラのスキルLvを2に設定（デバッグ）"
-		s.battleLogTimer = battleLogDuration
+	}
+}
+
+// showBattleLog は、戦闘のメッセージの帯に text を seconds 秒出す。出ている間は、次の行動が始まらない。
+func (s *BattleScene) showBattleLog(text string, seconds float64) {
+	s.battleLog, s.battleLogTimer = text, seconds
+}
+
+// startPose は、味方iを姿poseにして、アニメを最初から流す。
+func (s *BattleScene) startPose(i, pose int) {
+	s.playerPose[i] = pose
+	s.playerAnimTimer[i] = 0
+}
+
+// setPose は、味方iがまだ姿poseでなければ、その姿にする。
+func (s *BattleScene) setPose(i, pose int) {
+	if s.playerPose[i] != pose {
+		s.startPose(i, pose)
+	}
+}
+
+// standUpParty は、倒れていない味方を全員、ふつうに立っている姿に戻す。
+func (s *BattleScene) standUpParty() {
+	for i := range partySize {
+		if s.playerPose[i] != poseDead {
+			s.startPose(i, poseIdle)
+		}
 	}
 }
 
@@ -245,9 +248,6 @@ func (s *BattleScene) triggerShake(tier hitTier) {
 }
 
 func (s *BattleScene) Update(dt float64) Scene {
-	if s == nil {
-		return s
-	}
 	if s.balance != nil {
 		return s.balance.update(s, dt)
 	}
@@ -274,17 +274,9 @@ func (s *BattleScene) step(dt float64) Scene {
 		s.introPhaseTimer += dt
 		switch s.introPhase {
 		case 0:
-			s.introOffsetX += (0.0 - s.introOffsetX) * (1.0 - math.Pow(introHorizDecay, dt))
-			s.introProgress = 1.0 - s.introOffsetX/introStartOffsetX
-			if s.introProgress < 0 {
-				s.introProgress = 0
-			}
-			if s.introProgress > 1 {
-				s.introProgress = 1
-			}
+			s.introOffsetX += (0.0 - s.introOffsetX) * (1.0 - math.Pow(introDecay, dt))
 			if math.Abs(s.introOffsetX) < 0.5 {
 				s.introOffsetX = 0
-				s.introProgress = 1.0
 			}
 			if s.introOffsetX == 0 && s.introPhaseTimer >= introHorizToVertWait {
 				s.introPhase = 1
@@ -292,7 +284,7 @@ func (s *BattleScene) step(dt float64) Scene {
 			}
 
 		case 1:
-			s.introVertOffsetY += (0.0 - s.introVertOffsetY) * (1.0 - math.Pow(introVertDecay, dt))
+			s.introVertOffsetY += (0.0 - s.introVertOffsetY) * (1.0 - math.Pow(introDecay, dt))
 			if math.Abs(s.introVertOffsetY) < 0.5 {
 				s.introVertOffsetY = 0
 				s.introPhase = 2
@@ -307,18 +299,10 @@ func (s *BattleScene) step(dt float64) Scene {
 
 		case 3:
 			for i := range partySize {
-				if s.introCharOffsetX != 0 {
-					if s.playerPose[i] != poseWalk {
-						s.playerPose[i] = poseWalk
-						s.playerAnimTimer[i] = 0
-					}
-					s.playerAnimTimer[i] += dt
-				} else if s.playerPose[i] != poseIdle {
-					s.playerPose[i] = poseIdle
-					s.playerAnimTimer[i] = 0
-				}
+				s.setPose(i, poseWalk)
+				s.playerAnimTimer[i] += dt
 			}
-			s.introCharOffsetX += (0.0 - s.introCharOffsetX) * (1.0 - math.Pow(introCharDecay, dt))
+			s.introCharOffsetX += (0.0 - s.introCharOffsetX) * (1.0 - math.Pow(introDecay, dt))
 			if math.Abs(s.introCharOffsetX) < 0.5 {
 				s.introCharOffsetX = 0
 				s.introPhase = 4
@@ -328,7 +312,6 @@ func (s *BattleScene) step(dt float64) Scene {
 		case 4:
 			if s.introPhaseTimer >= introATBWait {
 				s.introActive = false
-				s.introProgress = 1.0
 			}
 		}
 		return s
@@ -379,38 +362,23 @@ func (s *BattleScene) step(dt float64) Scene {
 		if s.hitStopTimer <= 0 {
 			s.hitStopTimer = 0
 
-			secondHasDamage := false
-			for _, h := range s.pendingPlayerHits2 {
-				if h.dmg > 0 {
-					secondHasDamage = true
-					break
-				}
-			}
-			initialTimer, dy := 0.0, 0.0
-			if s.pendingDamage2Scheduled && !secondHasDamage {
-				initialTimer = -0.18
-				dy = -8.0
-				s.pendingDamage2Scheduled = false
-			}
-
 			maxDmg := 0
 			totalDmg := 0
 			anyCrit, anyInvincible := false, false
 			for _, hit := range s.pendingPlayerHits {
-				if hit.slot >= 0 && hit.slot < len(s.enemies) && s.enemies[hit.slot].HP > 0 {
+				if s.enemies[hit.slot].HP > 0 {
 					if hit.nonLethal {
 						hit.dmg = min(hit.dmg, s.enemies[hit.slot].HP-1)
 					}
 					if hit.scan {
 						s.enemies[hit.slot].Scanned = true
+						s.enemies[hit.slot].ScanShowTimer = enemyScanShowTime
 					}
 					totalDmg += max(hit.dmg, 0)
 					s.tallyPlayerHit(min(hit.dmg, s.enemies[hit.slot].HP))
 				}
 				s.applyDamageToEnemySlot(hit.slot, hit.dmg)
-				if hit.dmg > maxDmg {
-					maxDmg = hit.dmg
-				}
+				maxDmg = max(maxDmg, hit.dmg)
 				if hit.dmg <= 0 {
 					if s.enemyInvincible(hit.slot) {
 						s.showEnemyInvincible(hit.slot)
@@ -419,14 +387,10 @@ func (s *BattleScene) step(dt float64) Scene {
 					continue
 				}
 				anyCrit = anyCrit || hit.crit
-				x, y := s.enemyPopPosition(hit.slot)
-				s.spawnDamagePop(DamagePop{
+				s.spawnEnemyPop(hit.slot, DamagePop{
 					Value:  hit.dmg,
-					X:      x,
-					Y:      y + dy,
-					Vy:     -180.0,
-					Timer:  initialTimer,
 					IsCrit: hit.crit,
+					IsWeak: hit.weak,
 				})
 			}
 
@@ -454,8 +418,7 @@ func (s *BattleScene) step(dt float64) Scene {
 				s.triggerShake(tier)
 			}
 
-			if s.pendingDamage2Scheduled && secondHasDamage {
-				s.pendingDamage2Scheduled = false
+			if slices.ContainsFunc(s.pendingPlayerHits2, func(h pendingPlayerHit) bool { return h.dmg > 0 }) {
 				s.pendingPlayerHits = s.pendingPlayerHits2
 				s.pendingPlayerHits2 = nil
 				s.activeAttacker = s.waitingActor
@@ -484,29 +447,19 @@ func (s *BattleScene) step(dt float64) Scene {
 	}
 
 	for i := range s.enemies {
-		if s.enemies[i].HitFlashTimer > 0 {
-			s.enemies[i].HitFlashTimer -= dt
-			if s.enemies[i].HitFlashTimer < 0 {
-				s.enemies[i].HitFlashTimer = 0
-			}
-		}
+		s.enemies[i].HitFlashTimer = max(s.enemies[i].HitFlashTimer-dt, 0)
+		s.enemies[i].ScanShowTimer = max(s.enemies[i].ScanShowTimer-dt, 0)
 	}
 
 	for i := range partySize {
-		if s.playerFlashTimer[i] > 0 {
-			s.playerFlashTimer[i] -= dt
-			if s.playerFlashTimer[i] < 0 {
-				s.playerFlashTimer[i] = 0
-			}
-		}
+		s.playerFlashTimer[i] = max(s.playerFlashTimer[i]-dt, 0)
 	}
 
 	if s.battlePhase == phaseBattleEnd && !s.isWon {
+		// 最後の攻撃で倒れた味方も、倒れた姿にする。
+		s.updateAllPoses(dt)
 		if s.battleLogTimer > 0 {
-			s.battleLogTimer -= dt
-			if s.battleLogTimer < 0 {
-				s.battleLogTimer = 0
-			}
+			s.battleLogTimer = max(s.battleLogTimer-dt, 0)
 			return s
 		}
 		if s.balance != nil {
@@ -521,10 +474,7 @@ func (s *BattleScene) step(dt float64) Scene {
 		if isConfirmKeyPressed() || tapped {
 			s.game.Audio.PlaySEByKey("decide")
 			if s.gameOverIdx == 0 {
-				for i := range partySize {
-					s.game.PlayerHP[i] = s.preBattlePlayerHP[i]
-					s.game.PlayerMP[i] = s.preBattlePlayerMP[i]
-				}
+				s.game.PlayerHP, s.game.PlayerMP = s.preBattlePlayerHP, s.preBattlePlayerMP
 				retry := NewBattleScene(s.game, s.originMap, s.originX, s.originY, s.originDir, s.enemyType, s.enemyNames)
 				retry.talk = s.talk
 				return retry
@@ -539,16 +489,13 @@ func (s *BattleScene) step(dt float64) Scene {
 	for i := range partySize {
 		if s.waitCancelHold[i] > 0 {
 			s.waitCancelHold[i] -= dt
-			if s.waitCancelHold[i] < 0 {
+			if s.waitCancelHold[i] <= 0 {
 				s.waitCancelHold[i] = 0
 				s.resetPlayerGaugeTo(i, waitCancelReturnPosition)
 				s.readySlideX[i] = 0
 			}
 		}
-		isAttacking := (s.activeAttacker == i) || (s.hitStopTimer > 0 && s.playerPose[i] != poseIdle && s.playerPose[i] != poseDamage)
-		isSelecting := s.playerPose[i] == poseReady || s.playerPose[i] == poseReadyGlow || s.playerPose[i] == poseHealCast
-
-		if isSelecting || isAttacking {
+		if s.activeAttacker == i || s.inCommandPose(i) {
 			s.readySlideX[i] += (-100.0 - s.readySlideX[i]) * (1.0 - math.Pow(0.001, dt))
 			s.returnDelayTimer[i] = returnDelayDuration
 		} else if s.returnDelayTimer[i] > 0 {
@@ -565,15 +512,14 @@ func (s *BattleScene) step(dt float64) Scene {
 			s.battleLog = ""
 		}
 	}
+	s.showWaitCancelNotice()
 
-	if s.battlePhase == phaseATB &&
-		s.activeAttacker < 0 && s.hitStopTimer <= 0 &&
-		s.enemyActionWaitTimer <= 0 &&
-		!s.introActive {
+	if s.battlePhase == phaseATB && s.activeAttacker < 0 && s.enemyActionWaitTimer <= 0 {
 		s.updateRewind(dt)
 	}
 
 	s.updateAllPoses(dt)
+	s.updateDamagePops(dt)
 
 	if s.activeAttacker >= 0 {
 		s.attackPhaseTimer += dt
@@ -597,20 +543,6 @@ func (s *BattleScene) step(dt float64) Scene {
 		return s
 	}
 
-	// 消えた数字を詰めながら同じ配列の上で進める(毎フレーム作り直さない)。
-	activePops := s.damagePops[:0]
-	for _, pop := range s.damagePops {
-		pop.Timer += dt
-		if pop.IsHeal {
-			pop.Vy *= math.Pow(0.05, dt)
-			pop.Y += pop.Vy * dt
-		}
-		if pop.Timer <= damagePopLifetime {
-			activePops = append(activePops, pop)
-		}
-	}
-	s.damagePops = activePops
-
 	if s.enemyWindupTimer > 0 {
 		s.enemyWindupTimer -= dt
 		if s.enemyWindupTimer <= 0 {
@@ -632,17 +564,12 @@ func (s *BattleScene) step(dt float64) Scene {
 				s.resetEnemyGaugeTo(s.actingEnemySlot, s.enemyActionReturnPosition)
 			}
 
-			for i := range partySize {
-				if s.playerPose[i] != poseDead {
-					s.playerPose[i] = poseIdle
-					s.playerAnimTimer[i] = 0
-				}
-			}
-
+			s.standUpParty()
 			s.battlePhase = phaseATB
 			if s.checkBattleEnd() {
 				return s
 			}
+			s.showWaitCancelNotice()
 			s.finishPlayerTurn(s.pendingActionReturnPosition())
 		}
 		return s
@@ -658,22 +585,17 @@ func (s *BattleScene) step(dt float64) Scene {
 		s.tryStartNextActor()
 
 	case phasePlayerMenu:
-		if next := s.updatePlayerMenu(dt); next != nil {
-			return next
+		s.updatePlayerMenu(dt)
+
+	case phaseMessage: // 逃げきれたメッセージが消えたら、フィールドに戻る。
+		if s.battleLogTimer <= 0 {
+			if s.balance != nil {
+				return s.balance.exit()
+			}
+			s.restoreDefeatedPartyHP()
+			return NewRoomSceneAfterBattle(s.game, s.originMap, s.originX, s.originY, s.originDir)
 		}
 
-	case phaseMessage:
-		if s.battleLogTimer <= 0 {
-			if s.fleeSucceeded {
-				if s.balance != nil {
-					return s.balance.exit()
-				}
-				s.restoreDefeatedPartyHP()
-				field, _ := NewRoomSceneAfterBattle(s.game, s.originMap, s.originX, s.originY, s.originDir)
-				return field
-			}
-			s.battlePhase = phasePlayerMenu
-		}
 	case phaseSkillMenu:
 		s.updateSkillMenu(dt)
 
@@ -698,7 +620,6 @@ func (s *BattleScene) step(dt float64) Scene {
 		}
 
 		switch s.resultSubPhase {
-
 		case resSubStillWait:
 			s.resultAnimTimer += dt
 			if s.resultAnimTimer >= 0.8 {
@@ -709,7 +630,6 @@ func (s *BattleScene) step(dt float64) Scene {
 
 		case resSubWinWait:
 			s.resultAnimTimer += dt
-
 			if s.resultAnimTimer >= 0.6 {
 				s.resultAnimTimer = 0.0
 				s.resultSubPhase = resSubResultFadeIn
@@ -717,7 +637,6 @@ func (s *BattleScene) step(dt float64) Scene {
 				for i := range partySize {
 					s.drawPlayerEXP[i] = s.expStartEXP[i]
 					s.drawPlayerEXPF[i] = float64(s.expStartEXP[i])
-					s.isLevelUp[i] = s.game.PlayerLv[i] > s.drawPlayerLv[i]
 					s.resultStartLevel[i] = s.drawPlayerLv[i]
 				}
 			}
@@ -779,19 +698,12 @@ func (s *BattleScene) step(dt float64) Scene {
 					allFinished = false
 				}
 
-				s.drawPlayerEXPF[i] += float64(s.drawPlayerMaxEXP[i]) * 0.3 * dt
-				if s.drawPlayerEXPF[i] > float64(targetEXP) {
-					s.drawPlayerEXPF[i] = float64(targetEXP)
-				}
+				s.drawPlayerEXPF[i] = min(s.drawPlayerEXPF[i]+float64(s.drawPlayerMaxEXP[i])*0.3*dt, float64(targetEXP))
 				s.drawPlayerEXP[i] = int(s.drawPlayerEXPF[i])
 
-				if s.drawPlayerEXP[i] >= targetEXP {
-					s.drawPlayerEXP[i] = targetEXP
-					s.drawPlayerEXPF[i] = float64(targetEXP)
-					if s.drawPlayerLv[i] < s.game.PlayerLv[i] {
-						s.levelUpPauseTimer[i] = levelUpPauseDuration
-						allFinished = false
-					}
+				if s.drawPlayerEXP[i] >= targetEXP && s.drawPlayerLv[i] < s.game.PlayerLv[i] {
+					s.levelUpPauseTimer[i] = levelUpPauseDuration
+					allFinished = false
 				}
 			}
 			if allFinished {
@@ -853,19 +765,9 @@ func (s *BattleScene) updateEnemyDeath(dt float64) {
 		p := &s.deathParticles[i]
 		p.Vx += (rand.Float64()*40 - 20) * dt
 		p.Vy += (rand.Float64()*40 - 20) * dt
-		maxSpeed := 30.0
-		if p.Vx > maxSpeed {
-			p.Vx = maxSpeed
-		}
-		if p.Vx < -maxSpeed {
-			p.Vx = -maxSpeed
-		}
-		if p.Vy > maxSpeed {
-			p.Vy = maxSpeed
-		}
-		if p.Vy < -maxSpeed {
-			p.Vy = -maxSpeed
-		}
+		const maxSpeed = 30.0
+		p.Vx = min(max(p.Vx, -maxSpeed), maxSpeed)
+		p.Vy = min(max(p.Vy, -maxSpeed), maxSpeed)
 		p.X += p.Vx * dt
 		p.Y += p.Vy * dt
 		p.Life -= dt / 1.8
@@ -876,26 +778,22 @@ func (s *BattleScene) updateEnemyDeath(dt float64) {
 	s.deathParticles = alive
 }
 
+// inCommandPose は、味方iが前に出る姿(行動を選んでいるか、回復・補助の技を使っている)か。
+func (s *BattleScene) inCommandPose(i int) bool {
+	pose := s.playerPose[i]
+	return pose == poseReady || pose == poseReadyGlow || pose == poseHealCast
+}
+
 func (s *BattleScene) updateAllPoses(dt float64) {
 	for i := range partySize {
-		if s.evadeOffsetX[i] > 0 {
-			s.evadeOffsetX[i] -= evadeDodgeReturnSpeed * dt
-			if s.evadeOffsetX[i] < 0 {
-				s.evadeOffsetX[i] = 0
-			}
-		}
+		s.evadeOffsetX[i] = max(s.evadeOffsetX[i]-evadeDodgeReturnSpeed*dt, 0)
 
 		if s.playerPose[i] == poseHealCast && i != s.healingCaster {
-			s.playerPose[i] = poseIdle
-			s.playerAnimTimer[i] = 0
-			s.healingAnimTimer[i] = 0
+			s.startPose(i, poseIdle)
 		}
 		s.playerAnimTimer[i] += dt
 		if s.game.PlayerHP[i] <= 0 {
-			if s.playerPose[i] != poseDead {
-				s.playerPose[i] = poseDead
-				s.playerAnimTimer[i] = 0
-			}
+			s.setPose(i, poseDead)
 			continue
 		}
 		if s.waitCancelHold[i] > 0 {
@@ -907,14 +805,9 @@ func (s *BattleScene) updateAllPoses(dt float64) {
 			continue
 		}
 
-		if s.hitStopTimer > 0 {
-			continue
-		}
-
 		if s.playerPose[i] == poseDamage {
 			if s.playerAnimTimer[i] >= hitFlashDuration {
-				s.playerPose[i] = poseIdle
-				s.playerAnimTimer[i] = 0
+				s.startPose(i, poseIdle)
 			}
 			continue
 		}
@@ -922,72 +815,46 @@ func (s *BattleScene) updateAllPoses(dt float64) {
 		if s.recvTimer[i] > 0 {
 			s.recvTimer[i] -= dt
 			if s.recvTimer[i] > 0 {
-				if s.playerPose[i] != poseRecv {
-					s.playerPose[i] = poseRecv
-					s.playerAnimTimer[i] = 0
-				}
+				s.setPose(i, poseRecv)
 				continue
 			}
 			s.recvTimer[i] = 0
-			s.playerPose[i] = poseIdle
-			s.playerAnimTimer[i] = 0
+			s.startPose(i, poseIdle)
 		}
 
 		if s.battlePhase == phaseBattleEnd {
-			if s.isWon && s.resultSubPhase >= resSubWinWait && s.playerPose[i] != poseIdle {
-				s.playerPose[i] = poseIdle
-				s.playerAnimTimer[i] = 0
+			if s.isWon && s.resultSubPhase >= resSubWinWait {
+				s.setPose(i, poseIdle)
 			}
 			continue
 		}
 
-		if s.playerPose[i] != poseReady && s.playerPose[i] != poseReadyGlow && s.playerPose[i] != poseHealCast && s.readySlideX[i] < -0.5 {
-			if s.playerPose[i] != poseIdle {
-				s.playerPose[i] = poseIdle
-				s.playerAnimTimer[i] = 0
-			}
+		if !s.inCommandPose(i) && s.readySlideX[i] < -0.5 {
+			s.setPose(i, poseIdle)
 			continue
 		}
 
-		if s.waitingActor == i &&
-			(s.battlePhase == phasePlayerMenu ||
-				s.battlePhase == phaseSkillMenu ||
-				s.battlePhase == phaseTargetSelect ||
-				s.battlePhase == phaseHealSelect ||
-				s.battlePhase == phaseItemMenu ||
-				s.battlePhase == phaseItemTarget) {
-
+		if s.waitingActor == i && s.choosingAction() {
 			isSkillSelecting := s.battlePhase == phaseSkillMenu || s.battlePhase == phaseHealSelect ||
 				(s.battlePhase == phaseTargetSelect && s.pendingSkill >= 1)
-
 			if isSkillSelecting {
-				lv := min(max(s.skillLevelCursors[i][s.skillIndex], 1), 3)
-				s.skillGlowLevel = lv
-				if s.playerPose[i] != poseReadyGlow {
-					s.playerPose[i] = poseReadyGlow
-					s.playerAnimTimer[i] = 0
-				}
-			} else if s.playerPose[i] != poseReady {
-				s.playerPose[i] = poseReady
-				s.playerAnimTimer[i] = 0
+				s.skillGlowLevel = min(max(s.skillLevelCursors[i][s.skillIndex], 1), MaxSkillLevel)
+				s.setPose(i, poseReadyGlow)
+			} else {
+				s.setPose(i, poseReady)
 			}
 			continue
 		}
 
 		if s.playerPose[i] == poseHealCast {
-			if i == s.healingCaster && s.healingAnimTimer[i] > 0 {
-				s.healingAnimTimer[i] -= dt
-				if s.healingAnimTimer[i] <= 0 {
-					s.healingAnimTimer[i] = 0
-					s.endCast(i)
-				}
+			s.healingAnimTimer[i] -= dt
+			if s.healingAnimTimer[i] <= 0 {
+				s.healingCaster = -1
+				s.startPose(i, poseIdle)
 			}
 			continue
 		}
 
-		if s.playerPose[i] != poseIdle {
-			s.playerPose[i] = poseIdle
-			s.playerAnimTimer[i] = 0
-		}
+		s.setPose(i, poseIdle)
 	}
 }

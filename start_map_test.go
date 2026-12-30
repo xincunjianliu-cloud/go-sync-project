@@ -16,15 +16,13 @@ const startMapGoPath = "start_map_generated.go"
 // go run ./tools/update(または UPDATE_TILED_PROJECT=1 でこのテスト)で作り直す。
 func TestStartMapUpToDate(t *testing.T) {
 	var starts []string
-	for _, mapPath := range allMapFiles(t) {
+	for _, mapPath := range mapFilePaths() {
 		tmap, err := loadTiledMap(mapPath)
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, p := range tmap.Properties {
-			if b, _ := propBool(p.Value); b && strings.EqualFold(p.Name, "startmap") {
-				starts = append(starts, mapPath)
-			}
+		if hasFlag(tmap.Properties, "startmap") {
+			starts = append(starts, mapPath)
 		}
 	}
 	if len(starts) != 1 {

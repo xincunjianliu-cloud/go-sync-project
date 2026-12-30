@@ -130,14 +130,7 @@ var partySkillSoundCues = [partySize]map[string][]SkillSoundCue{
 }
 
 func skillSoundCuesFor(charIdx, skillIdx int) []SkillSoundCue {
-	if charIdx < 0 || charIdx >= partySize {
-		return nil
-	}
-	skills := characterSkillSets[charIdx]
-	if skillIdx < 0 || skillIdx >= len(skills) {
-		return nil
-	}
-	return partySkillSoundCues[charIdx][skills[skillIdx].Name]
+	return partySkillSoundCues[charIdx][characterSkillSets[charIdx][skillIdx].Name]
 }
 
 func (s *BattleScene) startSkillSE(charIdx, skillIdx int) {
@@ -154,22 +147,13 @@ func (s *BattleScene) restartSkillSE() {
 }
 
 func (s *BattleScene) updateSkillSE(dt float64) {
-	if len(s.skillSECues) == 0 {
-		return
-	}
-	s.skillSEElapsed += max(dt, 0)
-	frame := 1 + int(s.skillSEElapsed/battleActionFrameDur)
-	s.playSkillSECues(frame)
+	s.skillSEElapsed += dt
+	s.playSkillSECues(1 + int(s.skillSEElapsed/battleActionFrameDur))
 }
 
 func (s *BattleScene) playSkillSECues(frame int) {
 	for len(s.skillSECues) > 0 && s.skillSECues[0].Frame <= frame {
-		if s.game.Audio != nil {
-			s.game.Audio.PlaySEByKey(s.skillSECues[0].Key)
-		}
+		s.game.Audio.PlaySEByKey(s.skillSECues[0].Key)
 		s.skillSECues = s.skillSECues[1:]
-	}
-	if len(s.skillSECues) == 0 {
-		s.skillSEElapsed = 0
 	}
 }

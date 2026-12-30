@@ -1,14 +1,9 @@
 package main
 
 import (
-	"fmt"
-	"image/color"
 	"math"
 
 	"github.com/hajimehoshi/ebiten/v2"
-	"github.com/hajimehoshi/ebiten/v2/text/v2"
-
-	"my-rpg/internal/statsheet"
 )
 
 // statIconOrder is the fixed left-to-right order the per-stat icons are drawn
@@ -17,21 +12,70 @@ var statIconOrder = [statKindCount]StatKind{StatAtk, StatMat, StatDef, StatMdf}
 
 // drawPartyStatIcons draws party member i's icons to the right of their name.
 func (s *BattleScene) drawPartyStatIcons(screen *ebiten.Image, i int, x, y, alpha float64) {
-	s.drawStatIcons(screen, statNet(s.PlayerBuffs[i], s.PlayerDebuffs[i]), x, y+statIconOffsetY, alpha)
+	s.drawHudIcons(screen, s.statIcons(s.PlayerBuffs[i], s.PlayerDebuffs[i]), x, y+statIconOffsetY, alpha)
 }
 
 // statNet is how much each stat is raised (+) or lowered (-) in percent.
 // A stat with both a buff and a debuff counts the difference.
-func statNet(buffs []Buff, debuffs []Debuff) (net [statKindCount]int) {
-	for st := range statKindCount {
-		net[st] = BuffPercent(buffs, st) - DebuffPercent(debuffs, st)
+func statNet(buffs []Buff, debuffs []Debuff) [statKindCount]int {
+	return statNetAfter(buffs, debuffs, 0)
+}
+
+// statNetAfter は、戦闘の時間が seconds 秒進んだときの statNet。それまでに切れる
+// ものを除いて数える。かばうの Buff は秒数を持たないので、除かない。
+func statNetAfter(buffs []Buff, debuffs []Debuff, seconds float64) (net [statKindCount]int) {
+	var up, down [statKindCount]int
+	for _, b := range buffs {
+		if b.Seconds <= 0 || b.Seconds > seconds {
+			up[b.Type] = max(up[b.Type], b.Percent)
+		}
+	}
+	for _, d := range debuffs {
+		if d.Seconds <= 0 || d.Seconds > seconds {
+			down[d.Type] = max(down[d.Type], d.Percent)
+		}
+	}
+	for st := range net {
+		net[st] = up[st] - down[st]
 	}
 	return net
 }
 
-// drawStatIcons draws one icon per changed stat, packed left-to-right from
-// (x, y): blue up for a raised stat, red down for a lowered one.
-func (s *BattleScene) drawStatIcons(screen *ebiten.Image, net [statKindCount]int, x, y, alpha float64) {
+// statEnding は、アイコンの出ている上げ下げのうち、もうすぐ(statEndingSeconds 秒
+// 以内に)切れるか弱まるもの。もっと強くなるだけのものは入れない。
+func statEnding(buffs []Buff, debuffs []Debuff) (ending [statKindCount]bool) {
+	now, later := statNet(buffs, debuffs), statNetAfter(buffs, debuffs, statEndingSeconds)
+	for st := range ending {
+		ending[st] = now[st] > 0 && later[st] < now[st] || now[st] < 0 && later[st] > now[st]
+	}
+	return ending
+}
+
+const (
+	// statEndingSeconds は、切れる何秒前からアイコンを点滅させるか。
+	statEndingSeconds = 5.0
+	// statBlinkPeriod は点滅1回の秒数、statBlinkMinAlpha はいちばん薄いときの濃さ。
+	statBlinkPeriod   = 0.8
+	statBlinkMinAlpha = 0.15
+)
+
+// statBlinkAlpha は、点滅しているアイコンの、時刻 t での濃さ。
+func statBlinkAlpha(t float64) float64 {
+	wave := (1 + math.Cos(2*math.Pi*t/statBlinkPeriod)) / 2
+	return statBlinkMinAlpha + (1-statBlinkMinAlpha)*wave
+}
+
+// hudIcon は並べて描くアイコン1つ。ending なら点滅させる。
+type hudIcon struct {
+	img    *ebiten.Image
+	ending bool
+}
+
+// statIcons is one icon per changed stat: blue up for a raised stat, red down
+// for a lowered one.
+func (s *BattleScene) statIcons(buffs []Buff, debuffs []Debuff) []hudIcon {
+	var icons []hudIcon
+	net, ending := statNet(buffs, debuffs), statEnding(buffs, debuffs)
 	for _, stat := range statIconOrder {
 		if net[stat] == 0 {
 			continue
@@ -40,113 +84,46 @@ func (s *BattleScene) drawStatIcons(screen *ebiten.Image, net [statKindCount]int
 		if net[stat] > 0 {
 			img = s.game.StatIconUpImgs[stat]
 		}
-		scale := statIconH / float64(img.Bounds().Dy())
-		op := &ebiten.DrawImageOptions{Filter: ebiten.FilterLinear}
-		op.GeoM.Scale(scale, scale)
+		icons = append(icons, hudIcon{img, ending[stat]})
+	}
+	return icons
+}
+
+// drawHudIcons draws icons left-to-right from (x, y). An icon about
+// to run out blinks, also while the timeline stands still for a command: that
+// is when the player decides whether to use the skill again.
+func (s *BattleScene) drawHudIcons(screen *ebiten.Image, icons []hudIcon, x, y, alpha float64) {
+	for _, icon := range icons {
+		op := &ebiten.DrawImageOptions{}
 		op.GeoM.Translate(x, y)
-		op.ColorScale.ScaleAlpha(float32(alpha))
-		screen.DrawImage(img, op)
-		x += float64(img.Bounds().Dx())*scale + statIconGapX
+		a := alpha
+		if icon.ending {
+			a *= statBlinkAlpha(s.gaugeColorAnimTimer)
+		}
+		op.ColorScale.ScaleAlpha(float32(a))
+		screen.DrawImage(icon.img, op)
+		x += statIconW
 	}
 }
 
-// statIconW は、アイコン1つを描く幅(絵は24×25px)。
-const statIconW = 24.0*statIconH/25.0 + statIconGapX
+// enemyStatIconGap は、敵の絵の見えている部分の下端とアイコンのあいだ。
+const enemyStatIconGap = 2.0
 
-// enemyStatIconGap は、敵の絵の見えている部分とアイコンのあいだ。
-const enemyStatIconGap = 4.0
-
-// enemyStatIconPos は、敵のアイコンの列の左上。敵は左右交互に並ぶので、となりの
-// 敵にかからない外側(右の列は右、左の列は左)に、見えている部分の上端に
-// そろえて置く。頭の上は、みやぶるのHPと弱点が使う。背の低い敵では、横の
-// 真ん中に出る選ぶ手(drawTargetSelectUI)にかからない高さまで上げる。
+// enemyStatIconPos は、敵のアイコンの列の左上。敵の見えている部分のすぐ下に、
+// 左右の真ん中をそろえて置く。
 func (s *BattleScene) enemyStatIconPos(slot, count int) (x, y float64) {
-	ex, ey, _, _ := s.enemyDrawRect(slot)
-	ink := enemyInkBounds(s.enemies[slot].Image)
-	handTop := float64(ink.Min.Y+ink.Max.Y)/2 - battleTargetCursorHeight/2
-	y = ey + min(float64(ink.Min.Y), handTop-statIconH)
-	if slot%2 == 1 {
-		return ex + float64(ink.Min.X) - enemyStatIconGap - float64(count)*statIconW, y
-	}
-	return ex + float64(ink.Max.X) + enemyStatIconGap, y
+	ink := s.enemyInkRect(slot)
+	return ink.x + ink.w/2 - float64(count)*statIconW/2, ink.y + ink.h + enemyStatIconGap
 }
 
 // drawEnemyStatIcons は、敵にかかっている能力の上げ下げを、味方と同じ
-// アイコンで敵の横に出す。
+// アイコンで敵の足元の下に出す。
 func (s *BattleScene) drawEnemyStatIcons(screen *ebiten.Image, slot int) {
-	net := statNet(s.enemies[slot].Buffs, s.enemies[slot].Debuffs)
-	count := 0
-	for _, v := range net {
-		if v != 0 {
-			count++
-		}
-	}
-	if count == 0 {
+	e := &s.enemies[slot]
+	icons := s.statIcons(e.Buffs, e.Debuffs)
+	if len(icons) == 0 {
 		return
 	}
-	x, y := s.enemyStatIconPos(slot, count)
-	s.drawStatIcons(screen, net, x+s.shakeX, y+s.shakeY, 1)
-}
-
-// partyStatusLabel は、味方の横に出す状態1つ。
-type partyStatusLabel struct {
-	text string
-	bad  bool // 敵にかけられた困る状態
-}
-
-// partyStatusLabels は、味方iにかかっている、アイコンの無い状態。残りの秒数か
-// 回数を付ける。
-func (s *BattleScene) partyStatusLabels(i int) []partyStatusLabel {
-	if s.game.PlayerHP[i] <= 0 {
-		return nil
-	}
-	var out []partyStatusLabel
-	if t := s.sealTimer[i]; t > 0 {
-		label := "金縛り"
-		if t <= statsheet.UntilBattleEnd/2 { // 戦闘が終わるまで続くものは、残りを出さない
-			label = fmt.Sprintf("金縛り %d秒", int(math.Ceil(t)))
-		}
-		out = append(out, partyStatusLabel{label, true})
-	}
-	if t := s.counterTimer[i]; t > 0 {
-		out = append(out, partyStatusLabel{fmt.Sprintf("カウンター %d秒", int(math.Ceil(t))), false})
-	}
-	if n := s.coverCount[i]; n > 0 {
-		out = append(out, partyStatusLabel{fmt.Sprintf("かばう %d回", n), false})
-	}
-	if n := s.guardCount[i]; n > 0 {
-		out = append(out, partyStatusLabel{fmt.Sprintf("守りの祈り %d回", n), false})
-	}
-	return out
-}
-
-const (
-	partyStatusFontSize = 15.0
-	partyStatusLineH    = 17.0
-	// partyStatusGapX は、味方の枠の左端と状態の文字の右端のあいだ。味方を選ぶ
-	// 手(drawAllyTargetCursor)が入る幅を空ける。
-	partyStatusGapX = 15.0
-)
-
-// partyStatusColorBad は、困る状態(金縛り)の文字の色。
-var partyStatusColorBad = color.RGBA{255, 140, 140, 255}
-
-// drawPartyStatusLabels は、味方の左横に状態を右ぞろえで縦に並べる。枠の
-// 真ん中の高さにそろえる。
-func (s *BattleScene) drawPartyStatusLabels(screen *ebiten.Image) {
-	face := s.game.FontFace(partyStatusFontSize)
-	for i := range partySize {
-		labels := s.partyStatusLabels(i)
-		x := s.partyScreenX[i] - partyStatusGapX + s.shakeX
-		y := s.partyScreenY[i] + spriteFrameH/2 - float64(len(labels))*partyStatusLineH/2 + s.shakeY
-		for _, l := range labels {
-			clr := uiColorText
-			if l.bad {
-				clr = partyStatusColorBad
-			}
-			glyphs := text.AppendGlyphs(nil, l.text, face, &text.LayoutOptions{PrimaryAlign: text.AlignEnd})
-			drawOutlinedGlyphs(screen, glyphs, x, y, 1, clr, color.Black)
-			y += partyStatusLineH
-		}
-	}
+	x, y := s.enemyStatIconPos(slot, len(icons))
+	s.drawHudIcons(screen, icons, x+s.shakeX, y+s.shakeY, 1)
 }

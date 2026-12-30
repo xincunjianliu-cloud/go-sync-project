@@ -10,7 +10,7 @@ func TestEventCompletionAndLoadedProgressAdvanceObjective(t *testing.T) {
 		{ID: "second", SeenKey: "event-second"},
 	}
 
-	g := &Game{}
+	g := &Game{SeenEvents: map[string]bool{}}
 	g.UpdateObjective()
 	if g.CurrentObjectiveID != "first" {
 		t.Fatalf("initial objective = %q, want first", g.CurrentObjectiveID)

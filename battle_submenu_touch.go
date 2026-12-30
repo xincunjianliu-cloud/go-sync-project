@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"image"
 	"image/color"
 	"math"
 	"slices"
@@ -46,18 +47,15 @@ const (
 	// マスの左上を (0, 0) とした配置座標。
 	// スキル・アイテムの1マスは2段で、上の段に名前、下の段にMP(名前の下)と
 	// アイテムの個数(右)を置く。スキルのLvの切り替えは右の縦の真ん中。
-	battleSubTextLocalX   = 14.0 // マスの左端から名前・MPの左端まで
-	battleSubUpperLineY   = 24.0 // マスの上端から、上の段の文字の真ん中まで
-	battleSubLowerLineY   = 59.0 // マスの上端から、下の段の文字の真ん中まで
-	battleSubItemCountGap = 2.0  // 戦闘後の獲得アイテムで、名前と個数の間
+	battleSubTextLocalX = 14.0 // マスの左端から名前・MPの左端まで
+	battleSubUpperLineY = 24.0 // マスの上端から、上の段の文字の真ん中まで
+	battleSubLowerLineY = 59.0 // マスの上端から、下の段の文字の真ん中まで
 	// battleRowCountRightInset は、箱の右端からアイテムの個数の右端まで。
 	battleRowCountRightInset = 10.0 // 名前の左の余白(battleSubTextLocalX-battleCellInset)とそろえる
 	// battleListFontSize はスキル・アイテムの名前の文字の大きさ。
 	// アイテムのいちばん長い名前(10文字)が箱に入る大きさ。
 	battleListFontSize         = 24.0
-	battleSubItemFontSize      = battleListFontSize
 	battleSubItemCountFontSize = 22.0
-	battleSubSkillFontSize     = battleListFontSize
 
 	// マスの右には、縦の真ん中に使うレベル「Lv2」を書き、選んでいるスキルが強化
 	// してあれば、その上に▲(レベルを上げる)、下に▼(下げる)を置く。押すとレベルが
@@ -76,12 +74,6 @@ const (
 	battleSkillLvTapLeft   = 38.0 // 数字の真ん中から、押せる範囲の左端まで
 
 	battleSubMPFontSize = 20.0
-
-	// battleSkillPanelScale enlarges the skill submenu in the skill-upgrade
-	// tutorial's mockup only - see drawSkillSubMenuEnlarged
-	// (battle_draw_hud.go). The level text is already large, so the mockup
-	// draws it at normal size.
-	battleSkillPanelScale = 1.0
 )
 
 func skillLvText(lv int) string {
@@ -178,39 +170,33 @@ func (g battleGrid) indexAt(count int, offset float64, p touchPoint) (int, bool)
 	return i, true
 }
 
-// scrollBar は、スクロールバーの位置。段が全部見えていればok=false。
-// バーは枠の右端で、見えている段の上端から下端まで。
-func (g battleGrid) scrollBar(count int, offset float64) (barX, trackY, trackHeight, thumbY, thumbH float64, ok bool) {
-	lines, visible := g.lines(count), g.visibleLines(count)
-	if lines <= visible || !g.sideCol {
-		return 0, 0, 0, 0, 0, false
+// scrollBar は、枠の右端に置くスクロールバー。段が全部見えていれば空。
+func (g battleGrid) scrollBar(count int) scrollBar {
+	if !g.sideCol || !g.scrolls(count) {
+		return scrollBar{}
 	}
-	p, vp := g.panel(), g.viewport(count)
-	trackY = vp.y
-	trackHeight = vp.h
-	barX = p.x + p.w - scrollBarTrackWidth
-	thumbH = min(trackHeight, max(24.0, trackHeight*(float64(visible)/float64(lines))))
-	thumbY = scrollBarThumbY(trackY, trackHeight, thumbH, offset, float64(lines-visible))
-	return barX, trackY, trackHeight, thumbY, thumbH, true
+	vp := g.viewport(count)
+	return newScrollBar(g.x+g.w-scrollBarW, vp.y, vp.h, float64(g.maxLines)/float64(g.lines(count)))
 }
 
-// scrollArea は、count個の一覧をvでスクロールさせるときの操作範囲。
+// maxScroll は、一番下まで動かしたときのスクロールの位置。
+func (g battleGrid) maxScroll(count int) float64 {
+	return float64(g.lines(count) - g.visibleLines(count))
+}
+
+// scrollArea は、count個の一覧をスクロールさせるときの操作範囲。
 // ホイールはスクロールバーの列の上でも効く。
-func (g battleGrid) scrollArea(v *scrollView, count int) scrollArea {
+func (g battleGrid) scrollArea(count int) scrollArea {
 	viewport := g.viewport(count)
 	wheel := viewport
 	wheel.w = g.w
-	area := scrollArea{
-		maxOffset: float64(g.lines(count) - g.visibleLines(count)),
+	return scrollArea{
+		maxOffset: g.maxScroll(count),
 		unitPx:    g.rowH,
 		wheel:     wheel,
 		drag:      viewport,
+		bar:       g.scrollBar(count),
 	}
-	if barX, trackY, trackHeight, _, thumbH, ok := g.scrollBar(count, v.offset); ok {
-		area.bar = scrollBarHitbox(barX, trackY, scrollBarCursorWidth, trackHeight, itemScrollBarTouchPadX)
-		area.thumbH = thumbH
-	}
-	return area
 }
 
 // showIndex は、i番目のマスの段が全部見える所までスクロールさせる。
@@ -270,10 +256,7 @@ func (g battleGrid) draw(screen *ebiten.Image, count int, offset float64, drawCe
 	for i := first; i < last; i++ {
 		drawCell(dst, i, g.cellAt(count, i, offset))
 	}
-	if barX, trackY, trackHeight, thumbY, thumbH, ok := g.scrollBar(count, offset); ok {
-		fillRect(screen, barX, trackY, scrollBarTrackWidth, trackHeight, scrollBarTrackColor)
-		fillRect(screen, barX, thumbY, scrollBarCursorWidth, thumbH, scrollBarCursorColor)
-	}
+	g.scrollBar(count).draw(screen, offset, g.maxScroll(count), 1)
 }
 
 // battleListNamePoint は、マスcellに書く名前(スキル・アイテム共通)の
@@ -285,14 +268,6 @@ func battleListNamePoint(cell tapRect) (x, y float64) {
 // battleRowCountRight は、マスcellの右下に置くアイテムの個数の右端。
 func battleRowCountRight(cell tapRect) float64 {
 	return cell.x + cell.w - battleCellInset - battleRowCountRightInset
-}
-
-// battleSkillPanelPivot is the point drawSkillSubMenuEnlarged scales the panel
-// around: its right edge, paired with the panel's vertical center, so a
-// scaled panel only grows left and up/down, never past the screen edge.
-func (s *BattleScene) battleSkillPanelPivot() (px, py float64) {
-	r := battleSubWindowRect()
-	return r.x + r.w, r.y + r.h/2
 }
 
 // isTapOutsideBattleSubWindow は、スキル・アイテムの窓の外(下のコマンドの
@@ -341,13 +316,7 @@ func (s *BattleScene) updateSubWindowCommandTap(openCmd int) bool {
 
 // battleSkillRowCount は、スキルの一覧のマスの数(覚えているスキルの数)。
 func (s *BattleScene) battleSkillRowCount(p int) int {
-	n := 0
-	for i := range s.game.CharacterSkills(p) {
-		if s.game.IsSkillUnlocked(p, i) {
-			n++
-		}
-	}
-	return n
+	return s.game.SkillDisplayRow(p, len(s.game.CharacterSkills(p)))
 }
 
 // skillLevelSpinner は、row番目のマス(スクロールした位置)のLvの切り替えの、
@@ -380,14 +349,9 @@ func drawSkillLevelArrow(dst *ebiten.Image, cx, cy float64, up bool, col color.C
 	fillTriPath(dst, col, [][2]float64{{cx, tip}, {cx + hw, base}, {cx - hw, base}})
 }
 
-// skillCurrentLevel は味方pのi番目のスキルの、強化してあるレベル(1以上)。
-func (s *BattleScene) skillCurrentLevel(p, i int, skills []SkillDef) int {
-	return min(max(s.game.PlayerSkillLv[p][i], 1), len(skills[i].Levels))
-}
-
 // setSkillLevelCursor は、選んでいるスキルを使うレベルをlvにする(変わったら音を出す)。
 func (s *BattleScene) setSkillLevelCursor(p, lv int) {
-	if s.skillLevelCursors[p][s.skillIndex] == lv {
+	if max(s.skillLevelCursors[p][s.skillIndex], 1) == lv {
 		return
 	}
 	s.skillLevelCursors[p][s.skillIndex] = lv
@@ -395,22 +359,28 @@ func (s *BattleScene) setSkillLevelCursor(p, lv int) {
 }
 
 // skillLevelCursor は、味方pのi番目のスキルを使うレベル(1〜強化してあるレベル)。
-func (s *BattleScene) skillLevelCursor(p, i int, skills []SkillDef) int {
-	return min(max(s.skillLevelCursors[p][i], 1), s.skillCurrentLevel(p, i, skills))
+func (s *BattleScene) skillLevelCursor(p, i int) int {
+	return min(max(s.skillLevelCursors[p][i], 1), s.game.skillLevel(p, i))
+}
+
+// selectedSkillData は、一覧で選んでいるスキルの、使うレベルのデータ。
+func (s *BattleScene) selectedSkillData() SkillLevelData {
+	p := s.waitingActor
+	return s.game.CharacterSkills(p)[s.skillIndex].Levels[s.skillLevelCursor(p, s.skillIndex)-1]
 }
 
 // skillLevelTapped は、一覧の上で押して離した点ptが、選んでいるスキルのLvの
 // ▲・▼なら、1つ上げた・下げたレベル(端ではそのまま)。選んでいないスキルには
 // ▲・▼が無いので、同じ所を押してもふつうにマスを押したことになる。
-func (s *BattleScene) skillLevelTapped(p int, skills []SkillDef, pt touchPoint) (lv int, ok bool) {
+func (s *BattleScene) skillLevelTapped(p int, pt touchPoint) (lv int, ok bool) {
 	if !battleSubGrid.viewport(s.battleSkillRowCount(p)).contains(pt) {
 		return 0, false
 	}
-	curLv := s.skillCurrentLevel(p, s.skillIndex, skills)
+	curLv := s.game.skillLevel(p, s.skillIndex)
 	if curLv <= 1 {
 		return 0, false
 	}
-	lv = s.skillLevelCursor(p, s.skillIndex, skills)
+	lv = s.skillLevelCursor(p, s.skillIndex)
 	_, _, up, down := s.skillLevelSpinner(s.game.SkillDisplayRow(p, s.skillIndex))
 	switch {
 	case up.contains(pt):
@@ -470,23 +440,14 @@ func (s *BattleScene) allTargetRowRect() tapRect {
 // so they always render identically. showKey: 1人と全体をキーで切り替えられる
 // とき(PCなら文字の左に→キーを出す)。
 func (s *BattleScene) drawAllTargetBox(screen *ebiten.Image, r tapRect, selected, showKey bool) {
-	col := uiColorText
-	boxFillCol := color.RGBA{45, 45, 55, 200}
-	if selected {
-		col = uiColorSelect
-		boxFillCol = color.RGBA{41, 58, 94, 220}
-	}
-
-	fillRect(screen, r.x, r.y, r.w, r.h, boxFillCol)
+	drawUIBox(screen, r, selected)
 
 	face := s.game.FontFace(allTargetLabelFontSize)
 	centerY := r.y + r.h/2
 	// 中身(→キーと「全体」)は、まとまりで箱の真ん中に置く(TestAllTargetBoxContentsFit)。
-	drawAllTargetCenteredContents(screen, s.game, r, centerY, allTargetLabelFontSize, col, showKey)
+	drawAllTargetCenteredContents(screen, s.game, r, centerY, allTargetLabelFontSize, keyHintColor(selected, true), showKey)
 
 	if selected {
-		strokeRectInside(screen, r, 2, col)
-
 		// 手は箱の左の外に、指先を箱の左端に向けて出す。
 		arrowY := centerY - textInkCenterY("▶", face)
 		drawSelectCursorAligned(screen, face, r.x-allTargetHandGapX, arrowY, uiColorSelect, text.AlignEnd, text.AlignStart)
@@ -497,63 +458,43 @@ func (s *BattleScene) drawAllTargetRow(screen *ebiten.Image, selected, showKey b
 	s.drawAllTargetBox(screen, s.allTargetRowRect(), selected, showKey)
 }
 
-func partyPortraitHitOrder() [partySize]int {
-	var order [partySize]int
-	for i := range partySize {
-		order[i] = partySize - 1 - i
-	}
-	return order
-}
-
-// partyPortraitRowSpan scans frame-local row ly of party member i's current
-// sprite frame (in sheet pixels, before battleSpriteScale) and returns the
-// leftmost/rightmost frame-local X holding a non-transparent pixel. ok is
-// false if the row has no visible pixels.
-func (s *BattleScene) partyPortraitRowSpan(i, ly int) (minX, maxX int, ok bool) {
-	spriteSheet, srcRect, srcOk := s.partySpriteSrcRect(i)
-	if !srcOk || ly < 0 || ly >= battleSpriteCellH {
-		return 0, 0, false
-	}
-	minX, maxX = -1, -1
-	for x := range battleSpriteCellW {
-		_, _, _, a := spriteSheet.At(srcRect.Min.X+x, srcRect.Min.Y+ly).RGBA()
-		if a > 0 {
-			if minX == -1 {
-				minX = x
-			}
-			maxX = x
-		}
-	}
-	return minX, maxX, minX != -1
-}
-
-// partyPortraitPixelHit reports whether tap point p lands within party member
-// i's visible silhouette on its currently displayed sprite frame. This is
-// used (ahead of the padded bounding-box test) so that overlapping portraits
-// in the diagonal party layout resolve to whichever character's visible art
-// was actually tapped, not just whichever bounding box happens to be on top.
+// silhouetteHit reports whether tap point p lands within the visible
+// silhouette of the part src of img, drawn at scale with its top-left corner
+// at (x, y).
 //
 // Rather than requiring the exact tapped pixel to be opaque, it checks
 // whether the tap falls between the leftmost and rightmost drawn pixels on
 // that row. This keeps clicks working in small internal gaps in the art
 // (e.g. the transparent space between a character's legs) while still
 // excluding the empty margin outside the actual silhouette.
+func silhouetteHit(img *ebiten.Image, src image.Rectangle, x, y, scale float64, p touchPoint) bool {
+	pt := image.Pt(int(math.Floor((p.x-x)/scale)), int(math.Floor((p.y-y)/scale))).Add(src.Min)
+	if !pt.In(src) {
+		return false
+	}
+	inked := func(fromX, toX int) bool {
+		for px := fromX; px < toX; px++ {
+			if _, _, _, a := img.At(px, pt.Y).RGBA(); a > 0 {
+				return true
+			}
+		}
+		return false
+	}
+	return inked(src.Min.X, pt.X+1) && inked(pt.X, src.Max.X)
+}
+
+// partyPortraitPixelHit reports whether tap point p lands on party member i's
+// currently displayed sprite frame (see silhouetteHit). This is used (ahead of
+// the padded bounding-box test) so that overlapping portraits in the diagonal
+// party layout resolve to whichever character's visible art was actually
+// tapped, not just whichever bounding box happens to be on top.
 func (s *BattleScene) partyPortraitPixelHit(i int, p touchPoint) bool {
-	originX, originY := s.partySpriteOrigin(i)
-	fx := (p.x - originX) / battleSpriteScale
-	fy := (p.y - originY) / battleSpriteScale
-	if fx < 0 || fy < 0 {
-		return false
-	}
-	lx, ly := int(fx), int(fy)
-	if lx >= battleSpriteCellW || ly >= battleSpriteCellH {
-		return false
-	}
-	minX, maxX, ok := s.partyPortraitRowSpan(i, ly)
+	spriteSheet, srcRect, ok := s.partySpriteSrcRect(i)
 	if !ok {
 		return false
 	}
-	return lx >= minX && lx <= maxX
+	x, y := s.partySpriteOrigin(i)
+	return silhouetteHit(spriteSheet, srcRect, x, y, battleSpriteScale, p)
 }
 
 // hitTestPartyTargets resolves a tap/click against the party portraits. It
@@ -563,30 +504,29 @@ func (s *BattleScene) partyPortraitPixelHit(i int, p touchPoint) bool {
 // boxes for forgiving taps in the empty margin around a sprite; a mouse
 // cursor is precise enough that clicks only register on the drawn art.
 func (s *BattleScene) hitTestPartyTargets(allowAll bool) (int, bool) {
-	order := partyPortraitHitOrder()
 	touches, mouse := justPressedTouchAndMousePoints()
 
 	for _, p := range touches {
-		if i, ok := s.hitTestPartyTargetPoint(p, order, true, allowAll); ok {
+		if i, ok := s.hitTestPartyTargetPoint(p, true, allowAll); ok {
 			return i, true
 		}
 	}
 	for _, p := range mouse {
-		if i, ok := s.hitTestPartyTargetPoint(p, order, false, allowAll); ok {
+		if i, ok := s.hitTestPartyTargetPoint(p, false, allowAll); ok {
 			return i, true
 		}
 	}
 	return -1, false
 }
 
-func (s *BattleScene) hitTestPartyTargetPoint(p touchPoint, order [partySize]int, allowPadded, allowAll bool) (int, bool) {
-	for _, i := range order {
+func (s *BattleScene) hitTestPartyTargetPoint(p touchPoint, allowPadded, allowAll bool) (int, bool) {
+	for i := partySize - 1; i >= 0; i-- {
 		if s.partyPortraitPixelHit(i, p) {
 			return i, true
 		}
 	}
 	if allowPadded {
-		for _, i := range order {
+		for i := partySize - 1; i >= 0; i-- {
 			if s.partyPortraitRect(i).contains(p) {
 				return i, true
 			}
@@ -607,18 +547,6 @@ func (s *BattleScene) partyPortraitRect(i int) tapRect {
 	}
 }
 
-func (s *BattleScene) enemyTargetRect(slot int) (tapRect, bool) {
-	if slot < 0 || slot >= len(s.enemies) {
-		return tapRect{}, false
-	}
-	e := &s.enemies[slot]
-	if e.Image == nil || e.HP <= 0 {
-		return tapRect{}, false
-	}
-	x, y, w, h := s.enemyDrawRect(slot)
-	return tapRect{x: x, y: y, w: w, h: h}, true
-}
-
 func (s *BattleScene) enemyAllTargetRowRect() tapRect {
 	// enemyDrawRect lays slots out by the total enemy count, so every slot
 	// (alive or not) keeps its spot for the whole battle.
@@ -628,36 +556,25 @@ func (s *BattleScene) enemyAllTargetRowRect() tapRect {
 		right = max(right, x+w)
 		top = min(top, y)
 	}
-	if math.IsInf(top, 1) {
-		top = partyBaseY
-	}
 	r := allTargetBoxTopRight(right, top)
 	// 大きいボスでも、味方にはかからないようにする。
 	r.x = min(r.x, partyBaseX-allTargetGapX-r.w)
 	return r
 }
 
-func (s *BattleScene) drawEnemyAllTargetRow(screen *ebiten.Image, selected, showKey bool) {
-	s.drawAllTargetBox(screen, s.enemyAllTargetRowRect(), selected, showKey)
-}
-
 func (s *BattleScene) currentSkillTargetType() SkillTarget {
 	if s.pendingSynergy {
 		return waitAttack.Target
 	}
-	data, ok := s.pendingSkillData()
-	if !ok {
-		return TargetSingle
+	if data, ok := s.pendingSkillData(); ok {
+		return data.Target
 	}
-	return data.Target
+	return TargetSingle
 }
 
 func (s *BattleScene) currentTargetAllowsAll() bool {
 	t := s.currentSkillTargetType()
-	if t != TargetAll && t != TargetBoth {
-		return false
-	}
-	return len(s.aliveEnemyIndices()) > 1
+	return (t == TargetAll || t == TargetBoth) && len(s.aliveEnemyIndices()) > 1
 }
 
 func (s *BattleScene) currentTargetIsForcedAll() bool {
@@ -665,68 +582,18 @@ func (s *BattleScene) currentTargetIsForcedAll() bool {
 }
 
 func (s *BattleScene) currentAttackIsAllTarget() bool {
-	switch s.currentSkillTargetType() {
-	case TargetAll:
-		return true
-	case TargetBoth:
-		return s.targetIndex == maxEnemies
-	default:
-		return false
-	}
+	t := s.currentSkillTargetType()
+	return t == TargetAll || t == TargetBoth && s.targetIndex == maxEnemies
 }
 
-// enemyPortraitRowSpan scans image-local row ly of the enemy in slot and
-// returns the leftmost/rightmost image-local X holding a non-transparent
-// pixel. ok is false if the row has no visible pixels.
-func (s *BattleScene) enemyPortraitRowSpan(slot, ly int) (minX, maxX int, ok bool) {
-	if slot < 0 || slot >= len(s.enemies) {
-		return 0, 0, false
-	}
-	e := &s.enemies[slot]
-	if e.Image == nil || e.HP <= 0 {
-		return 0, 0, false
-	}
-	b := e.Image.Bounds()
-	if ly < 0 || ly >= b.Dy() {
-		return 0, 0, false
-	}
-	minX, maxX = -1, -1
-	for x := 0; x < b.Dx(); x++ {
-		_, _, _, a := e.Image.At(b.Min.X+x, b.Min.Y+ly).RGBA()
-		if a > 0 {
-			if minX == -1 {
-				minX = x
-			}
-			maxX = x
-		}
-	}
-	return minX, maxX, minX != -1
-}
-
-// enemyPortraitPixelHit mirrors partyPortraitPixelHit for enemies: it reports
-// whether tap point p falls within the enemy's visible silhouette on that
-// row (leftmost to rightmost drawn pixel), rather than requiring the exact
-// tapped pixel to be opaque, so small internal gaps in the art don't create
-// unclickable holes.
+// enemyPortraitPixelHit mirrors partyPortraitPixelHit for enemies.
 func (s *BattleScene) enemyPortraitPixelHit(slot int, p touchPoint) bool {
-	if slot < 0 || slot >= len(s.enemies) {
+	img := s.enemies[slot].Image
+	if img == nil {
 		return false
 	}
-	e := &s.enemies[slot]
-	if e.Image == nil || e.HP <= 0 {
-		return false
-	}
-	x, y, w, h := s.enemyDrawRect(slot)
-	lx := p.x - x
-	ly := p.y - y
-	if lx < 0 || ly < 0 || lx >= w || ly >= h {
-		return false
-	}
-	minX, maxX, ok := s.enemyPortraitRowSpan(slot, int(ly))
-	if !ok {
-		return false
-	}
-	return int(lx) >= minX && int(lx) <= maxX
+	x, y, _, _ := s.enemyDrawRect(slot)
+	return silhouetteHit(img, img.Bounds(), x, y, float64(s.enemyImageScale()), p)
 }
 
 // hitTestEnemyTarget resolves a tap/click against the enemies, using the same
@@ -760,7 +627,6 @@ func (s *BattleScene) hitTestEnemyTargetPoint(p touchPoint, alive []int, forcedA
 	}
 
 	for _, i := range slices.Backward(alive) {
-
 		if s.enemyPortraitPixelHit(i, p) {
 			return slotFor(i), true
 		}
@@ -768,8 +634,7 @@ func (s *BattleScene) hitTestEnemyTargetPoint(p touchPoint, alive []int, forcedA
 
 	if allowPadded {
 		for _, i := range slices.Backward(alive) {
-
-			if r, ok := s.enemyTargetRect(i); ok && r.contains(p) {
+			if x, y, w, h := s.enemyDrawRect(i); s.enemies[i].Image != nil && (tapRect{x, y, w, h}).contains(p) {
 				return slotFor(i), true
 			}
 		}

@@ -19,7 +19,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 )
 
@@ -108,16 +107,11 @@ func replaceInFile(path string, repl map[string]string) error {
 		return err
 	}
 	s := string(data)
-	keys := make([]string, 0, len(repl))
-	for k := range repl {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	for _, k := range keys {
-		if !strings.Contains(s, k) {
-			return fmt.Errorf("%s に %s がありません", path, k)
+	for old, now := range repl {
+		if !strings.Contains(s, old) {
+			return fmt.Errorf("%s に %s がありません", path, old)
 		}
-		s = strings.ReplaceAll(s, k, repl[k])
+		s = strings.ReplaceAll(s, old, now)
 	}
 	return os.WriteFile(path, []byte(s), 0o644)
 }

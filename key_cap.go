@@ -30,9 +30,6 @@ const (
 	keyCapRadiusRatio = 0.28
 )
 
-// keyCapFill はキーの中の色。どんな背景の上でも枠と文字が読めるよう、少し暗くする。
-var keyCapFill = color.RGBA{0, 0, 0, 120}
-
 // keyCapSize は、大きさsizeの文字でlabelを入れたキーの幅と高さ。
 func keyCapSize(game *Game, label string, size float64) (w, h float64) {
 	h = math.Round(size * keyCapHeightRatio)
@@ -92,7 +89,7 @@ type keyCapImageKey struct {
 var keyCapImageCache = map[keyCapImageKey]*ebiten.Image{}
 
 // keyCapImage は、幅w・高さhで、枠の色がcolのキーの形。角の丸い枠(下だけ太い)の
-// 内側を keyCapFill で塗る。
+// 内側は、どんな背景の上でも枠と文字が読めるよう、uiColorVeilで少し暗くする。
 func keyCapImage(w, h float64, col color.Color) *ebiten.Image {
 	k := keyCapImageKey{int(w), int(h), color.RGBAModel.Convert(col).(color.RGBA)}
 	if img, ok := keyCapImageCache[k]; ok {
@@ -115,7 +112,7 @@ func keyCapImage(w, h float64, col color.Color) *ebiten.Image {
 	var face vector.Path
 	inner.appendTo(&face)
 	var fs ebiten.ColorScale
-	fs.ScaleWithColor(keyCapFill)
+	fs.ScaleWithColor(uiColorVeil)
 	vector.FillPath(img, &face, &vector.FillOptions{}, &vector.DrawPathOptions{AntiAlias: true, ColorScale: fs})
 
 	keyCapImageCache[k] = img

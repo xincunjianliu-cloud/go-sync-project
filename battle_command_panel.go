@@ -1,7 +1,7 @@
 package main
 
 import (
-	"image/color"
+	"slices"
 	"strconv"
 
 	"github.com/hajimehoshi/ebiten/v2"
@@ -11,7 +11,7 @@ import (
 // 画面の右下の枠に3列×2段で並べる(battleCommandGrid)。スキルやアイテムを
 // 選ぶと、その上に別の窓が開いて一覧(2列×3段)が出る(battleSubGrid)。
 
-// cmdRewind は巻き戻し。cmdItemと同じく、十字のアイコンの番号(0〜3)の外に置く。
+// cmdRewind は巻き戻し。
 const cmdRewind = -2
 
 // battleCommandList は、枠に上から並べるコマンド。巻き戻しはゲージの
@@ -42,6 +42,25 @@ func battleCommandLabel(cmd int) string {
 	return ""
 }
 
+// battleCommandDescription は、コマンドを選んでいる間に左下に出す説明。
+func battleCommandDescription(cmd int) string {
+	switch cmd {
+	case cmdNormalAttack:
+		return "敵に物理ダメージを与えます"
+	case cmdSkill:
+		return "MPを消費して特殊な技を使います"
+	case cmdItem:
+		return "回復アイテムなどを使います"
+	case cmdWait:
+		return waitAttack.Description
+	case cmdRewind:
+		return "敵の直前の攻撃を無効化し、行動回数が一定時間2倍になります"
+	case cmdFlee:
+		return "戦闘から離脱します"
+	}
+	return ""
+}
+
 // battleCommandEnabled は、いま選んで使えるか。使えないコマンドは灰色で描く。
 // 金縛りの間は「たたかう」だけ。
 func (s *BattleScene) battleCommandEnabled(cmd int) bool {
@@ -54,28 +73,17 @@ func (s *BattleScene) battleCommandEnabled(cmd int) bool {
 	case cmdWait:
 		return s.hasFullPartyForSynergy()
 	case cmdRewind:
-		p := s.waitingActor
-		return p >= 0 && p < partySize && s.canUseRewind(p)
+		return s.canUseRewind()
 	}
 	return true
 }
 
 // battleCommandRow は、cmdsの中でのcommandIndexの番号。見つからなければ0番目。
 func (s *BattleScene) battleCommandRow(cmds []int) int {
-	for row, cmd := range cmds {
-		if cmd == s.commandIndex {
-			return row
-		}
-	}
-	return 0
+	return max(slices.Index(cmds, s.commandIndex), 0)
 }
 
-// battleCommandCell はrow番目のコマンドのマス。コマンドはスクロールしない。
-func (s *BattleScene) battleCommandCell(row int) tapRect {
-	return battleCommandGrid.cellAt(len(s.battleCommandList()), row, 0)
-}
-
-// 1マスごとの四角い箱。選んでいるマスの箱も大きさは同じで、色と縁で示す
+// 1マスごとの四角い箱。選んでいるマスの箱も大きさは同じで、縁と文字の色で示す
 // (マスの間は狭いので、箱の外に手は出さない)。
 const (
 	battleRowBoxBorder    = 2.0
@@ -83,13 +91,6 @@ const (
 	// battleCommandFontSize はコマンドの名前の大きさ。ボタンは1段なので、
 	// スマホでも読みやすいよう、スキル・アイテムの名前より大きくする。
 	battleCommandFontSize = 22.0
-)
-
-var (
-	battleRowBoxFill    = color.RGBA{14, 16, 28, 220}
-	battleRowBoxFillSel = color.RGBA{44, 38, 18, 235}
-	battleRowBoxLine    = color.RGBA{190, 196, 215, 255}
-	battleRowBoxLineSel = uiColorSelect
 )
 
 // battleRowBoxRect は、マスcellの中に描く箱の四角。選んでいてもいなくても同じ。
@@ -100,11 +101,11 @@ func battleRowBoxRect(cell tapRect) tapRect {
 // drawBattleRowBox はマスcellの箱を描き、その四角を返す。
 func drawBattleRowBox(dst *ebiten.Image, cell tapRect, selected bool) tapRect {
 	box := battleRowBoxRect(cell)
-	fill, line, border := battleRowBoxFill, battleRowBoxLine, battleRowBoxBorder
+	line, border := uiColorBoxLine, battleRowBoxBorder
 	if selected {
-		fill, line, border = battleRowBoxFillSel, battleRowBoxLineSel, battleRowBoxBorderSel
+		line, border = uiColorSelect, battleRowBoxBorderSel
 	}
-	fillRect(dst, box.x, box.y, box.w, box.h, fill)
+	fillRect(dst, box.x, box.y, box.w, box.h, uiColorBoxFill)
 	strokeRectInside(dst, box, border, line)
 	return box
 }
@@ -136,14 +137,7 @@ const (
 	battleCommandKeyInsetX = battleSubTextLocalX - battleCellInset
 )
 
-var (
-	battleSubWindowFill = color.RGBA{8, 10, 20, 225}
-	battleSubWindowLine = color.RGBA{190, 196, 215, 255}
-)
-
 // drawBattleSubWindow は、スキル・アイテムの窓の枠と地を描く。
 func drawBattleSubWindow(dst *ebiten.Image) {
-	r := battleSubWindowRect()
-	fillRect(dst, r.x, r.y, r.w, r.h, battleSubWindowFill)
-	strokeRectInside(dst, r, battleRowBoxBorder, battleSubWindowLine)
+	drawUIBox(dst, battleSubWindowRect(), false)
 }

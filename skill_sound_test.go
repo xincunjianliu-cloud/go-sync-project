@@ -3,14 +3,8 @@ package main
 import "testing"
 
 func TestEveryPartySkillHasOrderedSoundCues(t *testing.T) {
-	skillSets := [partySize][]SkillDef{
-		Player1Skills,
-		Player2Skills,
-		Player3Skills,
-		Player4Skills,
-	}
 
-	for charIdx, skills := range skillSets {
+	for charIdx, skills := range characterSkillSets {
 		for skillIdx, skill := range skills {
 			cues := skillSoundCuesFor(charIdx, skillIdx)
 			if len(cues) == 0 {
@@ -22,7 +16,7 @@ func TestEveryPartySkillHasOrderedSoundCues(t *testing.T) {
 				if cue.Frame < lastFrame {
 					t.Errorf("player%d skill %q has unordered cue frame %d", charIdx+1, skill.Name, cue.Frame)
 				}
-				if _, ok := resolveSEKey(cue.Key); !ok {
+				if _, ok := seByKey[cue.Key]; !ok {
 					t.Errorf("player%d skill %q has unknown sound key %q", charIdx+1, skill.Name, cue.Key)
 				}
 				lastFrame = cue.Frame
@@ -80,14 +74,13 @@ func TestRewindSecondHitReplaysSkillSound(t *testing.T) {
 		g.PlayerMaxHP[i] = 100
 	}
 	s := &BattleScene{
-		game:                    g,
-		enemies:                 []EnemyUnit{{HP: 1000, MaxHP: 1000}},
-		attackAnimType:          animSkill,
-		activeAttacker:          0,
-		waitingActor:            0,
-		pendingPlayerHits:       []pendingPlayerHit{{slot: 0, dmg: 5}},
-		pendingPlayerHits2:      []pendingPlayerHit{{slot: 0, dmg: 5}},
-		pendingDamage2Scheduled: true,
+		game:               g,
+		enemies:            []EnemyUnit{{HP: 1000, MaxHP: 1000}},
+		attackAnimType:     animSkill,
+		activeAttacker:     0,
+		waitingActor:       0,
+		pendingPlayerHits:  []pendingPlayerHit{{slot: 0, dmg: 5}},
+		pendingPlayerHits2: []pendingPlayerHit{{slot: 0, dmg: 5}},
 	}
 	s.actionFrames[0] = partySpriteRowFrames[0][partySkillSpriteRow[0]["スマッシュ"]]
 	s.startSkillSE(0, 0)

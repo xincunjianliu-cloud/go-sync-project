@@ -12,6 +12,20 @@ const settingsFilePath = "settings.json"
 const windowResizeSettleTicks = 30
 const screenBrightnessSettingsVersion = 1
 
+// 設定の初期値。
+const (
+	defaultBGMVolume        = 0.7
+	defaultSEVolume         = 0.7
+	defaultMasterVolume     = 0.7
+	defaultMessageSpeed     = 1
+	defaultFullscreen       = false // スマホのWeb版は、起動ごとに最初の操作で全画面にする
+	defaultWindowWidth      = gameWidth
+	defaultWindowHeight     = gameHeight
+	defaultRememberCursor   = true
+	defaultAutoSaveEnabled  = true
+	defaultScreenBrightness = 50
+)
+
 type GameSettings struct {
 	BGMVolume               float64 `json:"bgmVolume"`
 	SEVolume                float64 `json:"seVolume"`
@@ -82,7 +96,6 @@ const (
 )
 
 func screenBrightnessGammaExponent(brightness int) float64 {
-	brightness = clampScreenBrightness(brightness)
 	if brightness <= defaultScreenBrightness {
 		return 1 + (float64(defaultScreenBrightness-brightness)/float64(defaultScreenBrightness))*
 			(darkScreenBrightnessExponent-1)
@@ -155,11 +168,7 @@ func applyDisplayMode(fullscreen bool, winW, winH int) {
 func (g *Game) setFullscreen(fullscreen bool) {
 	g.Fullscreen = fullscreen
 	g.webFullscreenPending = false
-	w, h := g.WindowWidth, g.WindowHeight
-	if w <= 0 || h <= 0 {
-		w, h = defaultWindowWidth, defaultWindowHeight
-	}
-	applyDisplayMode(fullscreen, w, h)
+	applyDisplayMode(fullscreen, g.WindowWidth, g.WindowHeight)
 	if !fullscreen {
 		g.WindowWidth, g.WindowHeight = ebiten.WindowSize()
 		g.lastWindowW, g.lastWindowH = g.WindowWidth, g.WindowHeight
@@ -273,14 +282,12 @@ func (g *Game) syncFullscreenState() {
 		return
 	}
 	actual := ebiten.IsFullscreen()
-	if g.fullscreenSyncHold > 0 {
-		g.fullscreenSyncHold--
-		if actual == g.Fullscreen {
-			g.fullscreenSyncHold = 0
-		}
+	if actual == g.Fullscreen {
+		g.fullscreenSyncHold = 0
 		return
 	}
-	if actual == g.Fullscreen {
+	if g.fullscreenSyncHold > 0 {
+		g.fullscreenSyncHold--
 		return
 	}
 	g.Fullscreen = actual
@@ -316,25 +323,17 @@ func (g *Game) updateWindowSizeTracking() {
 }
 
 func (g *Game) SaveGameSettings() {
-	vol := defaultBGMVolume
-	seVol := defaultSEVolume
-	masterVol := defaultMasterVolume
-	if g.Audio != nil {
-		vol = g.Audio.volume
-		seVol = g.Audio.seVolume
-		masterVol = g.Audio.masterVolume
-	}
 	SaveSettings(GameSettings{
-		BGMVolume:               vol,
-		SEVolume:                seVol,
-		MasterVolume:            masterVol,
+		BGMVolume:               g.Audio.volume,
+		SEVolume:                g.Audio.seVolume,
+		MasterVolume:            g.Audio.masterVolume,
 		MessageSpeed:            g.MessageSpeed,
 		Fullscreen:              g.Fullscreen,
 		WindowWidth:             g.WindowWidth,
 		WindowHeight:            g.WindowHeight,
 		RememberCursor:          g.RememberCursor,
 		AutoSaveEnabled:         g.AutoSaveEnabled,
-		ScreenBrightness:        clampScreenBrightness(g.ScreenBrightness),
+		ScreenBrightness:        g.ScreenBrightness,
 		ScreenBrightnessVersion: screenBrightnessSettingsVersion,
 	})
 }

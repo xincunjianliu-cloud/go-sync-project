@@ -63,7 +63,7 @@ func TestBalanceSim(t *testing.T) {
 func TestBalanceSimSkillsAllBosses(t *testing.T) {
 	used := map[string]bool{}
 	for i := range BossNames {
-		setup := testSetup(maxPlayerLevel, maxSkillLevel, fmt.Sprintf("boss_%d", i+1))
+		setup := testSetup(maxPlayerLevel, MaxSkillLevel, fmt.Sprintf("boss_%d", i+1))
 		setup.SimSkills, setup.Gauge = true, i > 0
 		m := newBalanceSim(setup)
 		m.setup.SimCount = 10
@@ -223,7 +223,7 @@ func TestEnemySkillRowsMatchBattle(t *testing.T) {
 		for target := range partySize {
 			want := float64(r.Damage[target])
 			for range 30 {
-				got := float64(s.enemySkillDamageFrom(0, sk.Power, sk.Element, target))
+				got := float64(s.rollEnemyDamage(0, sk.Power, sk.Element, target))
 				if math.Abs(got-want) > want*0.1+1.5 {
 					t.Fatalf("「%s」→%s: 戦闘%v, 画面%v", sk.Name, PlayerNames[target], got, want)
 				}
@@ -238,7 +238,7 @@ func TestBalanceSPLine(t *testing.T) {
 	if line, _ := b.spLine(); line != "" {
 		t.Errorf("技のレベル1なのに %q", line)
 	}
-	b.SkillLv = maxSkillLevel
+	b.SkillLv = MaxSkillLevel
 	line, short := b.spLine()
 	if !strings.Contains(line, fmt.Sprint(b.spNeeded())) || short != (b.spNeeded() > func() int { _, hi := b.spEarned(); return hi }()) {
 		t.Errorf("%q short=%v", line, short)
@@ -339,7 +339,7 @@ func TestBalanceViewsFit(t *testing.T) {
 	loadAllMaps(t)
 	g := gameWithFont(t)
 	face := g.FontFace(balFont)
-	s := &BalanceScene{game: g, setup: testSetup(maxPlayerLevel, maxSkillLevel, "boss_4")}
+	s := &BalanceScene{game: g, setup: testSetup(maxPlayerLevel, MaxSkillLevel, "boss_4")}
 	s.setup.SimSkills = true
 	s.result = &balanceResult{Setup: s.setup, EnemyNames: []string{BossNames[3]}, Tally: battleTally{}}
 	m := newBalanceSim(s.setup)

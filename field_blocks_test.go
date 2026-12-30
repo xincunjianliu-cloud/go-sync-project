@@ -6,17 +6,17 @@ func newBlockDoorTestScene() (*FieldScene, *FieldBlock) {
 	spotObj := TiledObject{
 		X: 100, Y: 100, Width: 32, Height: 32,
 		Properties: []TiledProperty{
-			{Name: "type", Type: "string", Value: "event"},
-			{Name: "text", Type: "string", Value: "event_blockspot"},
-			{Name: "id", Type: "string", Value: "spot1"},
+			{Name: "type", Value: "event"},
+			{Name: "text", Value: "event_blockspot"},
+			{Name: "id", Value: "spot1"},
 		},
 	}
 	doorObj := TiledObject{
 		X: 300, Y: 300, Width: 32, Height: 32,
 		Properties: []TiledProperty{
-			{Name: "type", Type: "string", Value: "event"},
-			{Name: "text", Type: "string", Value: "event_blockdoor"},
-			{Name: "spots", Type: "string", Value: "spot1"},
+			{Name: "type", Value: "event"},
+			{Name: "text", Value: "event_blockdoor"},
+			{Name: "spots", Value: "spot1"},
 		},
 	}
 

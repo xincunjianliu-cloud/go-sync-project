@@ -55,7 +55,28 @@ func TestContinueAvailableWithOnlyAutoSave(t *testing.T) {
 		t.Errorf("オートセーブだけだと「つづきから」が選べない(menuIndex=%d)", title.menuIndex)
 	}
 	load := NewLoadSlotScene(&Game{}, title)
-	if load.slotIndex != 0 || load.slotData[0] == nil {
-		t.Errorf("ロード画面でオートセーブの枠が選ばれていない(slotIndex=%d)", load.slotIndex)
+	if load.slots.index != 0 || load.slots.data[0] == nil {
+		t.Errorf("ロード画面でオートセーブの枠が選ばれていない(index=%d)", load.slots.index)
+	}
+}
+
+// 選べない項目は、メニューで灰色になり、決めても進まない。
+func TestTitleMenuCanChoose(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		save bool
+		err  error
+		want [4]bool
+	}{
+		{"セーブあり", true, nil, [4]bool{true, true, true, true}},
+		{"セーブなし", false, nil, [4]bool{true, false, true, true}},
+		{"読み込み失敗", true, os.ErrNotExist, [4]bool{false, false, true, true}},
+	} {
+		s := &TitleScene{game: &Game{heavyAssetsErr: tt.err}, hasSaveFile: tt.save}
+		for i, want := range tt.want {
+			if got := s.canChoose(i); got != want {
+				t.Errorf("%s: %d番目 = %v, want %v", tt.name, i, got, want)
+			}
+		}
 	}
 }

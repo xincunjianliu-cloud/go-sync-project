@@ -1,9 +1,11 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"image/color"
 	"slices"
+	"sort"
 	"strings"
 	"time"
 
@@ -57,7 +59,7 @@ type BalanceScene struct {
 	partyCache    []partySkillRow
 
 	sweep, prevSweep *balanceSweep
-	sweepRunning     bool
+	sweepRunning     bool // 自動の戦闘を進めている途中か
 
 	// changes は最後にシートを読んだとき変わった数値。olderFields は、その
 	// ひとつ前に変わる前の数値(古い表が届いて元に戻ったのに気づくため)。
@@ -71,10 +73,24 @@ type BalanceScene struct {
 	detailSide tallySide
 	detailPage int
 
-	loading  bool
+	loading  bool // ボタンで読み直している間(戦えない)
+	fetching bool // シートを取ってきている間(自動の確認も)
 	loaded   chan balanceLoad
 	loadedAt time.Time // 最後にシートを読めた時刻(まだならゼロ)
 	status   string
+	// reflected は、最後に読んだとき、直したものが届いたか。目立つ帯で出す。
+	reflected bool
+
+	// watching は、直したものがまだ届かないので、自動で確かめ続けているか。
+	watching   bool
+	checksLeft int
+	nextCheck  time.Time
+
+	badSheet []string // 最後に見つかった、シートのまちがい
+	broken   bool     // 最後に読んだシートに、まちがいがあったか
+	missing  []string // 最後に読めたシートの「まだできない効果」
+	wentBack bool     // 最後に変わったとき、前の数値に戻ったか
+
 	problems []string // 空でなければ、まちがいの一覧を出す
 	// unsupported なら problems は読めたシートの「まだできない効果」の
 	// 一覧。その効果は無いものとして、シートの数値で戦える。
@@ -92,9 +108,7 @@ type balanceLoad struct {
 func newBalanceScene(g *Game) *BalanceScene {
 	s := &BalanceScene{game: g, setup: loadBalanceSetup(), loaded: make(chan balanceLoad, 1), page: 1}
 	if len(s.setup.Enemies) == 0 {
-		if name := defaultBalanceEnemy(); name != "" {
-			s.setup.addEnemy(name)
-		}
+		s.setup.addEnemy(EnemyDatabase[0].Name)
 	} else if _, ok := bossIndexFromEnemyType(s.setup.Enemies[0]); ok {
 		s.page = 0
 	} else if s.setup.Zone != nil {
@@ -105,19 +119,28 @@ func newBalanceScene(g *Game) *BalanceScene {
 	return s
 }
 
-func (s *BalanceScene) desiredBGM(transitionDuration float64) (string, float64, bool) {
-	return bgmTitle, transitionDuration, false
+func (s *BalanceScene) desiredBGM(transitionDuration float64) (string, float64) {
+	return bgmTitle, transitionDuration
 }
 
 // reload はシートを裏で読み始める。
 func (s *BalanceScene) reload() {
-	if s.loading || s.running() {
+	if s.loading || s.sweepRunning {
 		return
 	}
-	s.loading = true
+	s.loading, s.watching, s.reflected = true, false, false
 	s.problems, s.unsupported = nil, false
 	s.notice = ""
 	s.status = "シートを読み込み中..."
+	s.fetch()
+}
+
+// fetch はシートを裏で取ってくる。もう取りに行っていれば、それを待つ。
+func (s *BalanceScene) fetch() {
+	if s.fetching {
+		return
+	}
+	s.fetching = true
 	loaded := s.loaded
 	go func() {
 		data, err := loadStatSheet()
@@ -125,47 +148,110 @@ func (s *BalanceScene) reload() {
 	}()
 }
 
-func (s *BalanceScene) finishReload(l balanceLoad) {
-	s.loading = false
-	if l.err != nil {
-		s.problems = sheetProblemLines(l.err)
-		s.status = "シートを読めなかったので、公開中の数値です"
-		if !s.loadedAt.IsZero() {
-			s.status = "シートを読めなかったので、" + s.loadedAt.Format("15:04") + "に読んだ数値です"
-		}
+// 直したものが届くまで5分ほどかかるので、その倍の間、自動で確かめる。
+const (
+	balWatchEvery  = 30 * time.Second
+	balWatchChecks = 20
+)
+
+// watch は、直したものが届くまで自動で確かめ始める。確かめている間も戦える。
+func (s *BalanceScene) watch() {
+	s.watching, s.checksLeft = true, balWatchChecks
+	s.nextCheck = time.Now().Add(balWatchEvery)
+}
+
+// checkSheet は、次に確かめる時刻になっていたらシートを取りに行く。戦っている間や
+// ブラウザの別のタブを見ている間は呼ばれないので、戻ってきたときにすぐ確かめる。
+func (s *BalanceScene) checkSheet(now time.Time) {
+	if !s.watching || s.fetching || s.sweepRunning || now.Before(s.nextCheck) {
 		return
 	}
-	first := s.loadedAt.IsZero()
+	s.checksLeft--
+	s.nextCheck = now.Add(balWatchEvery)
+	s.fetch()
+}
+
+// stillWaiting は、自動で確かめてもまだ届いていなかったとき。画面は変えない。
+func (s *BalanceScene) stillWaiting() {
+	if s.checksLeft <= 0 {
+		s.watching = false
+		s.status = time.Now().Format("15:04") + " 前と同じなので、自動の確認をやめました"
+	}
+}
+
+func (s *BalanceScene) finishReload(l balanceLoad) {
+	auto := s.watching && !s.loading
+	s.loading, s.fetching = false, false
+	if l.err != nil {
+		s.finishFailedReload(l.err, auto)
+		return
+	}
+	first, fixed := s.loadedAt.IsZero(), s.broken
 	before := balanceTableFields()
 	changed := applyStatSheet(l.data)
 	now := balanceTableFields()
-	s.changes, s.changesPage = statsheet.Changes(before, now), 0
-	back := len(s.changes) > 0 && slices.Equal(now, s.olderFields)
-	if len(s.changes) > 0 {
-		s.olderFields = before
-	}
 	s.loadedAt = time.Now()
+	changed = changed || !slices.Equal(l.data.Unsupported, s.missing)
+	if auto && !changed && !fixed {
+		s.stillWaiting()
+		return
+	}
+	s.broken, s.missing = false, l.data.Unsupported
+	s.changes, s.changesPage = statsheet.Changes(before, now), 0
+	back := false
+	if len(s.changes) > 0 {
+		// 戻った後にもう一度変わったなら、新しいほうの表が届いている。
+		back = !s.wentBack && slices.Equal(now, s.olderFields)
+		s.olderFields, s.wentBack = before, back
+	}
 	s.setup.normalize()
 	s.setup.dropSameTweaks()
+	s.reflected = fixed || changed && !first && !back
+	s.watching = false
 	clock := s.loadedAt.Format("15:04")
-	s.status = clock + "に読んだシートの数値です"
 	switch {
+	case s.reflected && len(s.changes) > 0:
+		s.status = clock + " 反映されました! " + changesLine(s.changes)
+	case s.reflected && fixed:
+		s.status = clock + " 反映されました! まちがいが直りました"
+	case s.reflected:
+		s.status = clock + " 反映されました! (数値は同じです)"
 	case back:
-		s.status = clock + " 前の数値に戻りました(直した後なら数分後に読み直す)"
-	case len(s.changes) > 0 && first:
+		s.status = clock + " 前の数値に戻りました。新しい数値を待っています"
+		s.watch()
+	case first && len(s.changes) > 0:
 		s.status = clock + " 公開中と違う数値: " + changesLine(s.changes)
-	case len(s.changes) > 0:
-		s.status = clock + " 変わった数値: " + changesLine(s.changes)
-	case changed:
-		s.status += "(並び順だけ変わりました)"
 	case first:
-		s.status += "(公開中のものと同じです)"
+		s.status = clock + "に読んだシートの数値です(公開中のものと同じです)"
 	default:
-		s.status = clock + "に読みました(前と同じ。反映に5分ほどかかります)"
+		s.status = clock + " まだ前と同じです。反映されたら自動で出ます"
+		s.watch()
 	}
-	if len(l.data.Unsupported) > 0 {
-		s.problems = l.data.Unsupported
-		s.unsupported = true
+	s.problems, s.unsupported = l.data.Unsupported, len(l.data.Unsupported) > 0
+}
+
+// finishFailedReload は、シートを読めなかったとき。autoは、自動で確かめたときか。
+func (s *BalanceScene) finishFailedReload(err error, auto bool) {
+	lines := sheetProblemLines(err)
+	_, inSheet := errors.AsType[statsheet.Problems](err) // シートのまちがいか(通信の失敗ではなく)
+	same := inSheet && slices.Equal(lines, s.badSheet)
+	if auto && (same || !inSheet) {
+		s.stillWaiting()
+		return
+	}
+	s.problems, s.unsupported = lines, false
+	s.watching, s.reflected = false, false
+	if inSheet {
+		s.badSheet, s.broken = lines, true
+	}
+	switch {
+	case same:
+		s.status = "まだ前と同じです。直っていれば自動で出ます"
+		s.watch()
+	case s.loadedAt.IsZero():
+		s.status = "シートを読めなかったので、公開中の数値です"
+	default:
+		s.status = "シートを読めなかったので、" + s.loadedAt.Format("15:04") + "に読んだ数値です"
 	}
 }
 
@@ -194,36 +280,47 @@ func (s *BalanceScene) showResult(r *balanceResult) {
 }
 
 func (s *BalanceScene) Update(dt float64) Scene {
-	select {
-	case l := <-s.loaded:
-		s.finishReload(l)
-	default:
-	}
-	deadline := time.Now().Add(balSimBudget)
-	if s.sweepRunning && s.sweep.Sims.advance(deadline) {
-		s.stopRunning()
+	if s.sweepRunning {
+		if s.sweep.Sims.advance(time.Now().Add(balSimBudget)) {
+			s.stopRunning()
+		}
+	} else { // 自動で戦っている途中で数値が変わらないように
+		select {
+		case l := <-s.loaded:
+			s.finishReload(l)
+			if s.reflected {
+				s.game.Audio.PlaySEByKey("item_get")
+			}
+		default:
+		}
+		s.checkSheet(time.Now())
 	}
 
-	buttons := s.buttons()
+	pressBalanceButton(s.game, s.buttons(), len(s.problems) == 0)
+	return s
+}
+
+// pressBalanceButton は、押されたボタンを動かす。enterなら、目立たせたボタンはEnterキーでも
+// 押せる。
+func pressBalanceButton(g *Game, buttons []balanceButton, enter bool) {
 	rects := make([]tapRect, len(buttons))
 	for i, b := range buttons {
 		rects[i] = b.rect
 	}
 	if i, ok := hitTestTapRects(rects); ok {
 		if b := buttons[i]; b.disabled {
-			s.game.Audio.PlaySEByKey("error")
+			g.Audio.PlaySEByKey("error")
 		} else {
-			s.game.Audio.PlaySEByKey("decide")
+			g.Audio.PlaySEByKey("decide")
 			b.action()
 		}
-		return s
+		return
 	}
-	if len(s.problems) == 0 && inpututil.IsKeyJustPressed(ebiten.KeyEnter) {
+	if enter && inpututil.IsKeyJustPressed(ebiten.KeyEnter) {
 		if i := slices.IndexFunc(buttons, func(b balanceButton) bool { return b.strong && !b.disabled }); i >= 0 {
 			buttons[i].action()
 		}
 	}
-	return s
 }
 
 // balanceButton は押せる四角。画面を描くときと押されたかを調べるときに、
@@ -252,8 +349,11 @@ const (
 	balRightX = 600.0
 	balRightW = 344.0
 
-	balTitleY   = 6.0  // 題と、読んだシートの時刻
-	balHintY    = 34.0 // その画面の説明
+	balTitleY = 6.0  // 題と、読んだシートの時刻
+	balHintY  = 34.0 // その画面の説明
+
+	balReflectedH = 30.0 // 「反映されました」の帯の高さ
+
 	balRow1Y    = 66.0
 	balRow2Y    = 116.0
 	balRowH     = 44.0
@@ -299,14 +399,12 @@ var (
 func (t *balStatTable) colX(i int) float64 { return balLeftX + t.nameW + float64(i+1)*t.colW }
 
 var (
-	balColorBg     = color.NRGBA{20, 22, 32, 255}
-	balColorButton = color.NRGBA{52, 58, 78, 255}
-	balColorStrong = color.NRGBA{150, 56, 44, 255}
-	balColorLine   = color.NRGBA{110, 118, 145, 255}
-	balColorSub    = color.RGBA{180, 186, 205, 255}
-	balColorBar    = color.RGBA{90, 200, 110, 255}
-	balColorUp     = color.RGBA{105, 215, 255, 255} // 前回より上がった・下がった数字
-	balColorDown   = color.RGBA{255, 155, 85, 255}
+	// お試しモードだけの意味の色。どれもゲームの色から作る。
+	balColorStrong    = dimColor(uiColorDanger, uiDownedScale) // 目立たせるボタンの地
+	balColorReflected = dimColor(uiColorHP, uiDownedScale)     // 「反映されました」の帯
+
+	balColorUp   = uiColorMP // 前回より上がった・下がった数字
+	balColorDown = popColorCrit
 )
 
 var balReloadRect = tapRect{780, 8, 164, 48}
@@ -328,7 +426,7 @@ func (s *BalanceScene) open(v balView) func() {
 
 func (s *BalanceScene) buttons() []balanceButton {
 	reload := balanceButton{
-		rect: balReloadRect, label: "シートを読み直す", disabled: s.loading || s.running(), action: s.reload,
+		rect: balReloadRect, label: "シートを読み直す", disabled: s.loading || s.sweepRunning, action: s.reload,
 	}
 	left := tapRect{balLeftX, balFightY, balHalfW, balFightH}
 	right := tapRect{balHalfX2, balFightY, balHalfW, balFightH}
@@ -390,7 +488,7 @@ func (s *BalanceScene) setupButtons() []balanceButton {
 			disabled: next == s.setup.Level, action: func() { s.setup.Level = next },
 		})
 	}
-	for lv := 1; lv <= maxSkillLevel; lv++ {
+	for lv := 1; lv <= MaxSkillLevel; lv++ {
 		add(balanceButton{
 			rect: tapRect{balControlX + float64(lv-1)*balStepW, balRow2Y, balStepW - balGridGap, balRowH}, label: fmt.Sprint(lv),
 			selected: s.setup.SkillLv == lv, action: func() { s.setup.SkillLv = lv },
@@ -464,18 +562,16 @@ func (s *BalanceScene) setupButtons() []balanceButton {
 // 次のページへのボタンになる。
 func (s *BalanceScene) zoneButtons() []balanceButton {
 	s.refreshZones()
-	perPage, pages := balZoneRows, 1
+	perPage := balZoneRows
 	if len(s.zones) > balZoneRows {
-		perPage = balZoneRows - 1
-		pages = (len(s.zones) + perPage - 1) / perPage
+		perPage--
 	}
-	s.zonePage = max(0, min(s.zonePage, pages-1))
 	rowH := (balFightY + balFightH - balRow2Y - balGridGap*(balZoneRows-1)) / balZoneRows
 	rect := func(row int) tapRect {
 		return tapRect{balRightX, balRow2Y + float64(row)*(rowH+balGridGap), balRightW, rowH}
 	}
 	face := s.game.FontFace(balFont)
-	var out []balanceButton
+	out := addNextPage(nil, rect(balZoneRows-1), &s.zonePage, pageCount(len(s.zones), perPage))
 	for row, z := range s.zones[s.zonePage*perPage : min((s.zonePage+1)*perPage, len(s.zones))] {
 		out = append(out, balanceButton{
 			rect:     rect(row),
@@ -484,13 +580,6 @@ func (s *BalanceScene) zoneButtons() []balanceButton {
 			selected: s.setup.Zone != nil && s.setup.Zone.Key == z.Key,
 			disabled: len(z.candidates()) == 0,
 			action:   func() { s.setup.setZone(z) },
-		})
-	}
-	if pages > 1 {
-		next := (s.zonePage + 1) % pages
-		out = append(out, balanceButton{
-			rect: rect(balZoneRows - 1), label: fmt.Sprintf("次のページ (%d/%d)", s.zonePage+1, pages),
-			action: func() { s.zonePage = next },
 		})
 	}
 	return out
@@ -509,10 +598,8 @@ func fitText(s string, face text.Face, maxW float64) string {
 		return s
 	}
 	r := []rune(s)
-	for len(r) > 0 && text.Advance(string(r)+"…", face) > maxW {
-		r = r[:len(r)-1]
-	}
-	return string(r) + "…"
+	n := sort.Search(len(r), func(n int) bool { return text.Advance(string(r[:n+1])+"…", face) > maxW })
+	return string(r[:n]) + "…"
 }
 
 // enemyPageLabel は pages のi番目のページの名前。
@@ -549,6 +636,11 @@ func balStatusX(title string, face text.Face) float64 {
 	return balLeftX + text.Advance(title, face) + 24
 }
 
+// showsReflected は、直したものが届いた知らせの帯を出すか。
+func (s *BalanceScene) showsReflected() bool {
+	return s.reflected && s.notice == "" && len(s.problems) == 0
+}
+
 // hint は、2行目に出す、開いている画面の説明。
 func (s *BalanceScene) hint() (string, color.Color) {
 	party := fmt.Sprintf("味方 Lv%d 技%d  ", s.setup.Level, s.setup.SkillLv)
@@ -558,26 +650,26 @@ func (s *BalanceScene) hint() (string, color.Color) {
 		if short {
 			return line, uiColorDanger
 		}
-		return line, balColorSub
+		return line, uiColorText
 	case balViewResult:
-		return s.result.Setup.summary(), balColorSub
+		return s.result.Setup.summary(), uiColorText
 	case balViewTweak:
-		return s.tweakHint(), balColorSub
+		return s.tweakHint(), uiColorText
 	case balViewSkills:
-		return party + "技を押すと、敵が最初に使う技になります", balColorSub
+		return party + "技を押すと、敵が最初に使う技になります", uiColorText
 	case balViewParty:
-		return party + "枠のある技は、押すと1人と全員が変わります", balColorSub
+		return party + "枠のある技は、押すと1人と全員が変わります", uiColorText
 	case balViewSim:
 		if s.sweepRows() != nil {
-			return "行を押すと、そのレベルの内訳が出ます", balColorSub
+			return "行を押すと、そのレベルの内訳が出ます", uiColorText
 		}
 	case balViewDetail:
 		if m := s.detailSim; m != nil {
-			return fmt.Sprintf("Lv%dで%d回戦った、1戦の平均です", m.setup.Level, m.done), balColorSub
+			return fmt.Sprintf("Lv%dで%d回戦った、1戦の平均です", m.setup.Level, m.done), uiColorText
 		}
-		return "自分で戦った1回分です", balColorSub
+		return "自分で戦った1回分です", uiColorText
 	}
-	return "", balColorSub
+	return "", uiColorText
 }
 
 // hintW は、説明に使える幅。
@@ -589,7 +681,7 @@ func (s *BalanceScene) hintW() float64 {
 }
 
 func (s *BalanceScene) Draw(screen *ebiten.Image) {
-	screen.Fill(balColorBg)
+	screen.Fill(uiColorBackdrop)
 	face := s.game.FontFace(balFont)
 
 	title, titleColor := balTitle, uiColorSelect
@@ -599,16 +691,15 @@ func (s *BalanceScene) Draw(screen *ebiten.Image) {
 	case len(s.problems) > 0:
 		title, titleColor = "シートを読めませんでした", uiColorDanger
 	}
-	drawText(screen, title, face, balLeftX, balTitleY, titleColor)
 	sub := s.status
 	if s.notice != "" {
 		sub = s.notice
 	}
-	statusX, statusEnd := balStatusX(title, face), balReloadRect.x-balGridGap
+	statusEnd := balReloadRect.x - balGridGap
 	if len(s.problems) > 0 { // 「シートを読み直す」が無い
 		statusEnd = gameWidth - balLeftX
 	}
-	drawText(screen, fitText(sub, face, statusEnd-statusX), face, statusX, balTitleY, balColorSub)
+	drawBalanceHead(screen, face, title, titleColor, sub, statusEnd, s.showsReflected())
 	if len(s.problems) == 0 {
 		hint, clr := s.hint()
 		drawText(screen, fitText(hint, face, s.hintW()), face, balLeftX, balHintY, clr)
@@ -616,7 +707,7 @@ func (s *BalanceScene) Draw(screen *ebiten.Image) {
 
 	switch {
 	case len(s.problems) > 0:
-		s.drawProblems(screen)
+		drawBalanceProblems(screen, face, s.problems)
 	case s.view == balViewResult:
 		s.drawResult(screen)
 	case s.view == balViewTweak:
@@ -635,24 +726,28 @@ func (s *BalanceScene) Draw(screen *ebiten.Image) {
 		s.drawSetup(screen)
 	}
 	for _, b := range s.buttons() {
-		s.drawButton(screen, b)
+		drawBalanceButton(screen, face, b)
 	}
 }
 
-func (s *BalanceScene) drawButton(screen *ebiten.Image, b balanceButton) {
-	bg, line, fg := color.Color(balColorButton), color.Color(balColorLine), color.Color(uiColorText)
-	if b.strong {
-		bg = balColorStrong
+// drawBalanceHead は、いちばん上の行に、題とその右のstatusを描く。endはstatusの右端。
+// reflectedなら、題の代わりに、statusを緑の帯で出す。
+func drawBalanceHead(screen *ebiten.Image, face text.Face, title string, titleColor color.Color, status string, end float64, reflected bool) {
+	x := balStatusX(title, face)
+	if reflected {
+		title, x = "", balLeftX
+		fillRect(screen, 0, 0, end, balReflectedH, balColorReflected)
 	}
-	if b.selected {
-		line, fg = uiColorSelect, uiColorSelect
+	drawText(screen, title, face, balLeftX, balTitleY, titleColor)
+	drawText(screen, fitText(status, face, end-x), face, x, balTitleY, uiColorText)
+}
+
+func drawBalanceButton(screen *ebiten.Image, face text.Face, b balanceButton) {
+	drawUIBox(screen, b.rect, b.selected)
+	if b.strong && !b.disabled {
+		fillRect(screen, b.rect.x+2, b.rect.y+2, b.rect.w-4, b.rect.h-4, balColorStrong)
 	}
-	if b.disabled {
-		bg, fg = balColorBg, uiColorDisabled
-	}
-	fillRect(screen, b.rect.x, b.rect.y, b.rect.w, b.rect.h, bg)
-	strokeRectInside(screen, b.rect, 2, line)
-	face := s.game.FontFace(balFont)
+	fg := keyHintColor(b.selected, !b.disabled)
 	cx, cy := b.rect.x+b.rect.w/2, b.rect.y+b.rect.h/2
 	switch {
 	case b.draw != nil:
@@ -660,19 +755,18 @@ func (s *BalanceScene) drawButton(screen *ebiten.Image, b balanceButton) {
 		return
 	case b.stats != nil:
 		y := cy - balFont/2
-		s.drawStatRow(screen, &balEnemyTable, b.label, b.stats, y, fg)
-		drawText(screen, "×", face, b.rect.x+10, y, balColorSub)
+		drawStatRow(screen, face, &balEnemyTable, b.label, b.stats, y, fg)
+		drawText(screen, "×", face, b.rect.x+10, y, fg)
 		return
 	case b.sub != "":
-		drawTextAligned(screen, b.sub, face, cx, cy+balLineH/2, balColorSub, text.AlignCenter, text.AlignCenter)
+		drawTextAligned(screen, b.sub, face, cx, cy+balLineH/2, fg, text.AlignCenter, text.AlignCenter)
 		cy -= balLineH / 2
 	}
 	drawTextAligned(screen, b.label, face, cx, cy, fg, text.AlignCenter, text.AlignCenter)
 }
 
 // drawStatRow は能力表の1行を描く。数値は右にそろえる。
-func (s *BalanceScene) drawStatRow(screen *ebiten.Image, t *balStatTable, name string, stats []string, y float64, clr color.Color) {
-	face := s.game.FontFace(balFont)
+func drawStatRow(screen *ebiten.Image, face text.Face, t *balStatTable, name string, stats []string, y float64, clr color.Color) {
 	drawText(screen, name, face, balLeftX+t.nameX, y, clr)
 	for i, v := range stats {
 		drawTextAligned(screen, v, face, t.colX(i), y, clr, text.AlignEnd, text.AlignStart)
@@ -691,41 +785,42 @@ func (s *BalanceScene) drawSetup(screen *ebiten.Image) {
 
 	if line := s.setup.zakoLine(); line != "" { // レベルのボタンの右の、空いている所
 		for i, l := range []string{balZakoHead, line} {
-			drawTextAligned(screen, l, face, balLeftX+balLeftW, balRow1Y+1+float64(i)*22, balColorSub, text.AlignEnd, text.AlignStart)
+			drawTextAligned(screen, l, face, balLeftX+balLeftW, balRow1Y+1+float64(i)*22, uiColorText, text.AlignEnd, text.AlignStart)
 		}
 	}
 
 	// 味方の能力。技を上げた分も足した、戦闘で実際に使う値を出す。
-	s.drawStatRow(screen, &balPartyTable, "", balPartyTable.labels, balTableY, balColorSub)
+	drawStatRow(screen, face, &balPartyTable, "", balPartyTable.labels, balTableY, uiColorText)
 	for i := range partySize {
 		st := s.setup.partyStats(i)
 		var cells []string
 		for _, v := range []int{st.HP, st.MP, st.PhysAtk, st.MagicAtk, st.PhysDef, st.MagicDef, st.Spd, st.Luck} {
 			cells = append(cells, fmt.Sprint(v))
 		}
-		s.drawStatRow(screen, &balPartyTable, PlayerNames[i], cells, balTableY+float64(i+1)*balLineH, uiColorText)
+		drawStatRow(screen, face, &balPartyTable, PlayerNames[i], cells, balTableY+float64(i+1)*balLineH, uiColorText)
 	}
 
 	// マップの一覧は、マップを読み込むまで空。
+	s.refreshZones()
 	if s.page == len(s.pages()) && len(s.zones) == 0 {
-		drawText(screen, "マップを読み込み中...", face, balRightX, balRow2Y+rowTextY, balColorSub)
+		drawText(screen, "マップを読み込み中...", face, balRightX, balRow2Y+rowTextY, uiColorText)
 	}
 
 	if len(s.setup.Enemies) == 0 {
-		drawText(screen, "右の一覧から、戦う相手を選んでください", face, balLeftX, balLineupY, balColorSub)
+		drawText(screen, "右の一覧から、戦う相手を選んでください", face, balLeftX, balLineupY, uiColorText)
 		return
 	}
 	label := fmt.Sprintf("戦う相手 %d/%d", len(s.setup.Enemies), maxEnemies)
 	if s.setup.Zone != nil {
 		label = "この中の" + s.setup.Zone.countLabel()
 	}
-	drawText(screen, label, face, balLeftX, balLineupY, balColorSub)
-	s.drawStatRow(screen, &balEnemyTable, "", balEnemyTable.labels, balLineupY, balColorSub)
+	drawText(screen, label, face, balLeftX, balLineupY, uiColorText)
+	drawStatRow(screen, face, &balEnemyTable, "", balEnemyTable.labels, balLineupY, uiColorText)
 }
 
-func (s *BalanceScene) drawProblems(screen *ebiten.Image) {
-	face := s.game.FontFace(balFont)
-	for i, l := range problemLines(s.problems, face) {
+// drawBalanceProblems は、シートのまちがいの一覧を描く。
+func drawBalanceProblems(screen *ebiten.Image, face text.Face, problems []string) {
+	for i, l := range problemLines(problems, face) {
 		drawText(screen, l, face, balLeftX, balProblemY+float64(i)*balProblemH, uiColorText)
 	}
 }
@@ -769,7 +864,7 @@ func (s *BalanceScene) drawResult(screen *ebiten.Image) {
 	prev := s.prevResult
 	before := func(hp, maxHP int, y float64) {
 		drawTextAligned(screen, fmt.Sprintf("前回 %d％", percent(float64(hp)/float64(max(maxHP, 1)))), face,
-			gameWidth-balLeftX, y, balColorSub, text.AlignEnd, text.AlignStart)
+			gameWidth-balLeftX, y, uiColorText, text.AlignEnd, text.AlignStart)
 	}
 	y := balResultY
 	for i := range partySize {
@@ -789,7 +884,7 @@ func (s *BalanceScene) drawResult(screen *ebiten.Image) {
 	}
 	if prev != nil {
 		line := fmt.Sprintf("前回 %s %s 残りHP %d％  %s", outcomeLabel(prev.Outcome), minSec(prev.Seconds), percent(prev.PartyHPRatio), prev.Setup.summary())
-		drawText(screen, fitText(line, face, gameWidth-balLeftX*2), face, balLeftX, 452, balColorSub)
+		drawText(screen, fitText(line, face, gameWidth-balLeftX*2), face, balLeftX, 452, uiColorText)
 	}
 }
 
@@ -808,20 +903,17 @@ func (s *BalanceScene) drawResultRow(screen *ebiten.Image, y float64, name strin
 	if maxHP > 0 {
 		ratio = max(0, float64(hp)/float64(maxHP))
 	}
-	clr := color.Color(uiColorText)
-	if hp <= 0 {
-		clr = uiColorDisabled
-	}
+	clr := keyHintColor(false, hp > 0)
 	drawText(screen, name, face, balLeftX, y, clr)
 	const barX, barW, barH = 184.0, 270.0, 16.0
-	fillRect(screen, barX, y+4, barW, barH, balColorButton)
-	fillRect(screen, barX, y+4, barW*ratio, barH, balColorBar)
+	fillRect(screen, barX, y+4, barW, barH, uiColorBarEmpty)
+	fillRect(screen, barX, y+4, barW*ratio, barH, uiColorHP)
 	right := func(str string, x float64) {
 		drawTextAligned(screen, str, face, x, y, clr, text.AlignEnd, text.AlignStart)
 	}
 	right(fmt.Sprintf("%d/%d", hp, maxHP), 610)
 	right(fmt.Sprintf("%d％", percent(ratio)), 686)
-	drawText(screen, extra, face, 720, y, balColorSub)
+	drawText(screen, extra, face, 720, y, uiColorText)
 }
 
 func ariNashi(on bool) string {
@@ -836,5 +928,5 @@ func percent(ratio float64) int {
 	if ratio > 0 && ratio < 0.01 {
 		return 1
 	}
-	return int(ratio * 100)
+	return int(ratio*100 + 1e-6) // 0.29*100 は 28.999…になる
 }

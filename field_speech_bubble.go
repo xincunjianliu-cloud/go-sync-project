@@ -11,10 +11,10 @@ import (
 )
 
 const (
-	mapBubbleMaxTextWidth = 360.0
 	mapBubbleWidth        = 404.0
 	mapBubbleHeight       = 200.0
 	mapBubblePaddingX     = 22.0
+	mapBubbleMaxTextWidth = mapBubbleWidth - mapBubblePaddingX*2
 	mapBubblePaddingY     = 12.0
 	mapBubbleGap          = 10.0
 	mapBubbleTailWidth    = 36.0
@@ -22,66 +22,59 @@ const (
 	mapBubbleCornerRadius = 18.0
 )
 
-func (s *FieldScene) drawMapSpeechBubble(screen *ebiten.Image, cmd EventCommand, fontSize float64) {
-	face := s.game.FontFace(fontSize)
-	lines := wrapMapBubbleText(cmd.Text, face, mapBubbleMaxTextWidth)
-	lineHeight := face.Metrics().HAscent + face.Metrics().HDescent + 7
-	for len(lines) > 0 && float64(len(lines))*lineHeight > mapBubbleHeight-mapBubblePaddingY*2 && fontSize > 1 {
-		fontSize--
+// drawMapSpeechBubble は主人公の頭の上に、cmdの文章の吹き出しを描く。
+func (s *FieldScene) drawMapSpeechBubble(screen *ebiten.Image, cmd EventCommand) {
+	// 長い文章は、箱に入る大きさまで文字を小さくする。
+	var face text.Face
+	var lineHeight float64
+	for fontSize := 28.0; fontSize >= 1; fontSize-- {
 		face = s.game.FontFace(fontSize)
-		lines = wrapMapBubbleText(cmd.Text, face, mapBubbleMaxTextWidth)
 		lineHeight = face.Metrics().HAscent + face.Metrics().HDescent + 7
+		lines := wrapMapBubbleText(cmd.Text, face, mapBubbleMaxTextWidth)
+		if face.Metrics().HAscent+float64(len(lines))*lineHeight <= mapBubbleHeight-mapBubblePaddingY*2 {
+			break
+		}
 	}
 
-	bubbleW, bubbleH := mapBubbleWidth, mapBubbleHeight
-
-	camX, camY := s.cameraPosition()
-	camX += s.screenShakeX
-	camY += s.screenShakeY
+	camX, camY := s.worldOffset()
 	playerX, playerY := s.playerCfg.DrawTopLeftAt(s.px, s.py)
-	playerW := float64(s.playerCfg.FrameWidth) * s.playerCfg.Scale
-	playerH := float64(s.playerCfg.FrameHeight) * s.playerCfg.Scale
-	charRight := playerX + camX + playerW
-	charTop := playerY + camY
-	charCenterX := playerX + camX + playerW/2
-	charCenterY := charTop + playerH*0.38
+	playerW, playerH := s.playerCfg.DrawSize()
+	charLeft, charTop := playerX+camX, playerY+camY
+	charRight := charLeft + playerW
 
-	bubbleOnRight := charRight+mapBubbleGap+bubbleW <= float64(gameWidth)-12
 	bubbleX := charRight + mapBubbleGap
-	if !bubbleOnRight {
-		bubbleX = playerX + camX - bubbleW - mapBubbleGap
+	if bubbleX+mapBubbleWidth > gameWidth-12 {
+		bubbleX = charLeft - mapBubbleWidth - mapBubbleGap
 	}
-	bubbleX = max(8, min(bubbleX, float64(gameWidth)-bubbleW-8))
-	bubbleY := charCenterY - bubbleH - mapBubbleGap*2
-	tailAtTop := false
-	if bubbleY < 4 {
+	bubbleX = max(8, min(bubbleX, gameWidth-mapBubbleWidth-8))
+	bubbleY := charTop + playerH*0.38 - mapBubbleHeight - mapBubbleGap*2
+	tailAtTop := bubbleY < 4
+	if tailAtTop {
 		bubbleY = charTop + playerH + mapBubbleGap
-		tailAtTop = true
 	}
-	bubbleY = max(4, min(bubbleY, float64(gameHeight)-bubbleH-4))
+	bubbleY = max(4, min(bubbleY, gameHeight-mapBubbleHeight-4))
 
-	tailBaseX := max(bubbleX+mapBubbleCornerRadius+mapBubbleTailWidth/2,
-		min(charCenterX, bubbleX+bubbleW-mapBubbleCornerRadius-mapBubbleTailWidth/2))
-	tailTipY := charTop + playerH*0.5
-	bubble := mapSpeechBubblePath(bubbleX, bubbleY, bubbleW, bubbleH, tailBaseX, charCenterX, tailTipY, tailAtTop)
-	fillMapBubblePath(screen, &bubble, color.White)
+	bubble := mapSpeechBubblePath(bubbleX, bubbleY, charLeft+playerW/2, charTop+playerH*0.5, tailAtTop)
+	fillPath(screen, &bubble, color.White)
 	drawOpts := &vector.DrawPathOptions{AntiAlias: true}
-	drawOpts.ColorScale.ScaleWithColor(color.Black)
+	drawOpts.ColorScale.ScaleWithColor(uiColorBlack)
 	vector.StrokePath(screen, &bubble, &vector.StrokeOptions{Width: 3, LineJoin: vector.LineJoinRound}, drawOpts)
 
-	runes := []rune(cmd.Text)
-	count := min((s.msg.ticks-s.msg.msgStart)/s.msg.speed(), len(runes))
-	visibleLines := wrapMapBubbleText(string(runes[:count]), face, mapBubbleWidth-mapBubblePaddingX*2)
 	textStartY := bubbleY + mapBubblePaddingY + face.Metrics().HAscent
-	for i, line := range visibleLines {
-		drawText(screen, line, face, bubbleX+mapBubblePaddingX, textStartY+float64(i)*lineHeight, color.RGBA{35, 35, 35, 255})
+	for i, line := range wrapMapBubbleText(s.msg.visibleText(cmd), face, mapBubbleMaxTextWidth) {
+		drawText(screen, line, face, bubbleX+mapBubblePaddingX, textStartY+float64(i)*lineHeight, uiColorBlack)
 	}
 }
 
-func mapSpeechBubblePath(x, y, w, h, tailBaseX, tipX, tipY float64, tailAtTop bool) vector.Path {
-	radius := min(mapBubbleCornerRadius, min(w/4, h/4))
-	tailHalfWidth := mapBubbleTailWidth / 2
-	tailBaseX = max(x+radius+tailHalfWidth, min(tailBaseX, x+w-radius-tailHalfWidth))
+// mapSpeechBubblePath は(x, y)を左上にした、角の丸い吹き出しの形。しっぽは(tipX, tipY)の
+// ほうを向く(長さは決まっている)。
+func mapSpeechBubblePath(x, y, tipX, tipY float64, tailAtTop bool) vector.Path {
+	const (
+		w, h          = mapBubbleWidth, mapBubbleHeight
+		radius        = mapBubbleCornerRadius
+		tailHalfWidth = mapBubbleTailWidth / 2
+	)
+	tailBaseX := max(x+radius+tailHalfWidth, min(tipX, x+w-radius-tailHalfWidth))
 	tailRightX := tailBaseX + tailHalfWidth
 	tailLeftX := tailBaseX - tailHalfWidth
 	baseY := y + h
@@ -126,12 +119,6 @@ func appendBubbleArc(path *vector.Path, cx, cy, radius, start, end float64) {
 		angle := start + (end-start)*float64(i)/segments
 		path.LineTo(float32(cx+radius*math.Cos(angle)), float32(cy+radius*math.Sin(angle)))
 	}
-}
-
-func fillMapBubblePath(screen *ebiten.Image, path *vector.Path, fill color.Color) {
-	var scale ebiten.ColorScale
-	scale.ScaleWithColor(fill)
-	vector.FillPath(screen, path, &vector.FillOptions{}, &vector.DrawPathOptions{AntiAlias: true, ColorScale: scale})
 }
 
 func wrapMapBubbleText(value string, face text.Face, maxWidth float64) []string {

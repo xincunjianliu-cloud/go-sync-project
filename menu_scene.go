@@ -1,8 +1,6 @@
 package main
 
-import (
-	"github.com/hajimehoshi/ebiten/v2"
-)
+import "github.com/hajimehoshi/ebiten/v2"
 
 const (
 	menuStateMain               = "main"
@@ -20,72 +18,64 @@ const (
 	menuStateOption             = "option"
 	menuStateOptionResetConfirm = "optionResetConfirm"
 	menuStateOptionResetDone    = "optionResetDone"
-
-	maxSaveSlots  = 20
-	saveSlotCount = maxSaveSlots + 1
-
-	bgmVolumeStep = 0.01
 )
 
-const defaultBGMVolume = 0.7
-const defaultSEVolume = 0.7
-const defaultMasterVolume = 0.7
+// メニューの左に並ぶコマンド。
+const (
+	menuCmdItem = iota
+	menuCmdSkill
+	menuCmdStatus
+	menuCmdSave
+	menuCmdLoad
+	menuCmdOption
+	menuCmdTitle
+)
 
-const defaultMessageSpeed = 1
-const defaultWindowWidth = gameWidth
-const defaultWindowHeight = gameHeight
-const defaultRememberCursor = true
-const defaultAutoSaveEnabled = true
-const defaultScreenBrightness = 50
+var menuCommands = [...]struct{ name, description string }{
+	menuCmdItem:   {"アイテム", "所持しているアイテムを使用・確認できます"},
+	menuCmdSkill:  {"スキル", "スキルの使用・確認・強化ができます"},
+	menuCmdStatus: {"ステータス", "キャラクターの詳細なステータスを確認できます"},
+	menuCmdSave:   {"セーブ", "現在の状況をセーブします"},
+	menuCmdLoad:   {"ロード", "セーブデータをロードします"},
+	menuCmdOption: {"オプション", "ゲームを遊びやすいように設定できます"},
+	menuCmdTitle:  {"タイトルに戻る", "タイトル画面に戻ります"},
+}
 
 type MenuScene struct {
-	game              *Game
-	backScene         Scene
-	titleOptions      bool
-	menuIndex         int
-	commands          []string
-	menuState         string
-	skillCharIndex    int
-	skillSubIndex     int
-	healTargetIndex   int
-	statusCharIndex   int
-	statusReturnState string
-	nextScene         Scene
-	pendingLeave      Scene
+	game         *Game
+	backScene    Scene
+	titleOptions bool  // タイトル画面から開いた、オプションだけの画面
+	nextScene    Scene // 次の画面。ミニマップができるのを待って移る
 
-	optionIndex int
+	menuState       string
+	menuIndex       int
+	statusCharIndex int
+	targetIndex     int // スキル・アイテムを使う相手(全員ならpartySize)
 
-	previewTicks int
+	skillCharIndex   int
+	skillSubIndex    int
+	skillLevelCursor int
+	upgradeProgress  float64
+	upgradeHoldArmed bool
+	upgradeMsg       string    // 強化したときの知らせ。空でなければ、閉じるまでほかの操作を止める
+	shake            menuShake // スキルレベル強化のときの画面の揺れ（menu_shake.go）
 
-	shake menuShake // スキルレベル強化のときの画面の揺れ（menu_shake.go）
+	itemListIndex  int
+	itemListScroll scrollView
 
-	slotIndex     int
-	slotScroll    scrollView
-	slotData      [saveSlotCount]*SaveData
-	slotThumbs    [saveSlotCount]*ebiten.Image
-	saveMode      bool
-	saveResultMsg string
-
+	optionIndex       int
+	optionScroll      scrollView
+	previewTicks      int
 	volumeDragActive  bool
 	volumeDragRow     int
 	volumeKeysChanged bool
-	optionScroll      scrollView
+
+	slots         slotList
+	saveResultMsg string
 
 	confirmIndex           int
-	pendingSlot            int
 	showReturnTitleConfirm bool
 	inputLockTicks         int
-
-	upgradeProgress   float64
-	upgradeHoldArmed  bool
-	skillLevelCursor  int
-	pendingSkill      int
-	pendingSkillLevel int
-
-	itemListIndex   int
-	itemListScroll  scrollView
-	pendingItemID   string
-	itemTargetIndex int
 
 	// tapArmed は、相手選びで1回目のタップを済ませたか(1回目は選ぶだけ、
 	// 2回目で決定)。menuStateが変わったら戻す(tapArmStateは、そのとき
@@ -96,67 +86,62 @@ type MenuScene struct {
 }
 
 func NewMenuScene(game *Game, backScene Scene) *MenuScene {
-	if field, ok := backScene.(*FieldScene); ok {
-		field.startMinimapBuild()
-	}
-	return &MenuScene{
+	m := &MenuScene{
 		game:          game,
 		backScene:     backScene,
 		menuIndex:     game.rememberedIndex(game.LastMenuIndex),
-		commands:      []string{"アイテム", "スキル", "ステータス", "セーブ", "ロード", "オプション", "タイトルに戻る"},
 		menuState:     menuStateMain,
 		itemListIndex: game.rememberedIndex(game.LastItemListIndex),
-		optionIndex:   optionIdxMaster,
 	}
+	if field := m.field(); field != nil {
+		field.startMinimapBuild()
+	}
+	return m
+}
+
+// field はメニューを開いたフィールド。タイトルのオプションではnil。
+func (m *MenuScene) field() *FieldScene {
+	field, _ := m.backScene.(*FieldScene)
+	return field
+}
+
+// readyToReveal は、ミニマップができたか。作っている間はフィールドの中身を
+// 読んでいるので、できるまで画面を移らない。
+func (m *MenuScene) readyToReveal() bool {
+	field := m.field()
+	return field == nil || field.finishMinimapBuild()
 }
 
 func (m *MenuScene) Update(dt float64) Scene {
-	m.nextScene = nil
 	m.previewTicks++
 	m.updateShake(dt)
-	if field, ok := m.backScene.(*FieldScene); ok {
-		field.finishMinimapBuild()
+	if m.nextScene == nil {
+		m.updateInput(dt)
 	}
-	if m.pendingLeave != nil {
-		if m.canLeave() {
-			next := m.pendingLeave
-			m.pendingLeave = nil
-			return next
-		}
-		return m
+	if m.readyToReveal() && m.nextScene != nil {
+		return m.nextScene
 	}
+	return m
+}
 
+func (m *MenuScene) updateInput(dt float64) {
 	if m.menuState != m.tapArmState {
 		m.tapArmState = m.menuState
 		m.tapArmed = false
 	}
-
 	if m.updateAutoHeal() {
-		return m
+		return
 	}
-
-	if !m.isModalMenuState() && m.menuState != menuStateMain {
-		if idx, ok := m.hitTestMainCommandList(); ok {
-			if idx != m.menuIndex {
-				m.game.Audio.PlaySEByKey("cursor")
-			}
-			m.menuIndex = idx
-			m.game.LastMenuIndex = m.menuIndex
-			m.game.Audio.PlaySEByKey("decide")
-			m.enterCommand(idx)
-			if m.nextScene != nil {
-				return m.leaveWhenReady(m.nextScene)
-			}
-			return m
-		}
+	if !m.isModalMenuState() && m.menuState != menuStateMain && m.tapCommand() {
+		return
 	}
-
 	if m.showReturnTitleConfirm {
 		m.updateReturnTitleConfirm()
-		if m.nextScene != nil {
-			return m.leaveWhenReady(m.nextScene)
-		}
-		return m
+		return
+	}
+	if m.upgradeMsg != "" {
+		m.updateUpgradeMsg()
+		return
 	}
 
 	switch m.menuState {
@@ -189,37 +174,25 @@ func (m *MenuScene) Update(dt float64) Scene {
 	case menuStateOptionResetDone:
 		m.updateOptionResetDone()
 	}
-
-	if m.nextScene != nil {
-		return m.leaveWhenReady(m.nextScene)
-	}
-	return m
 }
 
-func (m *MenuScene) canLeave() bool {
-	field, ok := m.backScene.(*FieldScene)
-	return !ok || field.finishMinimapBuild()
-}
-
-func (m *MenuScene) readyToReveal() bool {
-	return m.canLeave()
-}
-
-func (m *MenuScene) leaveWhenReady(next Scene) Scene {
-	if m.canLeave() {
-		return next
-	}
-	m.pendingLeave = next
-	return m
+// openDialog は確認などの窓を開く。はじめは「いいえ」を選んでいる。
+func (m *MenuScene) openDialog(state string) {
+	m.menuState = state
+	m.confirmIndex = 1
+	lockDialogInput(&m.inputLockTicks)
 }
 
 func (m *MenuScene) hitTestMainCommandList() (int, bool) {
-	rects := make([]tapRect, len(m.commands))
-	for i := range m.commands {
+	if m.titleOptions {
+		return 0, false // コマンドは出していない
+	}
+	var rects [len(menuCommands)]tapRect
+	for i := range rects {
 		y := cmdListStartY + float64(i)*cmdListRowGapY
 		rects[i] = tapRect{x: cmdListStartX - 4, y: y - 4, w: menuFrameDividerX - cmdListStartX, h: cmdListRowGapY}
 	}
-	return hitTestTapRects(rects)
+	return hitTestTapRects(rects[:])
 }
 
 const (
@@ -250,128 +223,92 @@ func (m *MenuScene) updateMain() {
 		m.nextScene = m.backScene
 		return
 	}
-	if moveListIndex(&m.menuIndex, menuStepY(), len(m.commands)) {
+	if moveListIndex(&m.menuIndex, menuStepY(), len(menuCommands)) {
 		m.game.LastMenuIndex = m.menuIndex
 		m.game.Audio.PlaySEByKey("cursor")
 	}
-	tapped := false
-	if idx, ok := m.hitTestMainCommandList(); ok {
-		if idx != m.menuIndex {
-			m.game.Audio.PlaySEByKey("cursor")
-		}
-		m.menuIndex = idx
-		m.game.LastMenuIndex = m.menuIndex
-		tapped = true
+	if !m.tapCommand() && isConfirmKeyPressed() {
+		m.enterCommand(m.menuIndex)
 	}
-	if !isConfirmKeyPressed() && !tapped {
-		return
-	}
-	m.game.Audio.PlaySEByKey("decide")
-	m.enterCommand(m.menuIndex)
 }
 
-func (m *MenuScene) openStatusFor(idx int, back string) {
-	m.statusCharIndex = idx
-	m.game.LastStatusCharIndex = idx
-	m.statusReturnState = back
-	m.menuState = menuStateStatus
-}
-
-func (m *MenuScene) statusBackState() string {
-	if m.statusReturnState == "" {
-		return menuStateMain
+// tapCommand は、左のコマンドを押したら、そこを開いてtrueを返す。
+func (m *MenuScene) tapCommand() bool {
+	idx, ok := m.hitTestMainCommandList()
+	if !ok {
+		return false
 	}
-	return m.statusReturnState
+	if idx != m.menuIndex {
+		m.game.Audio.PlaySEByKey("cursor")
+	}
+	m.enterCommand(idx)
+	return true
 }
 
 func (m *MenuScene) enterCommand(idx int) {
+	m.game.Audio.PlaySEByKey("decide")
 	m.menuIndex = idx
 	m.game.LastMenuIndex = idx
 	switch idx {
-	case 0:
-		m.pendingItemID = ""
+	case menuCmdItem:
 		m.menuState = menuStateItemList
-	case 1:
+	case menuCmdSkill:
 		m.skillCharIndex = m.game.rememberedIndex(m.game.LastSkillCharIndex)
 		m.menuState = menuStateSkillCharSel
-	case 2:
-		m.openStatusFor(m.game.rememberedIndex(m.game.LastStatusCharIndex), menuStateMain)
-	case 3:
-		m.enterSlotScreen(true)
-	case 4:
-		m.enterSlotScreen(false)
-	case 5:
+	case menuCmdStatus:
+		m.statusCharIndex = m.game.rememberedIndex(m.game.LastStatusCharIndex)
+		m.game.LastStatusCharIndex = m.statusCharIndex
+		m.menuState = menuStateStatus
+	case menuCmdSave:
+		m.slots.openInMenu(m.game, true)
+		m.menuState = menuStateSaveSlot
+	case menuCmdLoad:
+		m.slots.openInMenu(m.game, false)
+		m.menuState = menuStateLoadSlot
+	case menuCmdOption:
 		m.optionIndex = optionIdxMaster
 		m.menuState = menuStateOption
-	case 6:
-		m.confirmIndex = 1
+	case menuCmdTitle:
+		m.openDialog(m.menuState) // 下の画面はそのまま
 		m.showReturnTitleConfirm = true
-		lockDialogInput(&m.inputLockTicks)
-		m.resetSlotDrag()
+		m.slots.ignoreHeldTouch()
 	}
 }
 
 func (m *MenuScene) hitTestStatusPartyIcons() (int, bool) {
-	rects := make([]tapRect, partySize)
-	for i := range partySize {
-		cx := statusPartyIconStartX + float64(i)*statusPartyIconGap
-		rects[i] = tapRect{x: cx - statusPartyIconGap/2, y: statusPartyIconY - 45, w: statusPartyIconGap, h: 90}
+	var rects [partySize]tapRect
+	for i := range rects {
+		rects[i] = tapRect{x: statusPartyIconX(i) - statusPartyIconGap/2, y: statusPartyIconY - 45, w: statusPartyIconGap, h: 90}
 	}
-	return hitTestTapRects(rects)
+	return hitTestTapRects(rects[:])
 }
 
 func (m *MenuScene) updateStatus() {
 	if isBackPressed() {
 		m.game.Audio.PlaySEByKey("cancel")
-		m.menuState = m.statusBackState()
+		m.menuState = menuStateMain
 		return
+	}
+	next := m.statusCharIndex
+	if tapped, ok := m.hitTestStatusPartyIcons(); ok {
+		next = tapped
 	}
 	step := menuStepX()
 	if step == 0 {
 		step = charSwitchStep() // スキル画面と同じQ/Eでも切り替える
 	}
-	if moveListIndex(&m.statusCharIndex, step, partySize) {
-		m.game.LastStatusCharIndex = m.statusCharIndex
+	leftX, rightX := statusPartyArrowX(m.game)
+	if arrowTapped(leftX, statusPartyIconY) {
+		step = -1
+	} else if arrowTapped(rightX, statusPartyIconY) {
+		step = 1
+	}
+	next = stepListIndex(next, step, partySize)
+	if next != m.statusCharIndex {
+		m.statusCharIndex = next
+		m.game.LastStatusCharIndex = next
 		m.game.Audio.PlaySEByKey("cursor")
 	}
-	if idx, ok := m.hitTestStatusPartyIcons(); ok {
-		if idx != m.statusCharIndex {
-			m.game.Audio.PlaySEByKey("cursor")
-		}
-		m.statusCharIndex = idx
-		m.game.LastStatusCharIndex = m.statusCharIndex
-	}
-
-	leftArrowX, rightArrowX := statusPartyArrowX(m.game)
-	if hitTestLeftRightArrow(leftArrowX, statusPartyIconY) {
-		if moveListIndex(&m.statusCharIndex, -1, partySize) {
-			m.game.LastStatusCharIndex = m.statusCharIndex
-			m.game.Audio.PlaySEByKey("cursor")
-		}
-	}
-	if hitTestLeftRightArrow(rightArrowX, statusPartyIconY) {
-		if moveListIndex(&m.statusCharIndex, 1, partySize) {
-			m.game.LastStatusCharIndex = m.statusCharIndex
-			m.game.Audio.PlaySEByKey("cursor")
-		}
-	}
-}
-
-func (m *MenuScene) enterSlotScreen(save bool) {
-	m.saveMode = save
-	m.slotIndex = slotListFirstIndex(save)
-	showSlotAtOnce(&m.slotScroll, m.slotIndex, save)
-	loadSlots(m.game, &m.slotData, &m.slotThumbs)
-	m.resetSlotDrag()
-	if save {
-		m.menuState = menuStateSaveSlot
-	} else {
-		m.menuState = menuStateLoadSlot
-	}
-}
-
-func (m *MenuScene) resetSlotDrag() {
-	m.slotScroll.list = dragScrollState{suppressUntilRelease: true}
 }
 
 func (m *MenuScene) updateSlot(dt float64) {
@@ -380,115 +317,62 @@ func (m *MenuScene) updateSlot(dt float64) {
 		m.menuState = menuStateMain
 		return
 	}
-	if !updateSlotSelection(dt, m.game, &m.slotScroll, &m.slotIndex, slotCardStartX, slotCardStartY, menuFrameDividerX, m.saveMode) {
+	if !m.slots.update(dt, m.game) {
 		return
 	}
-
-	if m.saveMode {
-		if m.slotIndex == 0 {
-			m.game.Audio.PlaySEByKey("error")
-			return
-		}
-		if _, ok := m.backScene.(*FieldScene); !ok {
-			m.game.Audio.PlaySEByKey("error")
-			return
-		}
-		m.game.Audio.PlaySEByKey("decide")
-		m.pendingSlot = m.slotIndex
-		m.confirmIndex = 1
-		m.menuState = menuStateSaveConfirm
-		lockDialogInput(&m.inputLockTicks)
-	} else {
-		d := m.slotData[m.slotIndex]
-		if d == nil {
-			m.game.Audio.PlaySEByKey("error")
-			return
-		}
-		m.game.Audio.PlaySEByKey("decide")
-		m.pendingSlot = m.slotIndex
-		m.confirmIndex = 1
-		m.menuState = menuStateLoadConfirm
-		lockDialogInput(&m.inputLockTicks)
+	switch {
+	case m.slots.saveMode:
+		m.openDialog(menuStateSaveConfirm)
+	case m.slots.selected() != nil:
+		m.openDialog(menuStateLoadConfirm)
+	default:
+		m.game.Audio.PlaySEByKey("error")
+		return
 	}
+	m.game.Audio.PlaySEByKey("decide")
 }
 
 func (m *MenuScene) updateSaveConfirm() {
 	switch m.pollConfirmDialog() {
-	case confirmPending:
-		return
 	case confirmNo:
-		m.resetSlotDrag()
+		m.slots.ignoreHeldTouch()
 		m.menuState = menuStateSaveSlot
-		return
-	}
-
-	slot := m.pendingSlot
-	if field, ok := m.backScene.(*FieldScene); ok {
-		globalActiveFieldInstanceForSave = field
-		err := SaveGame(slot, field.currentMap, field.px, field.py, m.game.PlayerHP)
-		m.game.saveThumbToFile(slot)
-		if err != nil {
+	case confirmYes:
+		m.saveResultMsg = "セーブしました"
+		if err := m.field().saveToSlot(m.slots.index); err != nil {
 			m.saveResultMsg = "セーブに失敗しました"
-			m.game.Audio.PlaySEByKey("error")
-		} else {
-			m.saveResultMsg = "セーブしました"
-			m.game.Audio.PlaySEByKey("save_done")
 		}
+		m.openDialog(menuStateSaveDone)
 	}
-	m.menuState = menuStateSaveDone
-	lockDialogInput(&m.inputLockTicks)
 }
 
 func (m *MenuScene) updateReturnTitleConfirm() {
 	switch m.pollConfirmDialog() {
-	case confirmPending:
-		return
 	case confirmNo:
 		m.showReturnTitleConfirm = false
-		return
+	case confirmYes:
+		m.nextScene = NewTitleScene(m.game)
 	}
-	m.nextScene = NewTitleScene(m.game)
 }
 
 func (m *MenuScene) updateLoadConfirm() {
 	switch m.pollConfirmDialog() {
-	case confirmPending:
-		return
 	case confirmNo:
-		m.resetSlotDrag()
+		m.slots.ignoreHeldTouch()
 		m.menuState = menuStateLoadSlot
-		return
+	case confirmYes:
+		m.game.resumeFrom(m.slots.selected())
 	}
-
-	d := m.slotData[m.pendingSlot]
-	if d == nil {
-		m.game.Audio.PlaySEByKey("error")
-		m.resetSlotDrag()
-		m.menuState = menuStateLoadSlot
-		return
-	}
-	m.game.Audio.PlaySEByKey("game_start")
-	m.game.applySaveData(d)
-
-	m.game.ChangeSceneAtLoadPoint(d.CurrentMap, func() Scene {
-		field, err := NewRoomScene(m.game, d.CurrentMap, d.PlayerX, d.PlayerY, d.spawnPoint, d.PlayerDir)
-		if err != nil {
-			// 暗転していた場合はメニュー画面へ戻る。
-			m.game.Audio.PlaySEByKey("error")
-			m.resetSlotDrag()
-			m.menuState = menuStateLoadSlot
-			return nil
-		}
-		return field
-	}, fadeTimeContinue)
 }
 
 func (m *MenuScene) updateSaveDone() {
-	if !m.pollMessageDialog() {
-		return
+	if pollMessageDialog(m.game, &m.inputLockTicks) {
+		m.slots.load(m.game)
+		m.slots.ignoreHeldTouch()
+		m.menuState = menuStateSaveSlot
 	}
-	loadSlots(m.game, &m.slotData, &m.slotThumbs)
-	m.slotIndex = m.pendingSlot
-	m.resetSlotDrag()
-	m.menuState = menuStateSaveSlot
+}
+
+func (m *MenuScene) Draw(screen *ebiten.Image) {
+	m.drawShaken(screen, m.drawContent)
 }

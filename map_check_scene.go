@@ -15,6 +15,7 @@ import (
 // 遊べるように止めはしない。Push すると GitHub のチェックで止まる)。
 type mapCheckScene struct {
 	game   *Game
+	issues int
 	lines  []mapCheckLine
 	scroll int
 	start  func()
@@ -37,9 +38,9 @@ const (
 // newMapCheckScene は、開いているマップ(openMap)のまちがいを先に、
 // ほかのマップのまちがいを後に並べる。
 func newMapCheckScene(g *Game, openMap string, issues []mapIssue, start func()) *mapCheckScene {
-	s := &mapCheckScene{game: g, start: start}
+	s := &mapCheckScene{game: g, issues: len(issues), start: start}
 	face := g.FontFace(mapCheckFontSize)
-	maxW := float64(gameWidth) - mapCheckMarginX*2 - 16
+	maxW := gameWidth - mapCheckMarginX*2 - 16
 	addGroup := func(title string, own bool) {
 		first := true
 		for _, is := range issues {
@@ -50,16 +51,14 @@ func newMapCheckScene(g *Game, openMap string, issues []mapIssue, start func()) 
 				s.lines = append(s.lines, mapCheckLine{text: title, header: true})
 				first = false
 			}
-			msg := shortMapPaths(is.Msg)
+			msg := is.Msg
 			if !own {
-				msg = shortMapPaths(is.Path) + ": " + msg
+				msg = is.Path + ": " + msg
 			}
-			for i, l := range wrapByWidth(msg, face, maxW) {
-				prefix := "・"
-				if i > 0 {
-					prefix = "　"
-				}
+			prefix := "・"
+			for _, l := range wrapByWidth(shortMapPaths(msg), face, maxW) {
 				s.lines = append(s.lines, mapCheckLine{text: prefix + l})
+				prefix = "　"
 			}
 		}
 	}
@@ -86,7 +85,7 @@ func wrapByWidth(s string, face text.Face, maxW float64) []string {
 }
 
 func (s *mapCheckScene) visibleLines() int {
-	h := float64(gameHeight) - mapCheckTop - mapCheckBottom
+	h := gameHeight - mapCheckTop - mapCheckBottom
 	return int(h / mapCheckLineH)
 }
 
@@ -101,14 +100,12 @@ func (s *mapCheckScene) Update(dt float64) Scene {
 	} else if inpututil.IsKeyJustPressed(ebiten.KeyPageUp) {
 		step = -s.visibleLines()
 	}
-	s.scroll = max(0, min(s.scroll+step, maxScroll))
-	if _, wy := ebiten.Wheel(); wy != 0 {
-		if wy < 0 {
-			s.scroll = min(s.scroll+2, maxScroll)
-		} else {
-			s.scroll = max(s.scroll-2, 0)
-		}
+	if _, wy := ebiten.Wheel(); wy < 0 {
+		step += 2
+	} else if wy > 0 {
+		step -= 2
 	}
+	s.scroll = max(0, min(s.scroll+step, maxScroll))
 	if isConfirmKeyPressed() || inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft) {
 		s.done = true
 		s.start()
@@ -117,38 +114,26 @@ func (s *mapCheckScene) Update(dt float64) Scene {
 }
 
 func (s *mapCheckScene) Draw(screen *ebiten.Image) {
-	fillRect(screen, 0, 0, float64(gameWidth), float64(gameHeight), color.NRGBA{24, 20, 28, 255})
-
-	issueCount := 0
-	for _, l := range s.lines {
-		if !l.header && strings.HasPrefix(l.text, "・") {
-			issueCount++
-		}
-	}
-	drawText(screen, fmt.Sprintf("マップのまちがい %d件", issueCount), s.game.FontFace(24), mapCheckMarginX, 24, color.NRGBA{255, 150, 150, 255})
+	screen.Fill(uiColorBackdrop)
+	drawText(screen, fmt.Sprintf("マップのまちがい %d件", s.issues), s.game.FontFace(24), mapCheckMarginX, 24, uiColorDanger)
 
 	drawText(screen, "このままでは GitHub のチェックで止まります。Tiled で直してから送ってください", s.game.FontFace(14), mapCheckMarginX, 56, uiColorText)
 
 	face := s.game.FontFace(mapCheckFontSize)
 	end := min(s.scroll+s.visibleLines(), len(s.lines))
 	for i, l := range s.lines[s.scroll:end] {
-		op := &text.DrawOptions{}
-		x := mapCheckMarginX + 16
-		clr := color.Color(uiColorText)
+		x, clr := mapCheckMarginX+16, color.Color(uiColorText)
 		if l.header {
-			x = mapCheckMarginX
-			clr = color.NRGBA{255, 220, 120, 255}
+			x, clr = mapCheckMarginX, uiColorSelect
 		}
-		op.GeoM.Translate(x, mapCheckTop+float64(i)*mapCheckLineH)
-		op.ColorScale.ScaleWithColor(clr)
-		text.Draw(screen, l.text, face, op)
+		drawText(screen, l.text, face, x, mapCheckTop+float64(i)*mapCheckLineH, clr)
 	}
 
 	hint := "決定キー(Enter)・クリック: このまま遊ぶ"
 	if len(s.lines) > s.visibleLines() {
 		hint += "  ▲▼キー・ホイール: 続きを見る"
 	}
-	drawText(screen, hint, s.game.FontFace(14), mapCheckMarginX, float64(gameHeight)-36, color.NRGBA{200, 200, 200, 255})
+	drawText(screen, hint, s.game.FontFace(14), mapCheckMarginX, gameHeight-36, uiColorText)
 }
 
 // shortMapPaths は画面に出すときに、マップのパスをファイル名だけにする。

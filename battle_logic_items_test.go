@@ -15,18 +15,15 @@ func TestFirstValidTarget(t *testing.T) {
 // スクロールバーは、見えている段の上端から下端までで、画面の中に収まる。
 func TestBattleItemScrollBarTrackMatchesVisibleRows(t *testing.T) {
 	const count = 10
-	_, trackY, trackHeight, _, _, ok := battleSubGrid.scrollBar(count, 0)
-	if !ok {
-		t.Fatal("scrollbar hidden when items overflow")
-	}
+	bar := battleSubGrid.scrollBar(count)
 	first := battleSubGrid.cellAt(count, 0, 0)
 	last := battleSubGrid.cellAt(count, battleSubGrid.visibleLines(count)*battleSubGrid.cols-1, 0)
-	if trackY != first.y || trackY+trackHeight != last.y+last.h {
+	if bar.y != first.y || bar.y+bar.h != last.y+last.h {
 		t.Errorf("battle scrollbar track = y %.1f〜%.1f, want %.1f〜%.1f",
-			trackY, trackY+trackHeight, first.y, last.y+last.h)
+			bar.y, bar.y+bar.h, first.y, last.y+last.h)
 	}
-	if trackY+trackHeight > gameHeight {
-		t.Errorf("スクロールバーの下端%.1fが画面の外に出る", trackY+trackHeight)
+	if bar.y+bar.h > gameHeight {
+		t.Errorf("スクロールバーの下端%.1fが画面の外に出る", bar.y+bar.h)
 	}
 }
 
@@ -183,7 +180,7 @@ func TestBattleItemGaugeAndReturnPosition(t *testing.T) {
 		enemies:       []EnemyUnit{{HP: 1}},
 	}
 	timerBooster := ItemDef{ID: "timer_booster", Target: TargetOther, GaugePoint: 6, ReturnPosition: 50}
-	scene.finishUsingBattleItem(timerBooster, -1)
+	scene.useBattleItem(timerBooster, nil)
 
 	if scene.gaugePoint != 6 {
 		t.Errorf("gauge points = %d, want 6", scene.gaugePoint)
@@ -203,7 +200,7 @@ func TestBattleItemRemainsSelectedOnNextPlayerMenu(t *testing.T) {
 		waitingActor: 0,
 	}
 	potion, _ := GetItemDef("potion")
-	scene.finishUsingBattleItem(potion, -1)
+	scene.finishUsingBattleItem(potion, nil)
 
 	scene.openPlayerMenu(0)
 	if scene.commandIndex != cmdItem {
@@ -231,8 +228,9 @@ func TestSpeedBoosterReducesNextTwoActionReturnPositions(t *testing.T) {
 		waitingActor: 0,
 		enemies:      []EnemyUnit{{HP: 1}},
 	}
+	g.PlayerHP[0] = 1
 	speedBooster, _ := GetItemDef("speed_booster")
-	scene.finishUsingBattleItem(speedBooster, 0)
+	scene.useBattleItem(speedBooster, []int{0})
 
 	if scene.atbGauge[0] != 50 {
 		t.Fatalf("speed booster action return position = %v, want 50", scene.atbGauge[0])
@@ -241,12 +239,16 @@ func TestSpeedBoosterReducesNextTwoActionReturnPositions(t *testing.T) {
 		t.Fatalf("remaining CT reductions = %d, want 2", scene.nextActionCTReductions[0])
 	}
 	scene.resetPlayerGaugeTo(0, 50)
-	if scene.atbGauge[0] != 25 || scene.nextActionCTReductions[0] != 1 {
-		t.Errorf("first boosted return = %v, reductions left = %d; want 25 and 1", scene.atbGauge[0], scene.nextActionCTReductions[0])
+	if scene.atbGauge[0] != 75 || scene.nextActionCTReductions[0] != 1 {
+		t.Errorf("first boosted return = %v, reductions left = %d; want 75 and 1", scene.atbGauge[0], scene.nextActionCTReductions[0])
+	}
+	scene.resetPlayerGaugeTo(0, 20)
+	if scene.atbGauge[0] != 60 || scene.nextActionCTReductions[0] != 0 {
+		t.Errorf("second boosted return = %v, reductions left = %d; want 60 and 0", scene.atbGauge[0], scene.nextActionCTReductions[0])
 	}
 	scene.resetPlayerGaugeTo(0, 50)
-	if scene.atbGauge[0] != 25 || scene.nextActionCTReductions[0] != 0 {
-		t.Errorf("second boosted return = %v, reductions left = %d; want 25 and 0", scene.atbGauge[0], scene.nextActionCTReductions[0])
+	if scene.atbGauge[0] != 50 {
+		t.Errorf("3回目の行動の戻る位置 = %v, want 50(もう効かない)", scene.atbGauge[0])
 	}
 }
 
@@ -265,15 +267,50 @@ func TestExperienceBoosterDoublesOnlyNonBossRewards(t *testing.T) {
 }
 
 func TestExperienceBoosterActivatesForBattle(t *testing.T) {
-	scene := &BattleScene{game: &Game{}}
 	booster, _ := GetItemDef("exp_booster")
-	if !scene.applyItemToTargetInBattle(booster, 0) || !scene.expBoostActive {
-		t.Fatal("experience booster did not activate")
+	g := &Game{Inventory: []InventorySlot{{ItemID: booster.ID, Count: 3}}}
+	scene := &BattleScene{game: g, enemies: []EnemyUnit{{HP: 1}}}
+	use := func() (left int) {
+		scene.waitingActor = 0
+		scene.useBattleItem(booster, []int{0, 1, 2, 3})
+		return g.ItemCount(booster.ID)
+	}
+	if left := use(); left != 2 || !scene.expBoostActive {
+		t.Fatalf("使った後に残り%d個・効いている=%t。2個・trueのはず", left, scene.expBoostActive)
+	}
+	// 効いている間は使えない(アイテムがむだに減らない)。
+	if left := use(); left != 2 {
+		t.Error("効いている間に、もう一度使えてしまう")
 	}
 	scene.enemyType = "boss_1"
 	scene.expBoostActive = false
-	if scene.applyItemToTargetInBattle(booster, 0) || scene.expBoostActive {
+	if left := use(); left != 2 || scene.expBoostActive {
 		t.Fatal("experience booster activated in a boss battle")
+	}
+}
+
+// 効果を組み合わせたアイテムは、全部の効果が出る。全員に使えば、全員に効く。
+func TestBattleItemAppliesEveryEffect(t *testing.T) {
+	g := &Game{Inventory: []InventorySlot{{ItemID: "x", Count: 1}}}
+	for i := range partySize {
+		g.PlayerHP[i], g.PlayerMaxHP[i] = 10, 100
+	}
+	g.PlayerHP[2] = 0
+	scene := &BattleScene{game: g, enemies: []EnemyUnit{{HP: 1}}}
+	scene.waitingActor = 1
+	scene.useBattleItem(ItemDef{ID: "x", Target: TargetAll, HealHP: 30, DoubleEXP: true, NextActionCTReduction: 2}, []int{0, 1, 2, 3})
+
+	if want := [partySize]int{40, 40, 0, 40}; g.PlayerHP != want {
+		t.Errorf("HP = %v, want %v", g.PlayerHP, want)
+	}
+	if want := [partySize]int{2, 2, 0, 2}; scene.nextActionCTReductions != want {
+		t.Errorf("CTが半分になる回数 = %v, want %v", scene.nextActionCTReductions, want)
+	}
+	if !scene.expBoostActive {
+		t.Error("経験値2倍が効いていない")
+	}
+	if g.ItemCount("x") != 0 {
+		t.Error("使ったのに減っていない")
 	}
 }
 
@@ -300,7 +337,7 @@ func TestSmokeBombGuaranteesBattleEscape(t *testing.T) {
 		enemies:      []EnemyUnit{{HP: 1}},
 	}
 	smokeBomb, _ := GetItemDef("smoke_bomb")
-	scene.useBattleItemWithoutTarget(smokeBomb)
+	scene.useBattleItem(smokeBomb, nil)
 
 	if !scene.fleeSucceeded || scene.battlePhase != phaseMessage {
 		t.Fatalf("escape state = (flee=%t, phase=%d), want true and phaseMessage", scene.fleeSucceeded, scene.battlePhase)

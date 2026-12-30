@@ -6,62 +6,55 @@ import (
 	"github.com/hajimehoshi/ebiten/v2"
 )
 
-func TestSaveScrollBarTrackCenteredInViewport(t *testing.T) {
-	trackY := slotScrollBarTop(slotCardStartY)
-	if trackY+scrollBarTrackHeight/2 != float64(gameHeight)/2 {
-		t.Errorf("save scrollbar center = %.1f, want %.1f",
-			trackY+scrollBarTrackHeight/2, float64(gameHeight)/2)
+func TestSaveScrollBarCenteredOnScreen(t *testing.T) {
+	bar := (&slotList{}).scrollBar()
+	if center := bar.y + bar.h/2; center != gameHeight/2 {
+		t.Errorf("save scrollbar center = %.1f, want %d", center, gameHeight/2)
 	}
 }
 
 func TestSaveSlotListOmitsAutoButLoadListKeepsIt(t *testing.T) {
-	if got := slotIndexAtListPosition(true, 0); got != 1 {
-		t.Errorf("first save slot = %d, want 1", got)
+	save, load := &slotList{saveMode: true}, &slotList{}
+	if save.first() != 1 || save.count() != maxSaveSlots {
+		t.Errorf("save list = %d slots from %d, want %d from 1", save.count(), save.first(), maxSaveSlots)
 	}
-	if got := slotIndexAtListPosition(true, maxSaveSlots-1); got != maxSaveSlots {
-		t.Errorf("last save slot = %d, want %d", got, maxSaveSlots)
+	if load.first() != 0 || load.count() != saveSlotCount {
+		t.Errorf("load list = %d slots from %d, want %d from 0 (auto)", load.count(), load.first(), saveSlotCount)
 	}
-	if got := slotIndexAtListPosition(false, 0); got != 0 {
-		t.Errorf("first load slot = %d, want auto slot 0", got)
+	save.index = maxSaveSlots
+	save.jumpToIndex()
+	if want := save.maxScroll(); save.scroll.offset != want {
+		t.Errorf("scroll for last save slot = %v, want %v", save.scroll.offset, want)
 	}
-
-	if got := stepSlotIndex(1, -1, true); got != 1 {
-		t.Errorf("moving up from first save slot = %d, want 1", got)
-	}
-	if got := stepSlotIndex(maxSaveSlots, 1, true); got != maxSaveSlots {
-		t.Errorf("moving down from last save slot = %d, want %d", got, maxSaveSlots)
-	}
-	var view scrollView
-	showSlotAtOnce(&view, maxSaveSlots, true)
-	if want := float64(slotListMaxScrollTop(true)); view.offset != want || view.target != want {
-		t.Errorf("scroll for last save slot = %v/%v, want %v", view.offset, view.target, want)
-	}
+	save.scroll.jumpTo(0)
 
 	frame := ebiten.NewImage(100, 50)
 	defer frame.Deallocate()
 	game := &Game{SaveThumbFrameImg: frame}
-	if got, ok := hitTestSlotList(game, touchPoint{10, 10}, 0, 0, 0, true); !ok || got != 1 {
+	top := touchPoint{10, slotCardStartY + 10}
+	if got, ok := save.hitTest(game, top); !ok || got != 1 {
 		t.Errorf("first save card tap = (%d, %t), want (1, true)", got, ok)
 	}
-	if got, ok := hitTestSlotList(game, touchPoint{10, 10}, 0, 0, 0, false); !ok || got != 0 {
+	if got, ok := load.hitTest(game, top); !ok || got != 0 {
 		t.Errorf("first load card tap = (%d, %t), want auto slot (0, true)", got, ok)
 	}
-	if got, ok := hitTestSlotList(game, touchPoint{10, 40}, 0.5, 0, 0, true); !ok || got != 2 {
+	save.scroll.jumpTo(0.5)
+	if got, ok := save.hitTest(game, touchPoint{10, slotCardStartY + 40}); !ok || got != 2 {
 		t.Errorf("fractionally scrolled second save card tap = (%d, %t), want (2, true)", got, ok)
 	}
 }
 
-func TestLogScrollBarTrackUsesConfiguredLengthAndIsCentered(t *testing.T) {
+// ログのスクロールバーは、一覧と同じ高さで画面の縦の真ん中にある。
+func TestLogScrollBarTrackMatchesListAndIsCentered(t *testing.T) {
 	img := ebiten.NewImage(1, 89)
 	defer img.Deallocate()
 	game := &Game{LogEntryImg: img}
 
-	_, trackY, trackHeight, _ := logScrollBarGeometry(game, 12)
-	if trackHeight != logScrollBarTrackH {
-		t.Errorf("log scrollbar track height = %.1f, want %.1f", trackHeight, logScrollBarTrackH)
+	track := logScrollBar(game, 12)
+	if track.h != 461 {
+		t.Errorf("log scrollbar track height = %.1f, want 461", track.h)
 	}
-	if trackY+trackHeight/2 != float64(gameHeight)/2 {
-		t.Errorf("log scrollbar center = %.1f, want %.1f",
-			trackY+trackHeight/2, float64(gameHeight)/2)
+	if center := track.y + track.h/2; center != gameHeight/2 {
+		t.Errorf("log scrollbar center = %.1f, want %d", center, gameHeight/2)
 	}
 }

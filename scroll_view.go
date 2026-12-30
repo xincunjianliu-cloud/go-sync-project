@@ -1,6 +1,65 @@
 package main
 
-import "math"
+import (
+	"image/color"
+	"math"
+
+	"github.com/hajimehoshi/ebiten/v2"
+)
+
+const (
+	scrollBarW         = 3.0
+	scrollBarTouchPad  = 16.0 // 細いので、つかめる範囲は左右に広げる
+	scrollBarMinThumbH = 24.0
+)
+
+var scrollBarThumbColor = color.NRGBA{255, 0, 12, 255}
+
+// scrollBar はスクロールバー1本。空なら、描いても何も出ず、つかめない。
+type scrollBar struct {
+	x, y, h float64
+	thumbH  float64 // 赤いつまみの長さ
+}
+
+// newScrollBar は、一覧のうちvisibleの割合だけが見えているときのスクロールバー。
+func newScrollBar(x, y, h, visible float64) scrollBar {
+	return scrollBar{x: x, y: y, h: h, thumbH: min(h, max(scrollBarMinThumbH, h*visible))}
+}
+
+// hitbox はつかめる範囲。
+func (b scrollBar) hitbox() tapRect {
+	return tapRect{x: b.x - scrollBarTouchPad, y: b.y, w: scrollBarW + scrollBarTouchPad*2, h: b.h}
+}
+
+// thumbY は、一覧が0〜maxOffsetのうちoffsetの位置にあるときの、つまみの上端。
+func (b scrollBar) thumbY(offset, maxOffset float64) float64 {
+	if maxOffset <= 0 {
+		return b.y
+	}
+	return b.y + max(0, min(offset/maxOffset, 1))*(b.h-b.thumbH)
+}
+
+// offsetAt は、バーのtapYの所を押したときに一覧を動かす位置。
+func (b scrollBar) offsetAt(tapY, maxOffset float64) float64 {
+	return b.dragged(0, tapY-b.thumbH/2-b.y, maxOffset)
+}
+
+// dragged は、つまみをdyだけ引きずったときの一覧の位置。
+func (b scrollBar) dragged(offset, dy, maxOffset float64) float64 {
+	if b.h > b.thumbH {
+		offset += dy / (b.h - b.thumbH) * maxOffset
+	}
+	return max(0, min(offset, maxOffset))
+}
+
+// draw は、一覧がoffsetの位置にあるときのバーを描く。brightnessは明るさ(ふつうは1)。
+func (b scrollBar) draw(dst *ebiten.Image, offset, maxOffset, brightness float64) {
+	shade := func(c color.NRGBA) color.NRGBA {
+		return color.NRGBA{uint8(float64(c.R) * brightness), uint8(float64(c.G) * brightness), uint8(float64(c.B) * brightness), c.A}
+	}
+	fillRect(dst, b.x, b.y, scrollBarW, b.h, shade(uiColorHalf))
+	fillRect(dst, b.x, b.thumbY(offset, maxOffset), scrollBarW, b.thumbH, shade(scrollBarThumbColor))
+}
 
 // scrollView はスクロールする一覧1つ分の状態。アイテム・セーブスロット・
 // オプション・会話ログのすべてがこれを使うので、キー・ホイール・ドラッグ・
@@ -21,8 +80,7 @@ type scrollArea struct {
 	unitPx    float64 // 位置1つ分のピクセル数
 	wheel     tapRect
 	drag      tapRect
-	bar       tapRect // スクロールバーが無ければ空
-	thumbH    float64
+	bar       scrollBar // スクロールしない一覧では空
 }
 
 type scrollResult struct {
@@ -39,24 +97,34 @@ func (v *scrollView) jumpTo(position float64) {
 	v.offset, v.target = position, position
 }
 
+const (
+	scrollEaseRate       = 18.0
+	scrollSettleDistance = 0.1
+)
+
+// ease は、表示位置を向かっている位置になめらかに近づける。
 func (v *scrollView) ease(dt, maxOffset float64) {
+	v.offset = max(0, min(v.offset, maxOffset))
 	v.target = max(0, min(v.target, maxOffset))
-	v.offset = approachScrollPosition(v.offset, v.target, dt, maxOffset)
+	v.offset += (v.target - v.offset) * (1 - math.Exp(-scrollEaseRate*dt))
+	if math.Abs(v.target-v.offset) < scrollSettleDistance {
+		v.offset = v.target
+	}
 }
 
 func (v *scrollView) update(dt float64, area scrollArea) scrollResult {
-	if area.unitPx <= 0 {
-		return scrollResult{}
-	}
 	v.ease(dt, area.maxOffset)
 
-	position, changed, held := updateScrollBarPosition(&v.bar, area.bar, area.thumbH, v.offset, area.maxOffset)
-	if changed {
-		v.jumpTo(position)
-	}
-	if held {
+	before := v.offset
+	dy := v.bar.update(area.bar.hitbox())
+	if v.bar.active || v.bar.justTapped {
+		if v.bar.justTapped {
+			v.jumpTo(area.bar.offsetAt(v.bar.last.y, area.maxOffset))
+		} else if dy != 0 {
+			v.jumpTo(area.bar.dragged(v.offset, dy, area.maxOffset))
+		}
 		v.list.velocity = 0
-		return scrollResult{moved: changed, busy: true}
+		return scrollResult{moved: v.bar.justTapped || v.offset != before, busy: true}
 	}
 
 	if wheelY := wheelDeltaInViewport(area.wheel); wheelY != 0 && area.maxOffset > 0 {
@@ -65,12 +133,12 @@ func (v *scrollView) update(dt float64, area scrollArea) scrollResult {
 		return scrollResult{moved: true, busy: true}
 	}
 
-	delta := v.list.step(area.drag.x, area.drag.y, area.drag.w, area.drag.h)
+	delta := v.list.step(area.drag)
 	if delta != 0 {
-		v.jumpTo(scrollPositionAfterDrag(v.offset, -delta/area.unitPx, 0, area.maxOffset))
+		v.jumpTo(max(0, min(v.offset-delta/area.unitPx, area.maxOffset)))
 	}
 	return scrollResult{
-		tap:    touchPoint{v.list.tapX, v.list.tapY},
+		tap:    v.list.last,
 		tapped: v.list.justTapped,
 		moved:  delta != 0,
 		busy:   v.list.active,

@@ -46,7 +46,6 @@ func sheetRowFrames(img image.Image) (frames []int, gaps [][]int) {
 // player_attack_N.png と、battle_sprite_layout.go の行ごとのコマ数・
 // スキルの行の表が食い違っていないことを確認する。
 func TestPartySpriteSheetsMatchLayout(t *testing.T) {
-	skillLists := [partySize][]SkillDef{Player1Skills, Player2Skills, Player3Skills, Player4Skills}
 	for i := range partySize {
 		path := fmt.Sprintf("assets/images/battle/players/player_attack_%d.png", i+1)
 		raw, err := embeddedAssets.ReadFile(path)
@@ -72,8 +71,8 @@ func TestPartySpriteSheetsMatchLayout(t *testing.T) {
 				t.Errorf("%s: 行%dの途中に空のコマがあります（%v番目）", path, r, g)
 			}
 		}
-		if len(rows) != spriteRowAttack+1+len(skillLists[i]) {
-			t.Errorf("%s: 行数%dが共通アニメとスキル数%dに合いません", path, len(rows), len(skillLists[i]))
+		if len(rows) != spriteRowAttack+1+len(characterSkillSets[i]) {
+			t.Errorf("%s: 行数%dが共通アニメとスキル数%dに合いません", path, len(rows), len(characterSkillSets[i]))
 		}
 		for r, n := range rows {
 			if n <= 0 || (n-1)*battleSpriteCellW >= cfg.X {
@@ -88,7 +87,7 @@ func TestPartySpriteSheetsMatchLayout(t *testing.T) {
 		}
 		// アニメの表はスキル名で引くので、名前が技データと一致していること。
 		names := map[string]bool{}
-		for skillIdx, sk := range skillLists[i] {
+		for skillIdx, sk := range characterSkillSets[i] {
 			names[sk.Name] = true
 			wantRow := spriteRowAttack + 1 + skillIdx
 			if gotRow, ok := partySkillSpriteRow[i][sk.Name]; !ok {
@@ -103,7 +102,6 @@ func TestPartySpriteSheetsMatchLayout(t *testing.T) {
 			}
 			if r < 0 || r >= len(rows) {
 				t.Errorf("player%d: 「%s」の行%dがシートにありません", i+1, name, r)
-				continue
 			}
 		}
 	}

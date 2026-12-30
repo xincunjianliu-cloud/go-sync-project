@@ -15,7 +15,8 @@ func main() {
 	// PC版とホーム画面アプリは、画面から離れたらゲームと音声を止める
 	// (ATB戦闘が進んだり、バックグラウンドでBGMが鳴り続けたりしないように)。
 	// 通常のWeb版では、投稿サイトに埋め込まれた場合にゲーム部分をクリックする
-	// までフォーカスが無く、読み込みごと止まってしまうため止めない。
+	// までフォーカスが無く、読み込みごと止まってしまうため止めない
+	// (ページが見えなくなったときの音は、web/index.htmlが止める)。
 	if !isWebBuild || runningAsInstalledApp() {
 		ebiten.SetRunnableOnUnfocused(false)
 	}
@@ -24,6 +25,7 @@ func main() {
 	// 始まり、ウィンドウは読み込み中もローディング表示を出しながらすぐ開く。
 	parseDevFlags()
 	balanceMode = detectBalanceMode()
+	scenarioMode = detectScenarioMode() && scenarioSheetConfig != nil
 	g := NewGame()
 
 	if err := ebiten.RunGame(g); err != nil {

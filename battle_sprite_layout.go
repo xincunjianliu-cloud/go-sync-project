@@ -2,10 +2,10 @@
 
 package main
 
-// player_attack_N.png の1コマの大きさ（元の絵の等倍のpx）。
+// player_attack_N.png の1コマの大きさ（等倍のpx。画面にはbattleSpriteScale倍で描く）。
 const (
-	battleSpriteCellW = 96
-	battleSpriteCellH = 128
+	battleSpriteCellW = 48
+	battleSpriteCellH = 64
 )
 
 // 行の順番は待機、歩き、被弾、コマンド選択、回復受け、バフ受け、

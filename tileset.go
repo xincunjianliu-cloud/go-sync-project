@@ -1,10 +1,10 @@
 package main
 
 import (
-	"encoding/json"
 	"encoding/xml"
 	"fmt"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -15,9 +15,11 @@ import (
 //     マップ(.tmj)には参照(firstgid + source)だけを書く。画像パスや当たり判定は
 //     .tsx の1か所にしか無いので、差し替えると全マップに反映される。
 //   - 1枚のマップで複数のタイルセットを使ってよい(firstgidで振り分ける)。
+//     どのマップにも全部のタイルセットを付けておく。Tiledでマップを開くと、足りない
+//     ものを extensions/all_tilesets.js が付ける。
 //   - タイルのカスタムプロパティ wall(bool) が true のタイルは、どのレイヤーに
 //     置いても通れない。
-// 違反はassets_audit_test.goのテストが検出し、CIがデプロイを止める。
+// 違反はmap_check.go(checkMapTilesets・checkTilesetFiles)が見つけ、CIがデプロイを止める。
 
 // Tiledがタイル番号(GID)の上位ビットに書く反転フラグ。
 const (
@@ -36,7 +38,7 @@ type TiledTileset struct {
 	tilesetDef
 }
 
-// tilesetDef はタイルセット1つ分の定義(.tsx/.tsjの中身、または埋め込み)。
+// tilesetDef はタイルセット1つ分の定義(.tsxの中身、または埋め込み)。
 type tilesetDef struct {
 	Name        string         `json:"name"`
 	Image       string         `json:"image"`
@@ -72,6 +74,8 @@ type mapTileset struct {
 	// imagePath はタイルセット画像の実パス(assets/...)。
 	imagePath string
 	def       tilesetDef
+	// used はこのマップにタイルが置いてあるか(markUsedTilesetsが付ける)。
+	used bool
 }
 
 // contains はgid(反転フラグを除いたもの)がこのタイルセットのタイルかを返す。
@@ -82,10 +86,7 @@ func (ts mapTileset) contains(gid int) bool {
 // tileRect はタイルセット内の番号localIDのタイルが画像のどこにあるかを返す。
 func (ts mapTileset) tileRect(localID int) (x0, y0, x1, y1 int) {
 	d := ts.def
-	cols := d.Columns
-	if cols <= 0 {
-		cols = 1
-	}
+	cols := max(d.Columns, 1)
 	x0 = d.Margin + (localID%cols)*(d.TileWidth+d.Spacing)
 	y0 = d.Margin + (localID/cols)*(d.TileHeight+d.Spacing)
 	return x0, y0, x0 + d.TileWidth, y0 + d.TileHeight
@@ -121,12 +122,73 @@ func resolveMapTilesets(mapPath string, refs []TiledTileset) ([]mapTileset, erro
 	return out, nil
 }
 
+// renumberTilesets は、番号(firstgid)が重なったタイルセットを振り直し、マップの
+// タイル番号も合わせて直す。タイル画像に行を足して .tsx のタイルが増えると、保存し
+// 直していないマップでは後ろのタイルセットと番号が重なる。Tiledは「その番号以下で
+// いちばん大きいfirstgidのタイルセットのタイル」として読むので、同じように読む。
+func renumberTilesets(sets []mapTileset, layers []TiledLayer) {
+	overlap := false
+	for i := 1; i < len(sets); i++ {
+		overlap = overlap || sets[i].firstGID < sets[i-1].firstGID+sets[i-1].def.TileCount
+	}
+	if !overlap {
+		return
+	}
+	old := make([]int, len(sets))
+	for i, ts := range sets {
+		old[i] = ts.firstGID
+	}
+	next := 1
+	for i := range sets {
+		sets[i].firstGID = next
+		// 元の間隔より詰めない。減ったタイルの番号が、となりのタイルに化けないように。
+		step := sets[i].def.TileCount
+		if i+1 < len(old) {
+			step = max(step, old[i+1]-old[i])
+		}
+		next += step
+	}
+	for _, layer := range layers {
+		for i, v := range layer.Data {
+			gid := v &^ gidFlagMask
+			for si, first := range slices.Backward(old) {
+				if gid >= first {
+					layer.Data[i] = v&gidFlagMask | (gid - first + sets[si].firstGID)
+					break
+				}
+			}
+		}
+	}
+}
+
+// markUsedTilesets は、マップにタイルが置いてあるタイルセットに used を付ける。
+// どのマップにも全部のタイルセットを付けておくので、置いていないものの画像まで
+// 読みこむと、タイルセットが増えるほど最初の読みこみが遅くなる。
+func markUsedTilesets(sets []mapTileset, layers []TiledLayer) {
+	last := -1 // 同じタイルセットのタイルが続くことが多いので、先に見る
+	for _, layer := range layers {
+		for _, v := range layer.Data {
+			gid := v &^ gidFlagMask
+			if gid == 0 || last >= 0 && sets[last].contains(gid) {
+				continue
+			}
+			for i := range sets {
+				if sets[i].contains(gid) {
+					sets[i].used = true
+					last = i
+					break
+				}
+			}
+		}
+	}
+}
+
 var (
 	tilesetDefCache   = map[string]tilesetDef{}
 	tilesetDefCacheMu sync.Mutex
 )
 
-// loadTilesetDef は外部タイルセット(.tsx または .tsj/.json)を読み込む。
+// loadTilesetDef は外部タイルセット(.tsx)を読み込む。
 // 複数のマップが同じタイルセットを参照するので、パスごとにキャッシュする。
 func loadTilesetDef(p string) (tilesetDef, error) {
 	tilesetDefCacheMu.Lock()
@@ -141,12 +203,7 @@ func loadTilesetDef(p string) (tilesetDef, error) {
 		return tilesetDef{}, err
 	}
 	assetStore.release(p)
-	var def tilesetDef
-	if strings.EqualFold(path.Ext(p), ".tsx") {
-		def, err = parseTSX(data)
-	} else {
-		err = json.Unmarshal(data, &def)
-	}
+	def, err := parseTSX(data)
 	if err != nil {
 		return tilesetDef{}, fmt.Errorf("タイルセット解析失敗 %s: %w", p, err)
 	}
@@ -204,7 +261,7 @@ func parseTSX(data []byte) (tilesetDef, error) {
 	for _, t := range x.Tiles {
 		td := tiledTileDef{ID: t.ID, Animation: t.Animation}
 		for _, p := range t.Properties {
-			td.Properties = append(td.Properties, TiledProperty{Name: p.Name, Type: p.Type, Value: tsxPropertyValue(p)})
+			td.Properties = append(td.Properties, TiledProperty{Name: p.Name, Value: tsxPropertyValue(p)})
 		}
 		def.Tiles = append(def.Tiles, td)
 	}
@@ -234,7 +291,7 @@ type animFrame struct {
 // tilesetAnimations はアニメーションの付いたタイルを、GID→コマの並びで返す。
 // コマの長さが0以下のものは捨てる(Tiledで0にすると止まって見えるだけなので)。
 func tilesetAnimations(tilesets []mapTileset) map[int][]animFrame {
-	var anims map[int][]animFrame
+	anims := map[int][]animFrame{}
 	for _, ts := range tilesets {
 		for _, t := range ts.def.Tiles {
 			var frames []animFrame
@@ -243,13 +300,9 @@ func tilesetAnimations(tilesets []mapTileset) map[int][]animFrame {
 					frames = append(frames, animFrame{GID: ts.firstGID + f.TileID, Duration: f.Duration})
 				}
 			}
-			if len(frames) == 0 {
-				continue
+			if len(frames) > 0 {
+				anims[ts.firstGID+t.ID] = frames
 			}
-			if anims == nil {
-				anims = map[int][]animFrame{}
-			}
-			anims[ts.firstGID+t.ID] = frames
 		}
 	}
 	return anims
@@ -262,31 +315,21 @@ func animFrameGID(frames []animFrame, elapsedMs int64) int {
 	for _, f := range frames {
 		total += f.Duration
 	}
-	if total <= 0 {
-		return frames[0].GID
-	}
 	t := int(elapsedMs % int64(total))
-	for _, f := range frames {
-		if t < f.Duration {
-			return f.GID
-		}
-		t -= f.Duration
+	i := 0
+	for ; t >= frames[i].Duration; i++ {
+		t -= frames[i].Duration
 	}
-	return frames[len(frames)-1].GID
+	return frames[i].GID
 }
 
 // tilesetWallGIDs はカスタムプロパティ wall=true が付いたタイルのGIDを集める。
 func tilesetWallGIDs(tilesets []mapTileset) map[int]bool {
-	var walls map[int]bool
+	walls := map[int]bool{}
 	for _, ts := range tilesets {
 		for _, t := range ts.def.Tiles {
-			for _, p := range t.Properties {
-				if b, _ := propBool(p.Value); b && strings.EqualFold(p.Name, "wall") {
-					if walls == nil {
-						walls = map[int]bool{}
-					}
-					walls[ts.firstGID+t.ID] = true
-				}
+			if hasFlag(t.Properties, "wall") {
+				walls[ts.firstGID+t.ID] = true
 			}
 		}
 	}
@@ -303,11 +346,12 @@ func findTileset(tilesets []mapTileset, gid int) (mapTileset, bool) {
 	return mapTileset{}, false
 }
 
-// mapTilesetImagePaths はマップが使うタイルセット画像の実パスを返す。
+// mapTilesetImagePaths はマップが使うタイルセット画像の実パスを返す。付いている
+// だけでタイルを置いていないタイルセットは入れない。
 func mapTilesetImagePaths(tmap TiledMap) []string {
 	var out []string
 	for _, ts := range tmap.tilesets {
-		if ts.imagePath != "" {
+		if ts.used && ts.imagePath != "" {
 			out = append(out, ts.imagePath)
 		}
 	}

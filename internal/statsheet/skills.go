@@ -3,7 +3,6 @@ package statsheet
 import (
 	"cmp"
 	"reflect"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -21,7 +20,7 @@ type EnemySkill struct {
 	CT        int  // 使った後、次の番までの重さ(0〜100)
 	Knockback int  // 当たった味方の行動順を下げる量(0〜100)
 	Repeat    bool
-	Debuffs   []Debuff
+	Debuffs   []StatEffect // 当たった味方の能力を下げる効果
 
 	SealSeconds int  // 当たった味方が「たたかう」しか使えなくなる秒数
 	HPToOne     bool // 当たった味方のHPを1にする
@@ -77,18 +76,9 @@ func (r SkillRule) usableAt(hpPercent int) bool {
 	return hpPercent >= r.MinHP && (r.BelowHP == 0 || hpPercent < r.BelowHP)
 }
 
-// Debuff は技が当たった味方の能力を下げる効果。Stat は DebuffStats のどれか。
-type Debuff struct {
-	Stat             string
-	Percent, Seconds int
-}
-
-// DebuffStats は効果の列で下げられる能力の名前。攻撃は物攻と魔攻、
+// EffectStats は効果の列で上げ下げできる能力の名前。攻撃は物攻と魔攻、
 // 防御は物防と魔防の両方。
-var DebuffStats = []string{"物攻", "魔攻", "攻撃", "物防", "魔防", "防御"}
-
-// BuffStats は味方の技の効果の列で上げられる能力の名前。
-var BuffStats = []string{"物攻", "魔攻", "攻撃", "物防", "魔防", "防御"}
+var EffectStats = []string{"物攻", "魔攻", "攻撃", "物防", "魔防", "防御"}
 
 // PartySkill は味方の技1つ(技Lvの行をまとめたもの)。
 type PartySkill struct {
@@ -129,8 +119,8 @@ type PartySkillLevel struct {
 	GuardHPPercent, GuardCount              int
 }
 
-// StatEffect は能力を上げる・下げる効果。Up なら BuffStats、そうでなければ
-// DebuffStats のどれか。PercentAll は全員に使ったときの%(0なら Percent)。
+// StatEffect は能力(EffectStats のどれか)を上げる・下げる効果。
+// PercentAll は全員に使ったときの%(0なら Percent)。
 // Seconds が0なのは、かばうと一緒に使う(かばい終わるまで続く)ときだけ。
 // To は味方の技だけで、技の対象とちがう相手にかけるときの相手(EffectSelf など)。
 type StatEffect struct {
@@ -174,7 +164,9 @@ func (p *parser) enemySkills(s *sheet) []EnemySkill {
 			continue
 		}
 		seen[name] = r.line
-		out = append(out, p.checkEnemySkill(s, r, p.enemySkillTable(s, r, name)))
+		sk := p.enemySkillTable(s, r, name)
+		p.checkEnemySkill(s, r, sk)
+		out = append(out, sk)
 	}
 	for i := range out {
 		sk := &out[i]
@@ -198,7 +190,7 @@ func (p *parser) enemySkills(s *sheet) []EnemySkill {
 }
 
 // checkEnemySkill は、数の範囲を調べる。
-func (p *parser) checkEnemySkill(s *sheet, r row, sk EnemySkill) EnemySkill {
+func (p *parser) checkEnemySkill(s *sheet, r row, sk EnemySkill) {
 	p.checkCT(s, r, sk.Name, sk.CT)
 	if sk.Knockback > 100 {
 		p.add("%s %d行目(%s): ノックバックは100までにしてください", s.name, r.line, sk.Name)
@@ -206,7 +198,6 @@ func (p *parser) checkEnemySkill(s *sheet, r row, sk EnemySkill) EnemySkill {
 	if sk.BelowHP > 0 && sk.MinHP >= sk.BelowHP {
 		p.add("%s %d行目(%s): 残りHPの書き方だと、使えるときがありません(%d%%以上%d%%未満)", s.name, r.line, sk.Name, sk.MinHP, sk.BelowHP)
 	}
-	return sk
 }
 
 func (p *parser) checkCT(s *sheet, r row, label string, ct int) {
@@ -385,13 +376,11 @@ func (p *parser) partySkillRow(s *sheet, r row, label string) PartySkillLevel {
 	}
 	l.Target, l.Ally = t.target, t.ally
 	if s.get(r, "物魔") != "" {
-		l.Magic = p.choice(s, r, "物魔", label, []string{"物", "物理"}, []string{"魔", "魔法"})
+		l.Magic = p.magic(s, r, label)
 	}
 	l.Element = p.element(s, r, label)
 	p.partySkillTable(s, r, label, &l)
-	if l.MP < 0 {
-		p.add("%s %d行目(%s): MPはマイナスにできません", s.name, r.line, label)
-	}
+
 	p.checkCT(s, r, label, l.CT)
 	for _, e := range l.Effects {
 		if e.Seconds == 0 && (l.CoverCount == 0 || e.To != "") {
@@ -401,24 +390,15 @@ func (p *parser) partySkillRow(s *sheet, r row, label string) PartySkillLevel {
 	return l
 }
 
-// optNum は空なら0の整数の列を読む。
-func (p *parser) optNum(s *sheet, r row, key, label string) int {
-	if s.get(r, key) == "" {
-		return 0
-	}
-	return p.num(s, r, key, label)
-}
-
-// choice は2択の列を読む。second のどれかならtrue。
-func (p *parser) choice(s *sheet, r row, key, label string, first, second []string) bool {
-	cell := s.get(r, key)
-	if slices.Contains(first, cell) {
-		return false
-	}
-	if slices.Contains(second, cell) {
+// magic は物魔の列を読む。「魔」ならtrue。
+func (p *parser) magic(s *sheet, r row, label string) bool {
+	switch cell := s.get(r, "物魔"); cell {
+	case "魔", "魔法":
 		return true
+	case "物", "物理":
+	default:
+		p.add("%s %d行目(%s): 物魔の「%s」がわかりません(物 か 魔)", s.name, r.line, label, cell)
 	}
-	p.add("%s %d行目(%s): %sの「%s」がわかりません(%s か %s)", s.name, r.line, label, key, cell, first[0], second[0])
 	return false
 }
 
@@ -428,48 +408,3 @@ var halfWidth = strings.NewReplacer(
 	"５", "5", "６", "6", "７", "7", "８", "8", "９", "9",
 	"％", "%", "（", "(", "）", ")", "，", ",", "＋", "+", "／", "/", "．", ".",
 )
-
-// percent は「70%」のような確率(0〜100)を読む。%は付けなくてもよい。
-func (p *parser) percent(s *sheet, r row, key, label string) int {
-	cell := halfWidth.Replace(s.get(r, key))
-	v, err := strconv.Atoi(strings.TrimSpace(strings.TrimSuffix(cell, "%")))
-	if err != nil || v < 0 || v > 100 {
-		p.add("%s %d行目(%s): %sの「%s」は 70%% のように0〜100%%で書いてください", s.name, r.line, label, key, s.get(r, key))
-		return 0
-	}
-	return v
-}
-
-// effectRule は効果の列に書ける言い方の1つ。apply には見つかった言葉
-// (w)と、それを数字にしたもの(n、数字でなければ0)を渡す。
-type effectRule[T any] struct {
-	re    *regexp.Regexp
-	apply func(w []string, n []int, sk *T)
-}
-
-func rule[T any](pattern string, apply func(w []string, n []int, sk *T)) effectRule[T] {
-	return effectRule[T]{regexp.MustCompile(pattern), apply}
-}
-
-// effects は、文で書いた効果の列(key)を読む。いくつか書くときは「、」か改行で
-// 区切る。rules に無い言い方は、ゲームがまだできないものとして p.unsupported に
-// 入れる(その効果は無いものとして読み進める)。
-func effects[T any](p *parser, s *sheet, r row, label, key string, rules []effectRule[T], sk *T) {
-	text := halfWidth.Replace(s.get(r, key))
-	for _, rl := range rules {
-		text = rl.re.ReplaceAllStringFunc(text, func(match string) string {
-			w := rl.re.FindStringSubmatch(match)
-			n := make([]int, len(w))
-			for i, v := range w {
-				n[i], _ = strconv.Atoi(v)
-			}
-			rl.apply(w, n, sk)
-			return "、"
-		})
-	}
-	for _, rest := range strings.FieldsFunc(text, func(c rune) bool {
-		return strings.ContainsRune("、。,. 　\t\r\n・", c)
-	}) {
-		p.unsupported = append(p.unsupported, s.name+" "+strconv.Itoa(r.line)+"行目("+label+"): "+key+"の「"+rest+"」はゲームがまだできません")
-	}
-}

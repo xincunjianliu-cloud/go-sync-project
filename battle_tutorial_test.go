@@ -25,9 +25,8 @@ func TestBattleTutorialCommandsPageFits(t *testing.T) {
 	lines := strings.Split(body, "\n")
 	x, y := tutorialBodyOrigin(box, lines, face, spacing)
 	bottom := y + float64(len(lines))*spacing
-	_, by, _, _ := box.toScreen()
-	if bottom > by {
-		t.Errorf("本文の下端 %.0f が枠の上端 %.0f にかかっている", bottom, by)
+	if top := tutorialInset(box).y; bottom > top {
+		t.Errorf("本文の下端 %.0f が枠の上端 %.0f にかかっている", bottom, top)
 	}
 	if x < 0 {
 		t.Errorf("本文が画面の左からはみ出している (x=%.0f)", x)

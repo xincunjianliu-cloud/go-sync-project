@@ -4,18 +4,18 @@ import "slices"
 
 // レバーで出し入れするタイル。
 //
-// タイルレイヤーにカスタムプロパティ leveropen(bool) = true を付けると、
-// そのレイヤーのタイルは「レバー壁(type=event, text=event_wall, lever=<id>)の
-// レバーが上がっている範囲」でだけ描かれる(wallタイルは当たり判定も持つ)。
-// 例: 水の上に机の橋を並べたレイヤーにleveropenを付け、同じ範囲にレバー壁を
-// 置くと、レバーを上げたときだけ机が現れて渡れるようになる。
+// タイルレイヤーのクラスを「レバーで出るレイヤー」にすると、そのレイヤーの
+// タイルは「レバーの壁」の、レバーが上がっている範囲でだけ描かれる
+// (wallタイルは当たり判定も持つ)。
+// 例: 水の上に机の橋を並べたレイヤーを「レバーで出るレイヤー」にし、同じ範囲に
+// 「レバーの壁」を置くと、レバーを上げたときだけ机が現れて渡れるようになる。
 // レバー壁が開いたときの見た目は、このレイヤーに描いたタイルだけで決まる(既定の画像は無い)。
 // 通れるか通れないかは、絵やレイヤーではなく「レバーの壁」の欄「レバーを上げると」
-// だけで決まる(leverWallMode)。
+// だけで決まる(名札 levermode)。
 // Tiledでの表示/非表示(目のアイコン)はゲームには影響しない。
 
-// isLeverOpenLayer はleveropen=trueのタイルレイヤーか。
-func isLeverOpenLayer(layer TiledLayer) bool { return layerFlag(layer, "leveropen") }
+// isLeverOpenLayer はクラス「レバーで出るレイヤー」にしたレイヤーか(名札 leveropen=true)。
+func isLeverOpenLayer(layer TiledLayer) bool { return hasFlag(layer.Properties, "leveropen") }
 
 // 「レバーの壁」の動き(名札 levermode)。名札が無ければ leverModeOpens。
 const (
@@ -47,7 +47,7 @@ func (s *FieldScene) leverPassAt(i int, allOpen bool) bool {
 	if s.leverBridgeAt(i, allOpen) {
 		return true
 	}
-	if i < 0 || i >= len(s.tileMap.leverPassCells) {
+	if s.tileMap.leverPassCells == nil {
 		return false
 	}
 	lever := s.tileMap.leverPassCells[i].closes
@@ -57,7 +57,7 @@ func (s *FieldScene) leverPassAt(i int, allOpen bool) bool {
 // leverBridgeAt は、マスiに今渡れる橋(「通れない → 通れる」でレバーが上がっている、
 // または「ずっと通れる」)があるか。
 func (s *FieldScene) leverBridgeAt(i int, allOpen bool) bool {
-	if i < 0 || i >= len(s.tileMap.leverPassCells) {
+	if s.tileMap.leverPassCells == nil {
 		return false
 	}
 	c := s.tileMap.leverPassCells[i]
@@ -83,20 +83,17 @@ func (s *FieldScene) leverWallBlocks(obj TiledObject, p map[string]string, left,
 }
 
 // objCellRange はオブジェクトの四角にかかるマスの範囲(x1,y1は含まない)。
-func (tmap *TiledMap) objCellRange(obj TiledObject) (x0, y0, x1, y1 int) {
-	x0, y0 = int(obj.X)/tmap.TileWidth, int(obj.Y)/tmap.TileHeight
-	x1 = (int(obj.X+obj.Width) + tmap.TileWidth - 1) / tmap.TileWidth
-	y1 = (int(obj.Y+obj.Height) + tmap.TileHeight - 1) / tmap.TileHeight
-	return max(x0, 0), max(y0, 0), min(x1, tmap.Width), min(y1, tmap.Height)
+func (m TiledMap) objCellRange(obj TiledObject) (x0, y0, x1, y1 int) {
+	x0, y0 = int(obj.X)/m.TileWidth, int(obj.Y)/m.TileHeight
+	x1 = (int(obj.X+obj.Width) + m.TileWidth - 1) / m.TileWidth
+	y1 = (int(obj.Y+obj.Height) + m.TileHeight - 1) / m.TileHeight
+	return max(x0, 0), max(y0, 0), min(x1, m.Width), min(y1, m.Height)
 }
 
 // buildLeverTileIndex はleveropenレイヤーのマスとレバー壁の対応を作る。
 // leveropenレイヤーが無いマップでは何もしない。
 func buildLeverTileIndex(tmap *TiledMap) {
-	hasLeverLayer := slices.ContainsFunc(tmap.Layers, func(l TiledLayer) bool {
-		return l.Type == "tilelayer" && isLeverOpenLayer(l)
-	})
-	if !hasLeverLayer || tmap.Width <= 0 || tmap.TileWidth <= 0 || tmap.TileHeight <= 0 {
+	if !slices.ContainsFunc(tmap.Layers, isLeverOpenLayer) {
 		return
 	}
 
@@ -135,9 +132,6 @@ func buildLeverTileIndex(tmap *TiledMap) {
 
 // leverTileShown はleveropenレイヤーのマスiのタイルを今出すかどうか。
 func (s *FieldScene) leverTileShown(i int) bool {
-	cells := s.tileMap.leverCellLevers
-	if i < 0 || i >= len(cells) || cells[i] == "" {
-		return false
-	}
-	return s.game.RaisedLevers[cells[i]]
+	lever := s.tileMap.leverCellLevers[i]
+	return lever != "" && s.game.RaisedLevers[lever]
 }

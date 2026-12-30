@@ -39,7 +39,7 @@ func TestAutoSaveChecksumDetectsCorruption(t *testing.T) {
 func TestNewestAutoSaveUsesHighestGeneration(t *testing.T) {
 	older := &SaveData{AutoSaveGeneration: 3}
 	newer := &SaveData{AutoSaveGeneration: 4}
-	if got := newestAutoSave([]*SaveData{newer, nil, older}); got != newer {
+	if got := newestAutoSave([]*SaveData{newer, older}); got != newer {
 		t.Fatalf("newestAutoSave() = %#v, want generation %d", got, newer.AutoSaveGeneration)
 	}
 }

@@ -1,58 +1,43 @@
 package main
 
 import (
-	"image/color"
-
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/text/v2"
 	"github.com/hajimehoshi/ebiten/v2/vector"
 )
 
 const (
-	backBtnR            = 36.0
-	backBtnMarginLeft   = 24.0
-	backBtnMarginBottom = 52.0
-	backBtnKeyGapY      = 4.0
-	backBtnBorderWidth  = 4.0
+	backBtnR           = 36.0
+	backBtnCX          = 60.0
+	backBtnCY          = gameHeight - 52.0
+	backBtnKeyGapY     = 4.0
+	backBtnBorderWidth = 4.0
 )
 
-func backBtnCenter() (cx, cy float64) {
-	return backBtnMarginLeft + backBtnR, float64(gameHeight) - backBtnMarginBottom
-}
-
-func backBtnRect() (x, y, w, h float64) {
-	cx, cy := backBtnCenter()
-	size := backBtnR * 2
-	return cx - backBtnR, cy - backBtnR, size, size
-}
+var backBtnRect = tapRect{x: backBtnCX - backBtnR, y: backBtnCY - backBtnR, w: backBtnR * 2, h: backBtnR * 2}
 
 // isTouchBackPressed は左下の戻るボタンを押したか。ボタンを描いていない画面
 // (戦闘など)で左下を押しても「戻る」にならないよう、直接は呼ばずに
 // ボタンを描いている画面でisBackPressedを使う。
-func isTouchBackPressed() bool {
-	x, y, w, h := backBtnRect()
-	for _, p := range justPressedTouchPoints() {
-		if p.inRect(x, y, w, h) {
-			return true
-		}
-	}
-	return false
-}
+func isTouchBackPressed() bool { return backBtnRect.justPressed(0) }
 
 func drawBackButton(screen *ebiten.Image, game *Game) {
-	cx, cy := backBtnCenter()
-	x, y, w, h := backBtnRect()
-	fillRect(screen, x, y, w, h, color.NRGBA{0, 0, 0, 170})
-	vector.StrokeRect(screen, float32(x), float32(y), float32(w), float32(h), backBtnBorderWidth, color.White, false)
+	r := backBtnRect
+	// 線の外側の半分と、上のEscのキーの分だけ広げる。
+	area := tapRect{x: r.x - backBtnBorderWidth, y: r.y - 40, w: r.w + backBtnBorderWidth*2, h: r.h + 40 + backBtnBorderWidth}
+	drawCached(screen, drawSlot{name: "戻るボタン"}, area, game.MobileMode, func(dst *ebiten.Image) {
+		fillRect(dst, r.x, r.y, r.w, r.h, uiColorBoxFill)
+		vector.StrokeRect(dst, float32(r.x), float32(r.y), float32(r.w), float32(r.h), backBtnBorderWidth, uiColorBoxLine, false)
 
-	s := backBtnR * 0.55
-	fillTriPath(screen, color.White, [][2]float64{
-		{cx - s, cy},
-		{cx + s*0.3, cy - s},
-		{cx + s*0.3, cy + s},
+		const s = backBtnR * 0.55
+		fillTriPath(dst, uiColorText, [][2]float64{
+			{backBtnCX - s, backBtnCY},
+			{backBtnCX + s*0.3, backBtnCY - s},
+			{backBtnCX + s*0.3, backBtnCY + s},
+		})
+
+		if !game.MobileMode {
+			drawKeyCap(dst, game, "Esc", ctrlLabelFontSize, backBtnCX, r.y-backBtnKeyGapY, keyHintColor(false, true), text.AlignCenter, text.AlignEnd)
+		}
 	})
-
-	if !game.MobileMode {
-		drawKeyCap(screen, game, "Esc", ctrlLabelFontSize, cx, cy-backBtnR-backBtnKeyGapY, keyHintColor(false, true), text.AlignCenter, text.AlignEnd)
-	}
 }

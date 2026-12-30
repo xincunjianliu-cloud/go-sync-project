@@ -50,7 +50,7 @@ func loadStatSheet() (*statsheet.Data, error) {
 	if err != nil {
 		return nil, err
 	}
-	data, err := statsheet.Load(cfg, fetchStatSheet, gameSheetInfo())
+	data, err := statsheet.Load(cfg, fetchSheet, gameSheetInfo())
 	if err != nil {
 		return nil, err
 	}
@@ -220,7 +220,7 @@ func sheetSkillUses(uses []statsheet.SkillUse) []EnemySkillUse {
 	return out
 }
 
-// sheetDebuffs は効果の列で下げる能力(statsheet.DebuffStats)の、ゲームでの効果。
+// sheetDebuffs は効果の列で下げる能力(statsheet.EffectStats)の、ゲームでの効果。
 var sheetDebuffs = map[string]EffectType{
 	"物攻": EffectDebuffPhysAtk,
 	"魔攻": EffectDebuffMagicAtk,
@@ -230,7 +230,7 @@ var sheetDebuffs = map[string]EffectType{
 	"防御": EffectDebuffDefBoth,
 }
 
-// sheetBuffs は効果の列で上げる能力(statsheet.BuffStats)の、ゲームでの効果。
+// sheetBuffs は効果の列で上げる能力(statsheet.EffectStats)の、ゲームでの効果。
 var sheetBuffs = map[string]EffectType{
 	"物攻": EffectBuffPhysAtkUp,
 	"魔攻": EffectBuffMagicAtkUp,
@@ -314,7 +314,7 @@ func sheetEnemySkill(sk statsheet.EnemySkill) EnemySkill {
 	out := EnemySkill{
 		Name: sk.Name, Target: TargetSingle, Element: ElemPhysicalNone,
 		Power: sk.Power, ReturnPosition: float64(100 - sk.CT),
-		Knockback: float64(sk.Knockback), Repeat: sk.Repeat,
+		Effects: sheetStatEffects(sk.Debuffs), Knockback: float64(sk.Knockback), Repeat: sk.Repeat,
 		SealSeconds: float64(sk.SealSeconds), HPToOne: sk.HPToOne,
 		MaxHPPercent: sk.MaxHPPercent, DrainNum: sk.DrainNum, DrainDen: sk.DrainDen, DrainMax: sk.DrainMax,
 		SelfHealPercent: sk.SelfHealPercent,
@@ -331,9 +331,6 @@ func sheetEnemySkill(sk statsheet.EnemySkill) EnemySkill {
 	}
 	if sk.Magic {
 		out.Element = ElemMagicNone
-	}
-	for _, d := range sk.Debuffs {
-		out.Effects = append(out.Effects, SkillEffect{Type: sheetDebuffs[d.Stat], Percent: d.Percent, Seconds: float64(d.Seconds)})
 	}
 	return out
 }
@@ -384,21 +381,10 @@ func (b *balanceSetup) save() {
 	}
 }
 
-// maxSkillLevel は技のレベルの上限(いちばん多い技に合わせる)。
-var maxSkillLevel = func() int {
-	n := 1
-	for _, skills := range characterSkillSets {
-		for _, sk := range skills {
-			n = max(n, len(sk.Levels))
-		}
-	}
-	return n
-}()
-
 // normalize は範囲の外の値や、今の表にいない敵を直す。
 func (b *balanceSetup) normalize() {
 	b.Level = max(1, min(b.Level, maxPlayerLevel))
-	b.SkillLv = max(1, min(b.SkillLv, maxSkillLevel))
+	b.SkillLv = max(1, min(b.SkillLv, MaxSkillLevel))
 	b.Enemies = slices.DeleteFunc(b.Enemies, func(name string) bool {
 		_, ok := balanceEnemyStats(name)
 		return !ok
@@ -451,13 +437,12 @@ func (e EnemyStats) hasSkill(name string) bool {
 }
 
 // balanceEnemyByName は、戦闘での敵の名前(ボスは「花子さん」など)から数値を引く。
-func balanceEnemyByName(name string) (EnemyStats, bool) {
-	for i, boss := range BossNames {
-		if boss == name {
-			return balanceEnemyStats(fmt.Sprintf("boss_%d", i+1))
-		}
+func balanceEnemyByName(name string) EnemyStats {
+	if i := slices.Index(BossNames[:], name); i >= 0 {
+		name = fmt.Sprintf("boss_%d", i+1)
 	}
-	return balanceEnemyStats(name)
+	e, _ := balanceEnemyStats(name)
+	return e
 }
 
 // removeEnemy はi番目の相手を外す。マップの相手は、まとめて外す。
@@ -517,14 +502,11 @@ func (b *balanceSetup) summaryNoLevel() string {
 	if b.Zone != nil {
 		parts = append(parts, b.Zone.Place+b.Zone.countLabel())
 	} else {
-		var names []string
 		count := map[string]int{}
 		for _, name := range b.Enemies {
-			if count[name]++; count[name] == 1 {
-				names = append(names, name)
-			}
+			count[name]++
 		}
-		for _, name := range names {
+		for _, name := range uniqueNames(b.Enemies) {
 			e, _ := balanceEnemyStats(name)
 			label := e.Name
 			if count[name] > 1 {
@@ -647,7 +629,8 @@ func newBalanceBattle(g *Game, setup balanceSetup) *BattleScene {
 	} else if _, ok := bossIndexFromEnemyType(names[0]); ok {
 		evType, names = names[0], nil
 	}
-	s := NewBattleScene(g, "", 0, 0, 0, evType, names)
+	// マップでは戦わないので、背景はゲームの最初のマップのものにする。
+	s := NewBattleScene(g, startMapPath, 0, 0, 0, evType, names)
 	for i := range s.enemies {
 		e := &s.enemies[i]
 		name := evType
@@ -668,19 +651,10 @@ func newBalanceBattle(g *Game, setup balanceSetup) *BattleScene {
 
 // sheetProblemLines は読み込みの失敗を、画面に出す行に分ける。
 func sheetProblemLines(err error) []string {
-	var problems statsheet.Problems
-	if errors.As(err, &problems) {
+	if problems, ok := errors.AsType[statsheet.Problems](err); ok {
 		return problems
 	}
 	return []string{err.Error()}
-}
-
-// defaultBalanceEnemy は初めて開いたときの相手。
-func defaultBalanceEnemy() string {
-	if len(EnemyDatabase) == 0 {
-		return ""
-	}
-	return EnemyDatabase[0].Name
 }
 
 // gameSheetInfo はゲームに今入っている技。シートと照らし合わせるのに使う。

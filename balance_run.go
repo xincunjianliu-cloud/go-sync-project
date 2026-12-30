@@ -222,12 +222,8 @@ func (r *balanceRun) drawButtons(screen *ebiten.Image, g *Game) {
 		{balQuitRect, "やめる", false},
 		{balSpeedRect, fmt.Sprintf("速さ×%d", balanceSpeeds[r.scene.speed]), r.scene.speed > 0},
 	} {
-		fg := uiColorText
-		if b.selected {
-			fg = uiColorSelect
-		}
-		fillRect(screen, b.rect.x, b.rect.y, b.rect.w, b.rect.h, balColorButton)
-		strokeRectInside(screen, b.rect, 2, balColorLine)
+		drawUIBox(screen, b.rect, b.selected)
+		fg := keyHintColor(b.selected, true)
 		drawTextAligned(screen, b.label, face, b.rect.x+b.rect.w/2, b.rect.y+b.rect.h/2, fg, text.AlignCenter, text.AlignCenter)
 	}
 }
@@ -248,14 +244,8 @@ func tallyRows(t battleTally, side tallySide, names []string) []tallyRow {
 		}
 	}
 	if side == tallyEnemy {
-		done := map[string]bool{}
-		for _, name := range names {
-			if done[name] {
-				continue
-			}
-			done[name] = true
-			stats, _ := balanceEnemyByName(name)
-			for _, sk := range stats.Skills {
+		for _, name := range uniqueNames(names) {
+			for _, sk := range balanceEnemyByName(name).Skills {
 				k := tallyKey{tallyEnemy, name, sk.Name}
 				if _, ok := t[k]; !ok {
 					rows = append(rows, tallyRow{tallyKey: k})

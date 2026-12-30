@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"io"
 	"slices"
 	"strings"
@@ -58,130 +59,63 @@ var bgmByKey = map[string]string{
 	"talk_sad":        bgmTalkSad,
 }
 
-func resolveBGMKey(key string) (string, bool) {
-	path, ok := bgmByKey[key]
-	return path, ok
-}
-
-const (
-	seDecide        = "assets/se/se_decide.mp3"
-	seCancel        = "assets/se/se_cancel.mp3"
-	seCursor        = "assets/se/se_cursor.mp3"
-	seError         = "assets/se/se_error.mp3"
-	seMenuOpen      = "assets/se/se_menu_open.mp3"
-	seMenuClose     = "assets/se/se_menu_close.mp3"
-	seDash          = "assets/se/se_dash.mp3"
-	seTreasureOpen  = "assets/se/se_treasure_open.mp3"
-	seItemGet       = "assets/se/se_item_get.mp3"
-	seEncounter     = "assets/se/se_encounter.mp3"
-	seActionStart   = "assets/se/se_action_start.mp3"
-	seCritical      = "assets/se/se_critical.mp3"
-	seItemUse       = "assets/se/se_item_use.mp3"
-	seWallDisappear = "assets/se/se_wall_disappear.mp3"
-	seEnemyDefeated = "assets/se/se_enemy_defeated.mp3"
-	seLevelUp       = "assets/se/se_level_up.mp3"
-	seMapMove       = "assets/se/se_map_move.mp3"
-	seSwitch        = "assets/se/se_switch.mp3"
-	seLogOpen       = "assets/se/se_log_open.mp3"
-	seDialogueEnd   = "assets/se/se_dialogue_end.mp3"
-	seSkillLevelUp  = "assets/se/se_skill_level_up.mp3"
-	seSkillLevel2   = "assets/se/se_skill_level_2.mp3"
-	seSkillLevel3   = "assets/se/se_skill_level_3.mp3"
-	seRewind        = "assets/se/se_rewind.mp3"
-	seGameStart     = "assets/se/se_game_start.mp3"
-	seMenuHeal      = "assets/se/se_menu_heal.mp3"
-	seSkillDash     = "assets/se/se_skill_dash.mp3"
-	seSkillCharge   = "assets/se/se_skill_charge.mp3"
-	seSkillBlast    = "assets/se/se_skill_blast.mp3"
-	seSkillAir      = "assets/se/se_skill_air.mp3"
-	seSkillFire     = "assets/se/se_skill_fire.mp3"
-	seSkillRising   = "assets/se/se_skill_rising.mp3"
-	seSkillStrings  = "assets/se/se_skill_heal_strings.mp3"
-	seSkillHighNote = "assets/se/se_skill_high_notes.mp3"
-	seSkillMachine  = "assets/se/se_skill_machine.mp3"
-	seSkillStaff    = "assets/se/se_skill_staff.mp3"
-	seSkillSlash    = "assets/se/se_skill_slash.mp3"
-	seSkillSlash2   = "assets/se/se_skill_slash_sweep.mp3"
-	seSkillSlash3   = "assets/se/se_skill_slash_impact.mp3"
-	seSkillIce      = "assets/se/se_skill_ice_crack.mp3"
-	seSkillGlass    = "assets/se/se_skill_glass_release.mp3"
-	seSkillSharpTom = "assets/se/se_skill_sharp_tom.mp3"
-	seSkillElectric = "assets/se/se_skill_electric.mp3"
-	seSkillWind     = "assets/se/se_skill_wind.mp3"
-	seSkillFirePuff = "assets/se/se_skill_fire_puff.mp3"
-	seSkillHeal     = "assets/se/se_skill_heal.mp3"
-	seTitleCall     = "assets/se/se_title_call.mp3" // 章のタイトルコール
-	seAttackHit     = "assets/se/se_attack_hit.mp3" // カウンター・合体攻撃が敵に当たった
-	sePartyHit      = "assets/se/se_party_hit.mp3"  // 敵の攻撃が味方に当たった
-	seGuard         = "assets/se/se_guard.mp3"      // ガードで耐えた
-	sePartyDown     = "assets/se/se_party_down.mp3" // 味方が倒れた
-	seSaveDone      = "assets/se/se_save_done.mp3"  // セーブが終わった
-	seEvade         = "assets/se/se_evade.mp3"      // 敵の攻撃をよけた
-	seDebuff        = "assets/se/se_debuff.mp3"     // 味方に弱体がかかった
-)
-
 // seByKey は再生対象にする効果音だけを登録する。実音の差し替えは
 // 対応するファイルを入れ替えるだけでよい。
 var seByKey = map[string]string{
-	"decide":          seDecide,
-	"cancel":          seCancel,
-	"cursor":          seCursor,
-	"error":           seError,
-	"menu_open":       seMenuOpen,
-	"menu_close":      seMenuClose,
-	"dash":            seDash,
-	"treasure_open":   seTreasureOpen,
-	"item_get":        seItemGet,
-	"encounter":       seEncounter,
-	"action_start":    seActionStart,
-	"critical":        seCritical,
-	"item_use":        seItemUse,
-	"enemy_defeated":  seEnemyDefeated,
-	"level_up":        seLevelUp,
-	"wall_disappear":  seWallDisappear,
-	"map_move":        seMapMove,
-	"switch":          seSwitch,
-	"log_open":        seLogOpen,
-	"dialogue_end":    seDialogueEnd,
-	"skill_level_up":  seSkillLevelUp,
-	"skill_level_2":   seSkillLevel2,
-	"skill_level_3":   seSkillLevel3,
-	"rewind":          seRewind,
-	"game_start":      seGameStart,
-	"menu_heal":       seMenuHeal,
-	"skill_dash":      seSkillDash,
-	"skill_charge":    seSkillCharge,
-	"skill_blast":     seSkillBlast,
-	"skill_air":       seSkillAir,
-	"skill_fire":      seSkillFire,
-	"skill_rising":    seSkillRising,
-	"skill_strings":   seSkillStrings,
-	"skill_high":      seSkillHighNote,
-	"skill_machine":   seSkillMachine,
-	"skill_staff":     seSkillStaff,
-	"skill_slash":     seSkillSlash,
-	"skill_slash_2":   seSkillSlash2,
-	"skill_slash_3":   seSkillSlash3,
-	"skill_ice":       seSkillIce,
-	"skill_glass":     seSkillGlass,
-	"skill_sharp_tom": seSkillSharpTom,
-	"skill_electric":  seSkillElectric,
-	"skill_wind":      seSkillWind,
-	"skill_fire_puff": seSkillFirePuff,
-	"skill_heal":      seSkillHeal,
-	"title_call":      seTitleCall,
-	"attack_hit":      seAttackHit,
-	"party_hit":       sePartyHit,
-	"guard":           seGuard,
-	"party_down":      sePartyDown,
-	"save_done":       seSaveDone,
-	"evade":           seEvade,
-	"debuff":          seDebuff,
-}
-
-func resolveSEKey(key string) (string, bool) {
-	path, ok := seByKey[key]
-	return path, ok
+	"decide":          "assets/se/se_decide.mp3",
+	"cancel":          "assets/se/se_cancel.mp3",
+	"cursor":          "assets/se/se_cursor.mp3",
+	"error":           "assets/se/se_error.mp3",
+	"menu_open":       "assets/se/se_menu_open.mp3",
+	"menu_close":      "assets/se/se_menu_close.mp3",
+	"dash":            "assets/se/se_dash.mp3",
+	"treasure_open":   "assets/se/se_treasure_open.mp3",
+	"item_get":        "assets/se/se_item_get.mp3",
+	"encounter":       "assets/se/se_encounter.mp3",
+	"action_start":    "assets/se/se_action_start.mp3",
+	"critical":        "assets/se/se_critical.mp3",
+	"item_use":        "assets/se/se_item_use.mp3",
+	"enemy_defeated":  "assets/se/se_enemy_defeated.mp3",
+	"level_up":        "assets/se/se_level_up.mp3",
+	"wall_disappear":  "assets/se/se_wall_disappear.mp3",
+	"map_move":        "assets/se/se_map_move.mp3",
+	"switch":          "assets/se/se_switch.mp3",
+	"log_open":        "assets/se/se_log_open.mp3",
+	"dialogue_end":    "assets/se/se_dialogue_end.mp3",
+	"skill_level_up":  "assets/se/se_skill_level_up.mp3",
+	"skill_level_2":   "assets/se/se_skill_level_2.mp3",
+	"skill_level_3":   "assets/se/se_skill_level_3.mp3",
+	"rewind":          "assets/se/se_rewind.mp3",
+	"game_start":      "assets/se/se_game_start.mp3",
+	"menu_heal":       "assets/se/se_menu_heal.mp3",
+	"skill_dash":      "assets/se/se_skill_dash.mp3",
+	"skill_charge":    "assets/se/se_skill_charge.mp3",
+	"skill_blast":     "assets/se/se_skill_blast.mp3",
+	"skill_air":       "assets/se/se_skill_air.mp3",
+	"skill_fire":      "assets/se/se_skill_fire.mp3",
+	"skill_rising":    "assets/se/se_skill_rising.mp3",
+	"skill_strings":   "assets/se/se_skill_heal_strings.mp3",
+	"skill_high":      "assets/se/se_skill_high_notes.mp3",
+	"skill_machine":   "assets/se/se_skill_machine.mp3",
+	"skill_staff":     "assets/se/se_skill_staff.mp3",
+	"skill_slash":     "assets/se/se_skill_slash.mp3",
+	"skill_slash_2":   "assets/se/se_skill_slash_sweep.mp3",
+	"skill_slash_3":   "assets/se/se_skill_slash_impact.mp3",
+	"skill_ice":       "assets/se/se_skill_ice_crack.mp3",
+	"skill_glass":     "assets/se/se_skill_glass_release.mp3",
+	"skill_sharp_tom": "assets/se/se_skill_sharp_tom.mp3",
+	"skill_electric":  "assets/se/se_skill_electric.mp3",
+	"skill_wind":      "assets/se/se_skill_wind.mp3",
+	"skill_fire_puff": "assets/se/se_skill_fire_puff.mp3",
+	"skill_heal":      "assets/se/se_skill_heal.mp3",
+	"title_call":      "assets/se/se_title_call.mp3", // 章のタイトルコール
+	"attack_hit":      "assets/se/se_attack_hit.mp3", // カウンター・合体攻撃が敵に当たった
+	"party_hit":       "assets/se/se_party_hit.mp3",  // 敵の攻撃が味方に当たった
+	"guard":           "assets/se/se_guard.mp3",      // ガードで耐えた
+	"party_down":      "assets/se/se_party_down.mp3", // 味方が倒れた
+	"save_done":       "assets/se/se_save_done.mp3",  // セーブが終わった
+	"evade":           "assets/se/se_evade.mp3",      // 敵の攻撃をよけた
+	"debuff":          "assets/se/se_debuff.mp3",     // 味方に弱体がかかった
 }
 
 type AudioManager struct {
@@ -194,6 +128,8 @@ type AudioManager struct {
 	seVolume     float64
 	masterVolume float64
 	sePlayers    []*audio.Player
+	// seStarted はこのフレームで鳴らし始めた効果音。
+	seStarted []string
 
 	waitingLoopSwitch bool
 	pendingLoopPath   string
@@ -205,13 +141,14 @@ type AudioManager struct {
 	fadeOutSpeed      float64
 	fadeOutNextPath   string
 	fadeOutNextFadeIn float64
-	fadeOutHardCut    bool
 	// pcmCache/pcmLoading/pcmFailedはバックグラウンドのデコードgoroutineと
 	// メインゴルーチンの両方から触るためpcmMuで保護する。
 	pcmMu      sync.Mutex
 	pcmCache   map[string][]byte
 	pcmLoading map[string]bool
-	pcmFailed  map[string]bool
+	// pcmFailed は用意できなかった曲・効果音と、次に取り直してよい時刻。
+	// 中身が壊れているなど、取り直しても同じものはゼロ値。
+	pcmFailed map[string]time.Time
 	// bgmLRU は最近再生(または先読み)したBGMのパス(古い順)。BGMのPCMは
 	// 1曲あたり数十MBになるため、合計がmaxCachedBGMBytesを超えたら古い曲から
 	// キャッシュを外す。
@@ -238,7 +175,14 @@ const maxCachedBGMBytes = 96 << 20
 // ように、2曲を続けて使う場合に備える）。
 const minCachedBGM = 2
 
-var errPCMFailed = errors.New("pcm decode failed")
+// pcmRetryWait は、通信の失敗で用意できなかった曲・効果音を、次に鳴らすときに
+// 取り直してよくなるまでの時間。電波が切れている間、鳴らすたびに待たされるのを防ぐ。
+const pcmRetryWait = 10 * time.Second
+
+var (
+	errPCMFailed = errors.New("pcm decode failed")
+	errPCMFetch  = errors.New("pcm fetch failed")
+)
 
 func NewAudioManager() *AudioManager {
 	return &AudioManager{
@@ -248,7 +192,7 @@ func NewAudioManager() *AudioManager {
 		masterVolume: defaultMasterVolume,
 		pcmCache:     make(map[string][]byte),
 		pcmLoading:   make(map[string]bool),
-		pcmFailed:    make(map[string]bool),
+		pcmFailed:    make(map[string]time.Time),
 	}
 }
 
@@ -264,57 +208,43 @@ func (a *AudioManager) effectiveSEVolume() float64 {
 	return a.seVolume * a.masterVolume
 }
 
-// decodePCM はmp3を最後まで読み切り、PCMデータを丸ごとメモリに展開する。
+// cachedPCM はデコード済みのPCMを返す(まだ・失敗ならnil)。
+func (a *AudioManager) cachedPCM(path string) []byte {
+	a.pcmMu.Lock()
+	defer a.pcmMu.Unlock()
+	return a.pcmCache[path]
+}
+
+// storePCM はデコードの結果を記録する。中身が空のプレースホルダーSEなどを毎回
+// デコードし直さないよう、失敗も記録しておく。
+func (a *AudioManager) storePCM(path string, pcm []byte, err error) {
+	a.pcmMu.Lock()
+	defer a.pcmMu.Unlock()
+	delete(a.pcmLoading, path)
+	switch {
+	case err == nil:
+		a.pcmCache[path] = pcm
+	case errors.Is(err, errPCMFetch):
+		a.pcmFailed[path] = time.Now().Add(pcmRetryWait)
+	default:
+		a.pcmFailed[path] = time.Time{}
+	}
+}
+
+// decodePCMData はmp3を最後まで読み切り、PCMデータを丸ごとメモリに展開する。
 // ストリーミングデコード(Playerが再生しながら少しずつmp3をデコードする方式)は、
 // スマホの非力なCPUだとデコードが再生に間に合わずバッファが枯渇し、
 // ブツブツ音の原因になる。事前に全部デコードしておけば再生中は
 // メモリからコピーするだけになり、デコード負荷による音切れがなくなる。
-// デコード結果は曲ごとにキャッシュし、2回目以降の再生(戦闘開始・終了の
-// 繰り返しなど)で重いデコードが毎回走らないようにする。
-// この関数はその場で同期的にデコードするため、BGMのような長い曲には
-// 使わず(画面が固まる)、requestPCMでバックグラウンドデコードすること。
-func (a *AudioManager) decodePCM(path string) (*bytes.Reader, int64, error) {
-	a.pcmMu.Lock()
-	pcm, ok := a.pcmCache[path]
-	failed := a.pcmFailed[path]
-	a.pcmMu.Unlock()
-	if ok {
-		return bytes.NewReader(pcm), int64(len(pcm)), nil
-	}
-	if failed {
-		return nil, 0, errPCMFailed
-	}
-
-	pcm, err := decodePCMData(path)
-	a.pcmMu.Lock()
-	if err != nil {
-		// 中身が空のプレースホルダーSEなどを毎回デコードし直さないよう、
-		// 失敗も記録しておく。
-		a.pcmFailed[path] = true
-	} else {
-		a.pcmCache[path] = pcm
-	}
-	a.pcmMu.Unlock()
-	if err != nil {
-		return nil, 0, err
-	}
-	return bytes.NewReader(pcm), int64(len(pcm)), nil
-}
-
-// decodePCMData はmp3を丸ごとPCMへデコードする。Web版はブラウザ組み込みの
-// デコーダを使う(pcm_decode_js.go)。
-func decodePCMData(path string) ([]byte, error) {
-	return decodePCMDataAt(path, prioUrgent)
-}
-
-// decodePCMDataAt はdecodePCMDataと同じだが、mp3がまだ届いていないときの
-// 取得の優先度をprioにする。デコードが終わったらmp3のバイト列は手放す
-// （PCMをキャッシュから外した後にまた必要になったら、取得し直す。
-// その場合もブラウザのHTTPキャッシュから返ることが多い）。
-func decodePCMDataAt(path string, prio int) ([]byte, error) {
+// Web版はブラウザ組み込みのデコーダを使う(pcm_decode_js.go)。
+//
+// prioはmp3がまだ届いていないときの取得の優先度。デコードが終わったらmp3の
+// バイト列は手放す（PCMをキャッシュから外した後にまた必要になったら、取得し
+// 直す。その場合もブラウザのHTTPキャッシュから返ることが多い）。
+func decodePCMData(path string, prio int) ([]byte, error) {
 	data, err := assetStore.getAt(path, prio)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%w: %w", errPCMFetch, err)
 	}
 	defer assetStore.release(path)
 	if len(data) == 0 {
@@ -324,6 +254,9 @@ func decodePCMDataAt(path string, prio int) ([]byte, error) {
 	pcm, err := decodeMP3ToPCM(data)
 	if err != nil {
 		return nil, err
+	}
+	if len(pcm) == 0 {
+		return nil, errPCMFailed
 	}
 	return trimTrailingSilence(pcm), nil
 }
@@ -337,14 +270,21 @@ func (a *AudioManager) requestPCM(path string) {
 
 // requestPCMAt はrequestPCMと同じだが、mp3の取得の優先度をprioにする。
 // 低い優先度で先読み中の曲を、後から高い優先度で頼み直すと、取得の順番が
-// 繰り上がる。
+// 繰り上がる。通信の失敗で用意できなかったものは、時間をおいて取り直す。
+// BGMはここで必ず容量上限(maxCachedBGMBytes)の管理対象に入れる(頼んだ後に
+// 流すのをやめた曲が、数えられないままメモリに残らないように)。
 func (a *AudioManager) requestPCMAt(path string, prio int) {
 	if path == "" {
 		return
 	}
+	a.touchBGM(path)
 	a.pcmMu.Lock()
 	_, cached := a.pcmCache[path]
-	failed := a.pcmFailed[path]
+	retryAt, failed := a.pcmFailed[path]
+	if failed && !retryAt.IsZero() && time.Now().After(retryAt) {
+		delete(a.pcmFailed, path)
+		failed = false
+	}
 	loading := a.pcmLoading[path]
 	if !cached && !failed && !loading {
 		a.pcmLoading[path] = true
@@ -360,27 +300,19 @@ func (a *AudioManager) requestPCMAt(path string, prio int) {
 	}
 
 	go func() {
-		pcm, err := decodePCMDataAt(path, prio)
-		a.pcmMu.Lock()
-		delete(a.pcmLoading, path)
-		if err != nil {
-			a.pcmFailed[path] = true
-		} else {
-			a.pcmCache[path] = pcm
-		}
-		a.pcmMu.Unlock()
+		pcm, err := decodePCMData(path, prio)
+		a.storePCM(path, pcm, err)
 	}()
 }
 
 // Prewarm は次に使いそうな曲・効果音を、取得の優先度prioでバックグラウンドで
-// 先にデコードしておく。BGMは容量上限(maxCachedBGMBytes)の管理対象に入れる。
+// 先にデコードしておく。
 func (a *AudioManager) Prewarm(prio int, paths ...string) {
 	if a == nil {
 		return
 	}
 	for _, p := range paths {
 		a.requestPCMAt(p, prio)
-		a.touchBGM(p)
 	}
 }
 
@@ -404,7 +336,8 @@ func (a *AudioManager) pcmSettled(path string) bool {
 	a.pcmMu.Lock()
 	defer a.pcmMu.Unlock()
 	_, ok := a.pcmCache[path]
-	return ok || a.pcmFailed[path]
+	_, failed := a.pcmFailed[path]
+	return ok || failed
 }
 
 // touchBGM はBGMのPCMキャッシュの使用順を更新し、容量の上限を超えた古い曲を
@@ -414,19 +347,14 @@ func (a *AudioManager) touchBGM(path string) {
 	if !strings.HasPrefix(path, "assets/bgm/") {
 		return
 	}
-	for i, p := range a.bgmLRU {
-		if p == path {
-			a.bgmLRU = append(a.bgmLRU[:i], a.bgmLRU[i+1:]...)
-			break
-		}
-	}
+	a.bgmLRU = slices.DeleteFunc(a.bgmLRU, func(p string) bool { return p == path })
 	a.bgmLRU = append(a.bgmLRU, path)
 	a.enforceBGMCacheLimit()
 }
 
 // enforceBGMCacheLimit はBGMのPCMの合計がmaxCachedBGMBytesを超えていれば、
-// 古い曲からキャッシュを外す。直近minCachedBGM曲と、再生開始を待っている曲・
-// デコード中の曲は外さない(外すと待っている再生が始まらなくなる)。
+// 古い曲からキャッシュを外す。直近minCachedBGM曲と、使っている最中の曲
+// (isBGMInUse)・デコード中の曲は外さない。
 // ロード地点で固定した曲(pinnedBGM)も外さないので、古くても先読みした曲の
 // 方が先に外れる。
 // デコードはバックグラウンドで終わるので、Updateからも毎フレーム呼ぶ。
@@ -439,7 +367,7 @@ func (a *AudioManager) enforceBGMCacheLimit() {
 	}
 	for i := 0; total > maxCachedBGMBytes && i < len(a.bgmLRU)-minCachedBGM; {
 		p := a.bgmLRU[i]
-		if a.pcmLoading[p] || a.isPendingPath(p) || a.pinnedBGM[p] {
+		if a.pcmLoading[p] || a.isBGMInUse(p) || a.pinnedBGM[p] {
 			i++
 			continue
 		}
@@ -465,11 +393,12 @@ func (a *AudioManager) PinBGM(paths []string) {
 	a.pcmMu.Unlock()
 }
 
-func (a *AudioManager) isPendingPath(path string) bool {
-	if slices.Contains(a.pendingPaths, path) {
-		return true
-	}
-	return a.fadeOutActive && a.fadeOutNextPath == path
+// isBGMInUse は、流しているか、これから流すと決まっている曲かを返す。流している
+// 曲は、キャッシュから外してもPlayerがPCMを持ち続けるのでメモリは空かない。
+func (a *AudioManager) isBGMInUse(path string) bool {
+	return path == a.bgmName || path == a.pendingLoopPath ||
+		slices.Contains(a.pendingPaths, path) ||
+		(a.fadeOutActive && a.fadeOutNextPath == path)
 }
 
 // startWhenDecoded はpathsのPCMが揃った時点でstartを実行する。揃っていれば
@@ -494,10 +423,14 @@ func (a *AudioManager) tryPendingStart() {
 		}
 	}
 	start := a.pendingStart
+	a.cancelPendingStart()
+	start()
+}
+
+func (a *AudioManager) cancelPendingStart() {
 	a.pendingStart = nil
 	a.pendingPaths = nil
 	a.pendingBGM = ""
-	start()
 }
 
 // IsLoading は次に鳴らすBGMのデコード待ちがあるかを返す。Game側は
@@ -524,13 +457,11 @@ func (a *AudioManager) IsSwitching() bool {
 // BGMPlaybackInfo returns the monotonic playback position and decoded duration
 // for path while it is the active BGM.
 func (a *AudioManager) BGMPlaybackInfo(path string) (time.Duration, time.Duration, bool) {
-	if a == nil || a.bgmName != path || a.bgmPlayer == nil || !a.bgmPlayer.IsPlaying() {
+	if a == nil || !a.isPlayingBGM(path) {
 		return 0, 0, false
 	}
-	a.pcmMu.Lock()
-	pcm, ok := a.pcmCache[path]
-	a.pcmMu.Unlock()
-	if !ok || len(pcm) == 0 {
+	pcm := a.cachedPCM(path)
+	if len(pcm) == 0 {
 		return 0, 0, false
 	}
 	duration := time.Duration(int64(len(pcm)) * int64(time.Second) / int64(sampleRate*4))
@@ -562,13 +493,13 @@ func trimTrailingSilence(pcm []byte) []byte {
 // loadBGMPlayer はBGMのPlayerを作る(loopなら繰り返し、そうでなければ1回だけ流す)。
 func (a *AudioManager) loadBGMPlayer(path string, loop bool) (*audio.Player, error) {
 	a.touchBGM(path)
-	pcm, length, err := a.decodePCM(path)
-	if err != nil {
-		return nil, err
+	pcm := a.cachedPCM(path)
+	if len(pcm) == 0 {
+		return nil, errPCMFailed
 	}
-	var r io.Reader = pcm
+	var r io.Reader = bytes.NewReader(pcm)
 	if loop {
-		r = audio.NewInfiniteLoop(pcm, length)
+		r = audio.NewInfiniteLoop(bytes.NewReader(pcm), int64(len(pcm)))
 	}
 	p, err := a.context.NewPlayer(r)
 	if err != nil {
@@ -579,23 +510,45 @@ func (a *AudioManager) loadBGMPlayer(path string, loop bool) (*audio.Player, err
 	return p, nil
 }
 
-func (a *AudioManager) PlayBGM(path string) {
-	a.playBGM(path, 0)
+// isPlayingBGM はpathが今流れている曲かを返す(フェードアウト中も含む)。
+func (a *AudioManager) isPlayingBGM(path string) bool {
+	return a.bgmName == path && a.bgmPlayer != nil && a.bgmPlayer.IsPlaying()
 }
 
-func (a *AudioManager) PlayBGMFadeIn(path string, duration float64) {
-	a.playBGM(path, duration)
+// keepPlaying はpathが今流れている曲なら、頭に戻さず流し続けてtrueを返す。
+// 消えていく途中だったら取りやめて、fadeIn秒の速さで元の音量へ戻す。
+func (a *AudioManager) keepPlaying(path string, fadeIn float64) bool {
+	if !a.isPlayingBGM(path) {
+		return false
+	}
+	if a.fadeOutActive {
+		a.fadeOutActive = false
+		a.fadeOutNextPath = ""
+		a.startFadeIn(fadeIn)
+	}
+	return true
 }
 
-// playBGM はpathをループ再生する(fadeIn>0ならその秒数かけてフェードイン)。
+// startFadeIn は流れている曲を、今の音量から設定の音量まで上げていく
+// (無音からならduration秒。0以下ならすぐに上げる)。
+func (a *AudioManager) startFadeIn(duration float64) {
+	target := a.effectiveBGMVolume()
+	if duration <= 0 {
+		a.fadeInActive = false
+		a.bgmPlayer.SetVolume(target)
+		return
+	}
+	a.fadeInActive = true
+	a.fadeInTarget = target
+	a.fadeInSpeed = target / duration
+}
+
+// PlayBGM はpathをループ再生する(fadeIn>0ならその秒数かけてフェードイン)。
 // PCMがまだ無ければバックグラウンドでデコードし、終わり次第Updateから
 // 再生を開始する(その間は無音)。以前はここでmp3を丸ごと同期デコード
 // していたため、曲が切り替わるたびに数百ms〜数秒画面が固まっていた。
-func (a *AudioManager) playBGM(path string, fadeIn float64) {
-	if a == nil {
-		return
-	}
-	if a.bgmName == path && a.bgmPlayer != nil && a.bgmPlayer.IsPlaying() {
+func (a *AudioManager) PlayBGM(path string, fadeIn float64) {
+	if a == nil || a.keepPlaying(path, fadeIn) {
 		return
 	}
 	if a.pendingStart != nil && a.pendingBGM == path {
@@ -613,9 +566,7 @@ func (a *AudioManager) playBGM(path string, fadeIn float64) {
 		a.bgmName = path
 		if fadeIn > 0 {
 			p.SetVolume(0)
-			a.fadeInActive = true
-			a.fadeInTarget = a.effectiveBGMVolume()
-			a.fadeInSpeed = a.fadeInTarget / fadeIn
+			a.startFadeIn(fadeIn)
 		}
 		p.Play()
 	}, path)
@@ -629,11 +580,11 @@ func (a *AudioManager) PlayBGMWithIntro(introPath, loopPath string) {
 
 	a.pendingBGM = introPath
 	// ループ部分もイントロと一緒に先にデコードしておき、イントロ終了時の
-	// PlayBGM(loopPath)で待ちが発生しないようにする。
+	// PlayBGMで待ちが発生しないようにする。
 	a.startWhenDecoded(func() {
 		p, err := a.loadBGMPlayer(introPath, false)
 		if err != nil {
-			a.PlayBGM(loopPath)
+			a.PlayBGM(loopPath, 0)
 			return
 		}
 		p.Play()
@@ -648,9 +599,9 @@ func (a *AudioManager) PlayBGMWithIntro(introPath, loopPath string) {
 // 完全に無音になった瞬間に次の曲を再生する。シーン遷移の画面フェードと
 // 同じ長さを fadeOutDuration に渡せば、画面が暗転しきるタイミングと
 // 曲が切り替わるタイミングが自然に一致する(両方とも毎フレーム同じdtで
-// 減っていくため)。次の曲は hardCut なら即座にフルボリュームで、
-// そうでなければ fadeInDuration 秒かけてフェードインする。
-func (a *AudioManager) FadeOutThenPlay(nextPath string, fadeOutDuration, fadeInDuration float64, hardCut bool) {
+// 減っていくため)。次の曲は fadeInDuration 秒かけてフェードインする
+// (0なら最初から設定の音量で鳴らす)。
+func (a *AudioManager) FadeOutThenPlay(nextPath string, fadeOutDuration, fadeInDuration float64) {
 	if a == nil {
 		return
 	}
@@ -660,14 +611,11 @@ func (a *AudioManager) FadeOutThenPlay(nextPath string, fadeOutDuration, fadeInD
 	if a.pendingStart != nil && a.pendingBGM == nextPath {
 		return
 	}
-	if a.bgmName == nextPath && a.bgmPlayer != nil && a.bgmPlayer.IsPlaying() {
-		a.fadeOutActive = false
-		a.fadeInActive = false
-		a.bgmPlayer.SetVolume(a.effectiveBGMVolume())
+	if a.keepPlaying(nextPath, fadeInDuration) {
 		return
 	}
 	if fadeOutDuration <= 0 || a.bgmPlayer == nil || !a.bgmPlayer.IsPlaying() {
-		a.startNext(nextPath, fadeInDuration, hardCut)
+		a.PlayBGM(nextPath, fadeInDuration)
 		return
 	}
 	a.fadeInActive = false
@@ -675,7 +623,6 @@ func (a *AudioManager) FadeOutThenPlay(nextPath string, fadeOutDuration, fadeInD
 	a.fadeOutSpeed = a.bgmPlayer.Volume() / fadeOutDuration
 	a.fadeOutNextPath = nextPath
 	a.fadeOutNextFadeIn = fadeInDuration
-	a.fadeOutHardCut = hardCut
 }
 
 // FadeOutBGM は現在のBGMを duration 秒かけてフェードアウトし、無音になったら
@@ -685,9 +632,7 @@ func (a *AudioManager) FadeOutBGM(duration float64) {
 		return
 	}
 	a.cancelPendingLoopSwitch()
-	a.pendingStart = nil
-	a.pendingPaths = nil
-	a.pendingBGM = ""
+	a.cancelPendingStart()
 	a.fadeOutNextPath = ""
 	if a.bgmPlayer == nil || !a.bgmPlayer.IsPlaying() {
 		a.fadeOutActive = false
@@ -697,20 +642,11 @@ func (a *AudioManager) FadeOutBGM(duration float64) {
 	a.fadeInActive = false
 	a.fadeOutActive = true
 	a.fadeOutSpeed = a.bgmPlayer.Volume() / duration
-	a.fadeOutNextPath = ""
 }
 
 func (a *AudioManager) cancelPendingLoopSwitch() {
 	a.waitingLoopSwitch = false
 	a.pendingLoopPath = ""
-}
-
-func (a *AudioManager) startNext(path string, fadeInDuration float64, hardCut bool) {
-	if hardCut || fadeInDuration <= 0 {
-		a.PlayBGM(path)
-	} else {
-		a.PlayBGMFadeIn(path, fadeInDuration)
-	}
 }
 
 func (a *AudioManager) StopBGM() {
@@ -740,18 +676,16 @@ func (a *AudioManager) stopCurrent() {
 		a.bgmPlayer = nil
 	}
 	a.bgmName = ""
-	a.waitingLoopSwitch = false
-	a.pendingLoopPath = ""
+	a.cancelPendingLoopSwitch()
 	// フェード中に直接PlayBGM系が呼ばれてプレイヤーが差し替わった場合、
 	// 古いフェード情報(fadeOutActive等)が残っていると、次のUpdateで
 	// 新しく再生し始めたばかりの曲に対して古いフェードアウトが適用され、
 	// 突然無音になって別の曲に切り替わってしまう(意図しないBGM停止の原因)。
 	// プレイヤー差し替え時は必ず両方のフェード状態を破棄する。
 	a.fadeOutActive = false
+	a.fadeOutNextPath = ""
 	a.fadeInActive = false
-	a.pendingStart = nil
-	a.pendingPaths = nil
-	a.pendingBGM = ""
+	a.cancelPendingStart()
 }
 
 func (a *AudioManager) SetVolume(v float64) {
@@ -759,10 +693,7 @@ func (a *AudioManager) SetVolume(v float64) {
 		return
 	}
 	a.volume = clampVolume(v)
-	a.fadeInActive = false
-	if a.bgmPlayer != nil {
-		a.bgmPlayer.SetVolume(a.effectiveBGMVolume())
-	}
+	a.updateBGMPlayerVolume()
 }
 
 func (a *AudioManager) SetSEVolume(v float64) {
@@ -780,11 +711,17 @@ func (a *AudioManager) SetMasterVolume(v float64) {
 		return
 	}
 	a.masterVolume = clampVolume(v)
+	a.updateBGMPlayerVolume()
+	a.updateSEPlayerVolumes()
+}
+
+// updateBGMPlayerVolume は流れている曲を設定の音量にする。消えていく途中の曲は
+// そのまま消す(音量を戻すと、いったん大きく鳴ってしまう)。
+func (a *AudioManager) updateBGMPlayerVolume() {
 	a.fadeInActive = false
-	if a.bgmPlayer != nil {
+	if a.bgmPlayer != nil && !a.fadeOutActive {
 		a.bgmPlayer.SetVolume(a.effectiveBGMVolume())
 	}
-	a.updateSEPlayerVolumes()
 }
 
 func (a *AudioManager) updateSEPlayerVolumes() {
@@ -798,33 +735,37 @@ func clampVolume(v float64) float64 {
 	return max(0, min(v, 1))
 }
 
-// PlaySE は短い効果音を1回再生する(BGMとは独立した一回限りのPlayerを使う)。
-// アセットが空のプレースホルダーのままだとデコードに失敗するが、これは
-// 差し替え前の既知の状態であり警告するようなバグではないため、
-// 黙って再生をスキップするだけにする。
-func (a *AudioManager) PlaySE(path string) {
-	a.playSE(path, 1)
+// claimSE は、このフレームでpathの効果音を鳴らしてよいかを返す。同じフレームに
+// 同じ音を何回頼まれても、鳴らすのは1回だけ。4人同時のレベルアップのように、
+// まったく同じ音が重なると、人数分だけ大きくなって音が割れるため。
+func (a *AudioManager) claimSE(path string) bool {
+	if slices.Contains(a.seStarted, path) {
+		return false
+	}
+	a.seStarted = append(a.seStarted, path)
+	return true
 }
 
-// playSE はpathの効果音をrepetitions回続けて鳴らす。
+// playSE はpathの効果音をrepetitions回続けて鳴らす(BGMとは別の、1回限りの
+// Playerを使う)。用意できなかった音は、警告せずに黙って鳴らさない。
 func (a *AudioManager) playSE(path string, repetitions int) {
-	if a == nil || path == "" || repetitions <= 0 {
+	if a == nil || path == "" || repetitions <= 0 || a.effectiveSEVolume() <= 0 {
 		return
 	}
-	if isWebBuild && !a.pcmSettled(path) {
-		// Web版はまだデコードできていない効果音をその場で待つと、ネットワークと
-		// デコードの待ちで画面が固まる。今回は鳴らさずにデコードだけ始める
-		// (通常はタイトル画面が出た直後に全効果音を先読みし終えている)。
+	pcm := a.cachedPCM(path)
+	if len(pcm) == 0 {
+		// まだデコードできていない効果音をその場で待つと画面が固まる。今回は
+		// 鳴らさずにデコードだけ始める(通常はタイトル画面が出た直後に全効果音を
+		// 先読みし終えている)。
 		a.requestPCMAt(path, prioSoon)
 		return
 	}
-	pcm, length, err := a.decodePCM(path)
-	if err != nil {
+	if !a.claimSE(path) {
 		return
 	}
-	var r io.Reader = pcm
+	var r io.Reader = bytes.NewReader(pcm)
 	if repetitions > 1 {
-		r = repeatedPCMReader(pcm, length, repetitions)
+		r = repeatedPCMReader(bytes.NewReader(pcm), int64(len(pcm)), repetitions)
 	}
 	p, err := a.context.NewPlayer(r)
 	if err != nil {
@@ -835,20 +776,13 @@ func (a *AudioManager) playSE(path string, repetitions int) {
 	a.sePlayers = append(a.sePlayers, p)
 }
 
-// PlaySEByKey はseByKeyのキー経由でSEを再生する。未登録キーは何もしない。
+// PlaySEByKey はseByKeyに登録した効果音を1回鳴らす。未登録のキーは何もしない。
 func (a *AudioManager) PlaySEByKey(key string) {
-	if a == nil {
-		return
-	}
-	if path, ok := resolveSEKey(key); ok {
-		a.PlaySE(path)
-	}
+	a.playSE(seByKey[key], 1)
 }
 
 func (a *AudioManager) PlaySEByKeyRepeated(key string, repetitions int) {
-	if path, ok := resolveSEKey(key); ok {
-		a.playSE(path, repetitions)
-	}
+	a.playSE(seByKey[key], repetitions)
 }
 
 func repeatedPCMReader(r io.ReaderAt, length int64, repetitions int) io.Reader {
@@ -866,6 +800,7 @@ func (a *AudioManager) Update(dt float64) {
 	if a == nil {
 		return
 	}
+	a.seStarted = a.seStarted[:0]
 	a.tryPendingStart()
 	a.enforceBGMCacheLimit()
 	if len(a.sePlayers) > 0 {
@@ -880,28 +815,18 @@ func (a *AudioManager) Update(dt float64) {
 		a.sePlayers = alive
 	}
 	if a.waitingLoopSwitch && a.bgmPlayer != nil && !a.bgmPlayer.IsPlaying() {
-		loopPath := a.pendingLoopPath
-		a.waitingLoopSwitch = false
-		a.PlayBGM(loopPath)
+		a.PlayBGM(a.pendingLoopPath, 0)
 	}
 	if a.fadeOutActive && a.bgmPlayer != nil {
 		cur := a.bgmPlayer.Volume()
 		cur -= a.fadeOutSpeed * dt
 		if cur <= 0 {
-			cur = 0
-			a.bgmPlayer.SetVolume(cur)
-			a.fadeOutActive = false
-			if a.fadeOutNextPath == "" {
-				a.stopCurrent()
+			nextPath := a.fadeOutNextPath
+			a.stopCurrent()
+			if nextPath == "" {
 				return
 			}
-			nextPath := a.fadeOutNextPath
-			fadeIn := a.fadeOutNextFadeIn
-			hardCut := a.fadeOutHardCut
-			a.fadeOutNextPath = ""
-			a.fadeOutNextFadeIn = 0
-			a.fadeOutHardCut = false
-			a.startNext(nextPath, fadeIn, hardCut)
+			a.PlayBGM(nextPath, a.fadeOutNextFadeIn)
 		} else {
 			a.bgmPlayer.SetVolume(cur)
 		}

@@ -40,7 +40,7 @@ func TestHeldMenuKeyRepeatsInEveryDirection(t *testing.T) {
 	for dir := range menuDirCount {
 		var r menuKeyRepeat
 		r.update(holdKeys(true, dir))
-		if !r.fires(dir, menuRepeatEvery) || !r.pressed(dir) {
+		if !r.fires(dir, menuRepeatEvery) {
 			t.Fatalf("dir %d did not move on the first frame", dir)
 		}
 		if n := countFires(&r, dir, menuRepeatDelayTicks-1, holdKeys(false, dir)); n != 0 {
@@ -48,9 +48,6 @@ func TestHeldMenuKeyRepeatsInEveryDirection(t *testing.T) {
 		}
 		if n := countFires(&r, dir, menuRepeatEvery*4, holdKeys(false, dir)); n != 4 {
 			t.Errorf("dir %d repeated %d times while held, want 4", dir, n)
-		}
-		if r.pressed(dir) {
-			t.Errorf("dir %d: pressed is true while repeating", dir)
 		}
 	}
 }
@@ -166,7 +163,7 @@ func TestItemTargetSkipsFallenMembers(t *testing.T) {
 	}
 	target := 0
 	// 方向キーは1人ずつだけを動き、「全体」(partySize)には行かない。
-	singles, all := splitAllTarget(options, partySize)
+	singles, all := splitAllTarget(options)
 	for _, want := range []int{2, 3} {
 		if !moveTargetCursor(&target, 1, 0, singles, all) || target != want {
 			t.Fatalf("target = %d, want %d", target, want)

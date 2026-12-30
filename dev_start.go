@@ -2,6 +2,7 @@ package main
 
 import (
 	"flag"
+	"log"
 	"strings"
 )
 
@@ -79,6 +80,7 @@ func (g *Game) startDevMapNow() {
 	mapPath := *devStartMap
 	tmap, err := loadTiledMap(mapPath)
 	if err != nil {
+		log.Print(err) // タイトル画面に残る
 		return
 	}
 	spawn, x, y := devSpawn(tmap, *devStartSpawn)
@@ -86,6 +88,7 @@ func (g *Game) startDevMapNow() {
 		g.ResetForNewGame()
 		field, err := NewRoomScene(g, mapPath, x, y, spawn, 0)
 		if err != nil {
+			log.Print(err) // -spawn の書きまちがいなど。タイトル画面に残る
 			return nil
 		}
 		return field

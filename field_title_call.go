@@ -1,7 +1,6 @@
 package main
 
 import (
-	"image/color"
 	"strings"
 
 	"github.com/hajimehoshi/ebiten/v2"
@@ -46,9 +45,9 @@ func titleCallLines(title string) (sub, main string) {
 
 // updateTitleCall は現在の行がタイトルコールなら進めてtrueを返す。見せ終わったら
 // 会話の続きへ進む。
-func (s *FieldScene) updateTitleCall(dt float64) (Scene, bool) {
+func (s *FieldScene) updateTitleCall(dt float64) bool {
 	if _, ok := titleCallText(s.msgTexts[s.msgIndex]); !ok {
-		return nil, false
+		return false
 	}
 	prev := s.titleCallElapsed
 	s.titleCallElapsed += dt
@@ -56,12 +55,19 @@ func (s *FieldScene) updateTitleCall(dt float64) (Scene, bool) {
 	if prev < titleCallDarkIn && s.titleCallElapsed >= titleCallDarkIn {
 		s.game.Audio.PlaySEByKey("title_call")
 	}
-	if s.titleCallElapsed < titleCallDuration {
-		return s, true
+	// 画面が明るくなり始める前に、この行の曲と背景に切り替える。
+	if lift := titleCallDuration - titleCallDarkOut; prev < lift && s.titleCallElapsed >= lift {
+		title := s.msgIndex
+		s.msgIndex++
+		s.runStageCommands()
+		s.msgIndex, s.titleCallNext = title, s.msgIndex
 	}
-	s.titleCallElapsed = 0
-	s.msgIndex++
-	return s.continueMessage(false), true
+	if s.titleCallElapsed >= titleCallDuration {
+		s.titleCallElapsed = 0
+		s.msgIndex = s.titleCallNext
+		s.continueMessage(false)
+	}
+	return true
 }
 
 // titleCallAlphas は画面を覆う黒さと文字の濃さ(0〜1)を返す。
@@ -75,38 +81,31 @@ func titleCallAlphas(t float64) (dark, txt float64) {
 }
 
 func (s *FieldScene) drawTitleCall(screen *ebiten.Image) {
-	if !s.isMsgActive || s.msgIndex >= len(s.msgTexts) {
-		return
-	}
 	title, ok := titleCallText(s.msgTexts[s.msgIndex])
 	if !ok {
 		return
 	}
 	dark, txt := titleCallAlphas(s.titleCallElapsed)
-	fillRect(screen, 0, 0, float64(gameWidth), float64(gameHeight), scaleAlpha(color.RGBA{0, 0, 0, 255}, dark))
+	fillRect(screen, 0, 0, gameWidth, gameHeight, scaleAlpha(uiColorBlack, dark))
 	if txt <= 0 {
 		return
 	}
 
 	sub, main := titleCallLines(title)
-	subFace := s.game.FontFace(titleCallSubFontSize)
 	mainFace := s.game.FontFace(titleCallMainFontSize)
 	_, mainH := text.Measure(main, mainFace, 0)
-	totalH := mainH
-	var subH float64
-	if sub != "" {
-		_, subH = text.Measure(sub, subFace, 0)
-		totalH += subH + titleCallLineGap
-	}
-	y := (float64(gameHeight) - totalH) / 2
 	drawLine := func(str string, face text.Face, y float64) {
 		op := &text.DrawOptions{}
-		op.GeoM.Translate((float64(gameWidth)-text.Advance(str, face))/2, y)
+		op.GeoM.Translate((gameWidth-text.Advance(str, face))/2, y)
 		op.ColorScale.ScaleWithColor(uiColorText)
 		op.ColorScale.ScaleAlpha(float32(txt))
 		text.Draw(screen, str, face, op)
 	}
+	y := (gameHeight - mainH) / 2
 	if sub != "" {
+		subFace := s.game.FontFace(titleCallSubFontSize)
+		_, subH := text.Measure(sub, subFace, 0)
+		y = (gameHeight - (mainH + subH + titleCallLineGap)) / 2
 		drawLine(sub, subFace, y)
 		y += subH + titleCallLineGap
 	}

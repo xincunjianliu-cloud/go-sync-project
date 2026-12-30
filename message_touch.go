@@ -3,9 +3,9 @@ package main
 import (
 	"image/color"
 	"math"
+	"slices"
 
 	"github.com/hajimehoshi/ebiten/v2"
-	"github.com/hajimehoshi/ebiten/v2/inpututil"
 	"github.com/hajimehoshi/ebiten/v2/text/v2"
 	"github.com/hajimehoshi/ebiten/v2/vector"
 )
@@ -13,92 +13,104 @@ import (
 const (
 	ctrlIconR        = 12.0
 	ctrlIconLabelGap = 6.0
-	// ctrlIconBorderWidth はアイコンを囲む白い線の太さ。
-	ctrlIconBorderWidth = 2.0
-	ctrlMarginTop       = 18.0
-	ctrlKeyHintGapY     = 4.0
+	// ctrlRowY はアイコンと文字の縦の中心。
+	ctrlRowY        = 18.0
+	ctrlKeyHintGapY = 4.0
 
 	ctrlLabelFontSize = 20.0
 	ctrlIconTapMargin = 16.0
 )
 
-func ctrlRowY() float64 {
-	return ctrlMarginTop
+// messageControl は会話の右上のボタン。xはアイコンの中心(右の文字の長さに合わせて
+// ある)、keyはPCのショートカット。
+type messageControl struct {
+	x          float64
+	label, key string
 }
 
-// ctrlIconX はオート・ログ・スキップのアイコンの中心。右の文字の長さに合わせてある。
-var ctrlIconX = [...]float64{696, 788, 864}
+var (
+	msgAutoControl = messageControl{696, "オート", "A"}
+	msgLogControl  = messageControl{788, "ログ", "L"}
+	msgSkipControl = messageControl{864, "スキップ", "Ctrl"}
 
-func ctrlIconXAt(index int) float64 {
-	return ctrlIconX[index]
+	messageControls = [...]messageControl{msgAutoControl, msgLogControl, msgSkipControl}
+)
+
+// rect はアイコンと文字の範囲。
+func (c messageControl) rect(game *Game) tapRect {
+	labelW := text.Advance(c.label, game.FontFace(ctrlLabelFontSize))
+	return tapRect{x: c.x - ctrlIconR, y: ctrlRowY - ctrlIconR, w: ctrlIconR*2 + ctrlIconLabelGap + labelW, h: ctrlIconR * 2}
 }
 
-func msgControlPanelRect() (x, y, w, h float64) {
-	x = ctrlIconXAt(0) - ctrlIconR - ctrlIconTapMargin
-	y = ctrlRowY() - ctrlIconR - ctrlIconTapMargin
-	bottom := ctrlRowY() + ctrlIconR + ctrlKeyHintGapY + math.Round(ctrlLabelFontSize*keyCapHeightRatio)
-	w = float64(gameWidth) - x
-	h = bottom - y
-	return
+func (c messageControl) justPressed(game *Game) bool {
+	return c.rect(game).justPressed(ctrlIconTapMargin)
 }
 
-// drawIconBackdrop はアイコンの後ろの、白い線で囲んだ四角を描く。線は四角の内側に引く。
-func drawIconBackdrop(screen *ebiten.Image, cx, cy, r float64) {
-	fillRect(screen, cx-r, cy-r, r*2, r*2, color.NRGBA{0, 0, 0, 150})
-	const b = ctrlIconBorderWidth
-	vector.StrokeRect(screen, float32(cx-r+b/2), float32(cy-r+b/2), float32(r*2-b), float32(r*2-b), b, color.White, false)
+// drawKeyHint はショートカットのキーを、アイコンと文字の真ん中の下に描く。
+func (c messageControl) drawKeyHint(screen *ebiten.Image, game *Game) tapRect {
+	r := c.rect(game)
+	return drawKeyCap(screen, game, c.key, ctrlLabelFontSize, r.x+r.w/2, r.y+r.h+ctrlKeyHintGapY, keyHintColor(false, true), text.AlignCenter, text.AlignStart)
+}
+
+// msgControlPanelRect は右上のボタンの並び全体。ここを押しても会話は進まない。
+func msgControlPanelRect() tapRect {
+	x := msgAutoControl.x - ctrlIconR - ctrlIconTapMargin
+	y := ctrlRowY - ctrlIconR - ctrlIconTapMargin
+	bottom := ctrlRowY + ctrlIconR + ctrlKeyHintGapY + math.Round(ctrlLabelFontSize*keyCapHeightRatio)
+	return tapRect{x: x, y: y, w: gameWidth - x, h: bottom - y}
+}
+
+// drawIconBackdrop はアイコンの後ろの四角を描く。
+func drawIconBackdrop(screen *ebiten.Image, cx, cy float64) {
+	drawUIBox(screen, tapRect{x: cx - ctrlIconR, y: cy - ctrlIconR, w: ctrlIconR * 2, h: ctrlIconR * 2}, false)
 }
 
 func fillTriPath(screen *ebiten.Image, col color.Color, pts [][2]float64) {
 	var path vector.Path
-	for i, p := range pts {
-		if i == 0 {
-			path.MoveTo(float32(p[0]), float32(p[1]))
-		} else {
-			path.LineTo(float32(p[0]), float32(p[1]))
-		}
+	for _, p := range pts {
+		path.LineTo(float32(p[0]), float32(p[1]))
 	}
 	path.Close()
-	var cs ebiten.ColorScale
-	cs.ScaleWithColor(col)
-	vector.FillPath(screen, &path, &vector.FillOptions{}, &vector.DrawPathOptions{AntiAlias: true, ColorScale: cs})
+	fillPath(screen, &path, col)
 }
 
-func drawAutoIcon(screen *ebiten.Image, cx, cy, r float64, active bool) {
-	drawIconBackdrop(screen, cx, cy, r)
+func drawAutoIcon(screen *ebiten.Image, cx, cy float64, active bool) {
+	drawIconBackdrop(screen, cx, cy)
 	if active {
-		barW := r * 0.28
-		barH := r * 1.1
-		gap := r * 0.3
-		vector.FillRect(screen, float32(cx-gap/2-barW), float32(cy-barH/2), float32(barW), float32(barH), color.White, true)
-		vector.FillRect(screen, float32(cx+gap/2), float32(cy-barH/2), float32(barW), float32(barH), color.White, true)
+		const (
+			barW = ctrlIconR * 0.28
+			barH = ctrlIconR * 1.1
+			gap  = ctrlIconR * 0.3
+		)
+		vector.FillRect(screen, float32(cx-gap/2-barW), float32(cy-barH/2), barW, barH, uiColorText, true)
+		vector.FillRect(screen, float32(cx+gap/2), float32(cy-barH/2), barW, barH, uiColorText, true)
 		return
 	}
-	s := r * 0.9
-	fillTriPath(screen, color.White, [][2]float64{
+	const s = ctrlIconR * 0.9
+	fillTriPath(screen, uiColorText, [][2]float64{
 		{cx - s*0.35, cy - s*0.5},
 		{cx - s*0.35, cy + s*0.5},
 		{cx + s*0.55, cy},
 	})
 }
 
-func drawLogIcon(screen *ebiten.Image, cx, cy, r float64) {
-	drawIconBackdrop(screen, cx, cy, r)
-	lineW := r * 0.95
-	for _, dy := range []float64{-r * 0.35, 0, r * 0.35} {
-		vector.FillCircle(screen, float32(cx-lineW*0.42), float32(cy+dy), 1.6, color.White, true)
+func drawLogIcon(screen *ebiten.Image, cx, cy float64) {
+	drawIconBackdrop(screen, cx, cy)
+	const lineW = ctrlIconR * 0.95
+	for _, dy := range []float64{-ctrlIconR * 0.35, 0, ctrlIconR * 0.35} {
+		vector.FillCircle(screen, float32(cx-lineW*0.42), float32(cy+dy), 1.6, uiColorText, true)
 		vector.StrokeLine(screen,
 			float32(cx-lineW*0.22), float32(cy+dy),
 			float32(cx+lineW*0.42), float32(cy+dy),
-			2, color.White, true)
+			2, uiColorText, true)
 	}
 }
 
-func drawSkipIcon(screen *ebiten.Image, cx, cy, r float64) {
-	drawIconBackdrop(screen, cx, cy, r)
-	s := r * 0.6
+func drawSkipIcon(screen *ebiten.Image, cx, cy float64) {
+	drawIconBackdrop(screen, cx, cy)
+	const s = ctrlIconR * 0.6
 	for _, offsetX := range []float64{-s * 0.35, s * 0.55} {
-		fillTriPath(screen, color.White, [][2]float64{
+		fillTriPath(screen, uiColorText, [][2]float64{
 			{cx + offsetX - s*0.45, cy - s*0.55},
 			{cx + offsetX - s*0.45, cy + s*0.55},
 			{cx + offsetX + s*0.45, cy},
@@ -106,96 +118,22 @@ func drawSkipIcon(screen *ebiten.Image, cx, cy, r float64) {
 	}
 }
 
-func ctrlIconHitRect(game *Game, cx, cy float64, label string, margin float64) (x, y, w, h float64) {
-	labelW := text.Advance(label, game.FontFace(ctrlLabelFontSize))
-	x = cx - ctrlIconR - margin
-	y = cy - ctrlIconR - margin
-	w = ctrlIconR + ctrlIconLabelGap + labelW + ctrlIconR + margin*2
-	h = ctrlIconR*2 + margin*2
-	return
-}
-
-func isAutoIconJustPressed(game *Game) bool {
-	touches, mouse := justPressedTouchAndMousePoints()
-	return ctrlIconHit(game, 0, "オート", touches, mouse)
-}
-
-func isLogIconJustPressed(game *Game) bool {
-	touches, mouse := justPressedTouchAndMousePoints()
-	return ctrlIconHit(game, 1, "ログ", touches, mouse)
-}
-
-func isSkipIconJustPressed(game *Game) bool {
-	touches, mouse := justPressedTouchAndMousePoints()
-	return ctrlIconHit(game, 2, "スキップ", touches, mouse)
-}
-
-func ctrlIconHit(game *Game, index int, label string, touches, mouse []touchPoint) bool {
-	cx, cy := ctrlIconXAt(index), ctrlRowY()
-	tx, ty, tw, th := ctrlIconHitRect(game, cx, cy, label, ctrlIconTapMargin)
-	for _, p := range touches {
-		if p.inRect(tx, ty, tw, th) {
-			return true
-		}
-	}
-	mx, my, mw, mh := ctrlIconHitRect(game, cx, cy, label, 0)
-	for _, p := range mouse {
-		if p.inRect(mx, my, mw, mh) {
-			return true
-		}
-	}
-	return false
-}
-
 func isMessageAdvancePressed() bool {
-	enter := !isAltKeyDown() && (inpututil.IsKeyJustPressed(ebiten.KeyEnter) ||
-		inpututil.IsKeyJustPressed(ebiten.KeyNumpadEnter))
-	if enter ||
-		inpututil.IsKeyJustPressed(ebiten.KeySpace) ||
-		inpututil.IsKeyJustPressed(ebiten.KeyZ) {
-		return true
-	}
-
-	px, py, pw, ph := msgControlPanelRect()
-	for _, p := range justPressedTouchPoints() {
-		if p.inRect(px, py, pw, ph) {
-			continue
-		}
-		return true
-	}
-	return false
-}
-
-func drawLabel(screen *ebiten.Image, game *Game, cx, cy float64, label string) {
-	drawTextAligned(screen, label, game.FontFace(ctrlLabelFontSize), cx+ctrlIconR+ctrlIconLabelGap, cy, uiColorText, text.AlignStart, text.AlignCenter)
-}
-
-func drawKeyHintPC(screen *ebiten.Image, game *Game, cx, cy float64, label, key string) tapRect {
-	labelW := text.Advance(label, game.FontFace(ctrlLabelFontSize))
-	leftX := cx - ctrlIconR
-	rightX := cx + ctrlIconR + ctrlIconLabelGap + labelW
-	midX := (leftX + rightX) / 2
-
-	return drawKeyCap(screen, game, key, ctrlLabelFontSize, midX, cy+ctrlIconR+ctrlKeyHintGapY, keyHintColor(false, true), text.AlignCenter, text.AlignStart)
+	return isConfirmKeyboardPressed() || slices.ContainsFunc(justPressedTouchPoints(), func(p touchPoint) bool {
+		return !msgControlPanelRect().contains(p)
+	})
 }
 
 func drawMessageControlPanel(screen *ebiten.Image, game *Game, autoOn bool) {
-	y := ctrlRowY()
-	autoX := ctrlIconXAt(0)
-	drawAutoIcon(screen, autoX, y, ctrlIconR, autoOn)
-	drawLabel(screen, game, autoX, y, "オート")
-
-	logX := ctrlIconXAt(1)
-	drawLogIcon(screen, logX, y, ctrlIconR)
-	drawLabel(screen, game, logX, y, "ログ")
-
-	skipX := ctrlIconXAt(2)
-	drawSkipIcon(screen, skipX, y, ctrlIconR)
-	drawLabel(screen, game, skipX, y, "スキップ")
-
-	if !game.MobileMode {
-		drawKeyHintPC(screen, game, autoX, y, "オート", "A")
-		drawKeyHintPC(screen, game, logX, y, "ログ", "L")
-		drawKeyHintPC(screen, game, skipX, y, "スキップ", "Ctrl")
-	}
+	drawCached(screen, drawSlot{name: "会話の右上のボタン"}, msgControlPanelRect(), [2]bool{autoOn, game.MobileMode}, func(dst *ebiten.Image) {
+		drawAutoIcon(dst, msgAutoControl.x, ctrlRowY, autoOn)
+		drawLogIcon(dst, msgLogControl.x, ctrlRowY)
+		drawSkipIcon(dst, msgSkipControl.x, ctrlRowY)
+		for _, c := range messageControls {
+			drawTextAligned(dst, c.label, game.FontFace(ctrlLabelFontSize), c.x+ctrlIconR+ctrlIconLabelGap, ctrlRowY, uiColorText, text.AlignStart, text.AlignCenter)
+			if !game.MobileMode {
+				c.drawKeyHint(dst, game)
+			}
+		}
+	})
 }

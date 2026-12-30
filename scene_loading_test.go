@@ -23,6 +23,7 @@ func runFrames(g *Game, n int) {
 		g.Update()
 	}
 }
+
 func newLoadingTestGame(current Scene) *Game {
 	return &Game{
 		currentScene:     current,
@@ -58,13 +59,13 @@ func TestSceneTransitionWaitsForRevealGate(t *testing.T) {
 
 // 画像の読み込みが終わる前にシーン遷移を要求すると、暗転後もLoading表示の
 // まま待ち、読み込み完了後に組み立ててフェードインすること。
-func TestChangeSceneWhenReadyWaitsForHeavyAssets(t *testing.T) {
+func TestChangeSceneWhenTierReadyWaitsForHeavyAssets(t *testing.T) {
 	title := &stubScene{"title"}
 	field := &stubScene{"field"}
 	g := newLoadingTestGame(title)
 
 	built := 0
-	g.ChangeSceneWhenReady(func() Scene { built++; return field }, 0.1)
+	g.ChangeSceneWhenTierReady(assetTierField, func() Scene { built++; return field }, 0.1)
 	runFrames(g, 30)
 
 	if g.fadeMode != FadeLoading {
@@ -85,10 +86,10 @@ func TestChangeSceneWhenReadyWaitsForHeavyAssets(t *testing.T) {
 }
 
 // buildが失敗(nil)したら元のシーンへ戻ること。
-func TestChangeSceneWhenReadyFallsBackOnBuildFailure(t *testing.T) {
+func TestChangeSceneWhenTierReadyFallsBackOnBuildFailure(t *testing.T) {
 	title := &stubScene{"title"}
 	g := newLoadingTestGame(title)
-	g.ChangeSceneWhenReady(func() Scene { return nil }, 0.1)
+	g.ChangeSceneWhenTierReady(assetTierField, func() Scene { return nil }, 0.1)
 	runFrames(g, 30)
 	g.heavyAssetsReady = true
 	runFrames(g, 1)
@@ -98,11 +99,11 @@ func TestChangeSceneWhenReadyFallsBackOnBuildFailure(t *testing.T) {
 }
 
 // 読み込み済みなら通常のフェード遷移と同じく即座に組み立てること。
-func TestChangeSceneWhenReadyBuildsImmediatelyWhenReady(t *testing.T) {
+func TestChangeSceneWhenTierReadyBuildsImmediatelyWhenReady(t *testing.T) {
 	field := &stubScene{"field"}
 	g := newLoadingTestGame(&stubScene{"title"})
 	g.heavyAssetsReady = true
-	g.ChangeSceneWhenReady(func() Scene { return field }, 0.1)
+	g.ChangeSceneWhenTierReady(assetTierField, func() Scene { return field }, 0.1)
 	if g.pendingScene != field || g.fadeMode != FadeOut {
 		t.Fatalf("pendingScene=%v fadeMode=%d", g.pendingScene, g.fadeMode)
 	}
@@ -114,11 +115,8 @@ func TestChangeSceneWhenReadyBuildsImmediatelyWhenReady(t *testing.T) {
 
 // BGMの再生開始はデコード完了まで保留され、その間IsLoadingがtrueになること。
 func TestAudioStartWaitsForDecode(t *testing.T) {
-	a := &AudioManager{
-		pcmCache:   map[string][]byte{},
-		pcmLoading: map[string]bool{"x.mp3": true}, // デコード中扱い
-		pcmFailed:  map[string]bool{},
-	}
+	a := newCapTestAudio()
+	a.pcmLoading["x.mp3"] = true // デコード中扱い
 	started := false
 	a.startWhenDecoded(func() { started = true }, "x.mp3")
 	if started || !a.IsLoading() {

@@ -65,37 +65,27 @@ func (g *Game) decodeImageAsync(path string, prio int, assign func(*ebiten.Image
 	if g.asyncImagePending[path] {
 		return
 	}
+	assetStore.request(path, prio)
+	g.startImageDecode(path, decodeAssetImage, assign, onError)
+}
+
+// decodeRuntimeImageAsync は、ゲームが保存した画像(セーブ枠の画像)のdecodeImageAsync。
+func (g *Game) decodeRuntimeImageAsync(path string, assign func(*ebiten.Image)) {
+	if !g.asyncImagePending[path] {
+		g.startImageDecode(path, decodeRuntimeImage, assign, nil)
+	}
+}
+
+func (g *Game) startImageDecode(path string, decode func(string) (image.Image, error), assign func(*ebiten.Image), onError func()) {
 	if g.asyncImagePending == nil {
 		g.asyncImagePending = map[string]bool{}
 		g.asyncImageDone = make(chan asyncImageResult, 16)
 	}
 	g.asyncImagePending[path] = true
-	assetStore.request(path, prio)
 	done := g.asyncImageDone
 	go func() {
-		img, err := decodeAssetImage(path)
+		img, err := decode(path)
 		done <- asyncImageResult{path: path, img: img, err: err, assign: assign, onError: onError}
-	}()
-}
-
-func (g *Game) decodeRuntimeImageAsync(path string, assign func(*ebiten.Image)) {
-	key := "runtime:" + path
-	if g.asyncImagePending[key] || g.asyncImageFailed[key] {
-		return
-	}
-	if g.asyncImagePending == nil {
-		g.asyncImagePending = map[string]bool{}
-		g.asyncImageDone = make(chan asyncImageResult, 16)
-	}
-	g.asyncImagePending[key] = true
-	done := g.asyncImageDone
-	go func() {
-		data, err := readRuntimeFile(path)
-		var img image.Image
-		if err == nil {
-			img, err = decodeImageData(data)
-		}
-		done <- asyncImageResult{path: key, img: img, err: err, assign: assign}
 	}()
 }
 
@@ -131,11 +121,6 @@ func (g *Game) pumpAsyncImages() {
 			return
 		}
 	}
-}
-
-// startScenePrep はprepの準備を始める(すぐに始められるものだけ)。
-func (g *Game) startScenePrep(prep scenePrep) {
-	g.scenePrepReady(prep)
 }
 
 // scenePrepReady はprepの準備が終わっているかを返す。まだ始めていない準備が
@@ -182,10 +167,7 @@ func (g *Game) scenePrepReady(prep scenePrep) bool {
 // loadPointBGM はロード地点でそろえておく曲を返す。そのマップの曲と、
 // そのマップで起きる戦闘(ザコ戦・勝利・まだ倒していないボス戦)の曲。
 func (g *Game) loadPointBGM(tmap TiledMap) []string {
-	paths := []string{bgmBattleNormal, bgmVictoryIntro, bgmVictoryLoop}
-	if p, ok := mapBGMPath(tmap); ok {
-		paths = append(paths, p)
-	}
+	paths := []string{bgmBattleNormal, bgmVictoryIntro, bgmVictoryLoop, mapBGMPath(tmap)}
 	return append(paths, g.mapBossBGMs(tmap)...)
 }
 
@@ -253,9 +235,7 @@ func (g *Game) prepareMap(mapPath string) {
 	for _, p := range mapTilesetImagePaths(tmap) {
 		g.prepareTileset(p, prioSoon)
 	}
-	if bgm, ok := mapBGMPath(tmap); ok {
-		g.Audio.Prewarm(prioSoon, bgm)
-	}
+	g.Audio.Prewarm(prioSoon, mapBGMPath(tmap))
 	g.prepareBossImages(g.mapBossIndices(tmap), prioSoon)
 	g.prepareBattleBgs(g.mapBattleBgKeys(tmap), prioSoon)
 	g.Audio.PrefetchBGM(g.mapBossBGMs(tmap)...)

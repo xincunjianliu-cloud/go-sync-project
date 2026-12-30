@@ -4,6 +4,7 @@ import (
 	"image/color"
 	"math"
 	"math/rand"
+	"slices"
 
 	"github.com/hajimehoshi/ebiten/v2"
 )
@@ -12,23 +13,8 @@ func (s *BattleScene) addGaugePoint(pt int) {
 	if !s.gaugeUnlocked {
 		return
 	}
-	s.gaugePoint += pt
-	if s.gaugePoint > gaugePoolMax {
-		s.gaugePoint = gaugePoolMax
-	}
-	s.recomputeGaugeStage()
-}
-
-func (s *BattleScene) recomputeGaugeStage() {
-	stage := 0
-	for _, need := range gaugeCumThresholds {
-		if s.gaugePoint >= need {
-			stage++
-		} else {
-			break
-		}
-	}
-	s.gaugeStage = stage
+	s.gaugePoint = min(s.gaugePoint+pt, gaugePoolMax)
+	s.gaugeStage = min(s.gaugePoint/gaugePointsPerStage, gaugeMaxStage-1)
 }
 
 func (s *BattleScene) gaugeAtkBonus() int {
@@ -36,16 +22,11 @@ func (s *BattleScene) gaugeAtkBonus() int {
 }
 
 func (s *BattleScene) hasFullPartyForSynergy() bool {
-	for i := range partySize {
-		if s.game.PlayerHP[i] <= 0 {
-			return false
-		}
-	}
-	return true
+	return len(s.alivePartyMembers()) == partySize
 }
 
-func (s *BattleScene) canUseRewind(actor int) bool {
-	return s.gaugeUnlocked && actor >= 0 && actor < partySize && !s.rewindUsed && s.gaugePoint >= gaugePoolMax
+func (s *BattleScene) canUseRewind() bool {
+	return s.gaugeUnlocked && !s.rewindUsed && s.gaugePoint >= gaugePoolMax
 }
 
 func (s *BattleScene) consumeAllGaugePoints() {
@@ -60,20 +41,13 @@ func (s *BattleScene) effectiveMPCost(base int) int {
 	return base
 }
 
-func (s *BattleScene) rollIsCrit(luck int) bool {
-	chance := critChancePercent(luck)
-	if chance <= 0 {
-		return false
-	}
-	return rand.Intn(100) < chance
+// rollPercent は、percent%の確率でtrue。
+func rollPercent(percent int) bool {
+	return rand.Intn(100) < percent
 }
 
-func (s *BattleScene) rollIsEvade(luck int) bool {
-	chance := evadeChancePercent(luck)
-	if chance <= 0 {
-		return false
-	}
-	return rand.Intn(100) < chance
+func (s *BattleScene) rollIsEvade(target int) bool {
+	return rollPercent(evadeChancePercent(s.game.PlayerLuck[target]))
 }
 
 // loopFrame はn コマのくり返しアニメで、経過timer秒の時に表示するコマ。
@@ -81,18 +55,13 @@ func loopFrame(n int, timer float64) int {
 	if n <= 0 {
 		return 0
 	}
-	t := max(timer, 0)
-	return int(t/battleSpriteFrameDur) % n
+	return int(timer/battleSpriteFrameDur) % n
 }
 
 // actionFrame はnコマの1回きりのアニメで、経過timer秒の時に表示するコマ。
 // 最後まで行ったら最後のコマで止まる。
 func actionFrame(n int, timer float64) int {
-	if n <= 0 {
-		return 0
-	}
-	t := max(timer, 0)
-	return min(int(t/battleActionFrameDur), n-1)
+	return min(int(timer/battleActionFrameDur), n-1)
 }
 
 // actionAnimDuration はnコマの1回きりのアニメの長さ（秒）。
@@ -101,84 +70,21 @@ func actionAnimDuration(n int) float64 {
 }
 
 func glowFrameForLevel(level int, timer float64, commandFrames int) int {
-	if level < 0 {
-		level = 0
-	}
-	if level > 3 {
-		level = 3
-	}
 	start, count := glowLevelRange[level][0], glowLevelRange[level][1]
 	if count == 0 {
-		count = max(commandFrames-start, 1)
-	}
-	if count <= 1 {
-		return start
+		count = commandFrames - start
 	}
 	return start + loopFrame(count, timer)
 }
 
-var goalAnchorLayout = struct {
-	X float64
-	Y float64
-}{
-	X: 860.0,
-	Y: 57.0,
-}
-
-var goalRelativeImgLayout = struct {
-	TimelineHorizY float64
-	TimelineVertX  float64
-}{
-	TimelineHorizY: -2.0,
-	TimelineVertX:  0.0,
-}
-
-func (s *BattleScene) timelineDrawOrigin() (float64, float64) {
-	imgW := float64(s.game.TimelineBarImg.Bounds().Dx())
-	imgH := float64(s.game.TimelineBarImg.Bounds().Dy())
-	x := float64(gameWidth)/2 - imgW/2
-	cy := goalAnchorLayout.Y + goalRelativeImgLayout.TimelineHorizY
-	return x, cy - imgH/2
-}
-
-func trackCenterY() float64 {
-	return goalAnchorLayout.Y
-}
-
-func (s *BattleScene) goalScreenX() float64 {
-	return goalAnchorLayout.X
-}
-
-func (s *BattleScene) timelineVertDrawOrigin() (float64, float64) {
-	imgW := float64(s.game.TimelineBarVertImg.Bounds().Dx())
-	imgH := float64(s.game.TimelineBarVertImg.Bounds().Dy())
-	cx := goalAnchorLayout.X + goalRelativeImgLayout.TimelineVertX
-	y := float64(gameHeight)/2 - imgH/2
-	return cx - imgW/2, y
-}
-
-func (s *BattleScene) rollSkillDamage(actor int, skillIdx int, lv int, isAll bool, targetSlot int) int {
-	if lv < 1 {
-		lv = 1
-	}
-	skills := s.game.CharacterSkills(actor)
-	if skillIdx < 0 || skillIdx >= len(skills) || lv > len(skills[skillIdx].Levels) {
-		return 0
-	}
-	data := skills[skillIdx].Levels[lv-1]
-
+// rollSkillDamage は、味方actorの技dataがtargetSlotの敵に与えるダメージ(威力の無い技なら0)。
+func (s *BattleScene) rollSkillDamage(actor int, data SkillLevelData, isAll bool, targetSlot int) int {
 	atk, power, def, mult := s.skillDamageInputs(actor, data, isAll, targetSlot)
 	if power <= 0 {
 		return 0
 	}
-	luck := 0
-	if actor >= 0 && actor < partySize {
-		luck = s.game.PlayerLuck[actor]
-	}
-	if targetSlot >= 0 && targetSlot < len(s.enemies) {
-		s.forceCrit = data.CritVsDefDown && DebuffPercent(s.enemies[targetSlot].Debuffs, StatDef) > 0
-	}
-	return s.enemyDamageTaken(targetSlot, s.rollDamage(atk, power, def, mult, luck))
+	s.forceCrit = data.CritVsDefDown && DebuffPercent(s.enemies[targetSlot].Debuffs, StatDef) > 0
+	return s.enemyDamageTaken(targetSlot, s.rollDamage(atk, power, def, mult, s.game.PlayerLuck[actor]))
 }
 
 // skillDamageInputs は、味方actorの技dataがtargetSlotの敵に与えるダメージの元に
@@ -192,35 +98,24 @@ func (s *BattleScene) skillDamageInputs(actor int, data SkillLevelData, isAll bo
 		atk = float64(s.effectiveMagicAtk(actor))
 		def = float64(s.effectiveEnemyDef(targetSlot, true))
 	}
-	resist := [elementalTypeCount]int{}
-	if targetSlot >= 0 && targetSlot < len(s.enemies) {
-		resist = s.enemies[targetSlot].ElementResist
+	return atk, power, def, elementalDamageMultiplier(data.Element, s.enemies[targetSlot].ElementResist)
+}
+
+// rollDamage は、ばらつき(±10%)と会心を入れた、味方の攻撃のダメージ。会心だったかは
+// lastRollWasCrit に残す。
+func (s *BattleScene) rollDamage(atk, power, def, elementMultiplier float64, luck int) int {
+	s.lastRollWasCrit = s.forceCrit || rollPercent(critChancePercent(luck))
+	s.forceCrit = false
+	if s.lastRollWasCrit {
+		elementMultiplier *= critDamageMultiply
 	}
-	return atk, power, max(def, 1), elementalDamageMultiplier(data.Element, resist)
+	return rollDamageNoCrit(atk, power, def, elementMultiplier)
 }
 
-func (s *BattleScene) rollDamage(atk float64, power float64, def float64, elementMultiplier float64, luck int) int {
-	return s.rollDamageWithCrit(atk, power, def, elementMultiplier, luck, true)
-}
-
-func (s *BattleScene) rollDamageNoCrit(atk float64, power float64, def float64, elementMultiplier float64, luck int) int {
-	return s.rollDamageWithCrit(atk, power, def, elementMultiplier, luck, false)
-}
-
-func (s *BattleScene) rollDamageWithCrit(atk float64, power float64, def float64, elementMultiplier float64, luck int, allowCrit bool) int {
-	damage := baseDamage(atk, power, def, elementMultiplier)
-	damage *= float64(90+rand.Intn(21)) / 100.0
-	s.lastRollWasCrit = false
-	if allowCrit {
-		forceCrit := s.forceCrit
-		s.forceCrit = false
-		if forceCrit || s.rollIsCrit(luck) {
-			damage *= critDamageMultiply
-			s.lastRollWasCrit = true
-		}
-	}
-	result := max(int(math.Round(damage)), 1)
-	return result
+// rollDamageNoCrit は、ばらつき(±10%)だけを入れたダメージ。敵の攻撃に会心はない。
+func rollDamageNoCrit(atk, power, def, elementMultiplier float64) int {
+	spread := float64(90+rand.Intn(21)) / 100.0
+	return max(int(math.Round(baseDamage(atk, power, def, elementMultiplier)*spread)), 1)
 }
 
 // baseDamage は、ばらつき(±10%)と会心を入れる前のダメージ。
@@ -241,39 +136,23 @@ func elementalDamageMultiplier(element Element, resistances [elementalTypeCount]
 	return multiplier
 }
 
-func (s *BattleScene) rollEnemySkillDamage(power int, element Element, target int) int {
-	return s.enemySkillDamageFrom(s.actingEnemySlot, power, element, target)
+// hitsWeakness は、属性elementが敵slotの弱点(マイナスの耐性)か。
+func (s *BattleScene) hitsWeakness(slot int, element Element) bool {
+	return elementalDamageMultiplier(element, s.enemies[slot].ElementResist) > 1
 }
 
-func (s *BattleScene) enemySkillDamageFrom(slot, power int, element Element, target int) int {
+// rollEnemyDamage は、slotの敵の攻撃(威力powerと属性element)が味方targetに与えるダメージ。
+func (s *BattleScene) rollEnemyDamage(slot, power int, element Element, target int) int {
 	if power <= 0 {
 		return 0
 	}
 	magic := element != ElemPhysicalNone
-	atkStat := float64(s.effectiveEnemyAtk(slot, magic))
-	defStat := float64(s.effectivePlayerDef(target, magic))
-	if defStat < 1 {
-		defStat = 1
-	}
-	return s.rollDamageNoCrit(atkStat, float64(power), defStat, 1.0, 0)
+	return rollDamageNoCrit(float64(s.effectiveEnemyAtk(slot, magic)), float64(power), float64(s.effectivePlayerDef(target, magic)), 1)
 }
 
-func (s *BattleScene) rollSkillHeal(actor int, skillIdx int, lv int, isAll bool) int {
-	if lv < 1 {
-		lv = 1
-	}
-	skills := s.game.CharacterSkills(actor)
-	if skillIdx < 0 || skillIdx >= len(skills) || lv > len(skills[skillIdx].Levels) {
-		return 0
-	}
-	data := skills[skillIdx].Levels[lv-1]
-	multiplier := data.HealMultiplierSingle
-	if isAll {
-		multiplier = data.HealMultiplierAll
-	}
-	magicAtk := float64(s.effectiveMagicAtk(actor))
-	heal := max(int(magicAtk*multiplier), 1)
-	return heal
+// skillHealAmount は、味方actorの回復の技dataで、1人が回復する量。
+func (s *BattleScene) skillHealAmount(actor int, data SkillLevelData, isAll bool) int {
+	return data.healAmount(s.effectiveMagicAtk(actor), isAll)
 }
 
 func (s *BattleScene) effectiveAtk(actor int) int {
@@ -305,29 +184,17 @@ func (s *BattleScene) reduceAtb(targetIsEnemy bool, targetIdx int, amount float6
 		return
 	}
 	if targetIsEnemy {
-		if targetIdx < 0 || targetIdx >= len(s.enemies) {
-			return
-		}
 		actor = s.enemyActorIndex(targetIdx)
 	}
 	s.placeOnTimeline(actor, s.atbGauge[actor]-amount)
 }
 
 func (s *BattleScene) effectiveEnemyDef(slot int, magic bool) int {
-	if slot < 0 || slot >= len(s.enemies) {
-		return 0
-	}
 	e := &s.enemies[slot]
-	var base int
-	var t StatKind
 	if magic {
-		base = e.MagicDef
-		t = StatMdf
-	} else {
-		base = e.Def
-		t = StatDef
+		return e.applyStatMods(StatMdf, e.MagicDef)
 	}
-	return e.applyStatMods(t, base)
+	return e.applyStatMods(StatDef, e.Def)
 }
 
 // applyStatMods applies the enemy's buffs and debuffs on stat to base.
@@ -338,21 +205,14 @@ func (e *EnemyUnit) applyStatMods(stat StatKind, base int) int {
 }
 
 func (s *BattleScene) effectiveEnemyAtk(slot int, magic bool) int {
-	if slot < 0 || slot >= len(s.enemies) {
-		return 0
-	}
 	e := &s.enemies[slot]
-	base, t := e.PhysAtk, StatAtk
 	if magic {
-		base, t = e.MagicAtk, StatMat
+		return e.applyStatMods(StatMat, e.MagicAtk)
 	}
-	return e.applyStatMods(t, base)
+	return e.applyStatMods(StatAtk, e.PhysAtk)
 }
 
 func (s *BattleScene) effectivePlayerDef(target int, magic bool) int {
-	if target < 0 || target >= partySize {
-		return 0
-	}
 	if magic {
 		return s.applyPlayerStatMods(target, StatMdf, s.game.PlayerMagicDef[target])
 	}
@@ -372,16 +232,13 @@ func (s *BattleScene) applySkillEffects(effects []SkillEffect, targetIsEnemy boo
 			percent = e.PercentAll
 		}
 		if targetIsEnemy {
-			if targetIdx < 0 || targetIdx >= len(s.enemies) || isBuff {
+			if isBuff {
 				continue
 			}
 			for _, st := range stats {
 				s.enemies[targetIdx].Debuffs = append(s.enemies[targetIdx].Debuffs,
 					Debuff{Type: st, Percent: percent, Seconds: e.Seconds})
 			}
-			continue
-		}
-		if targetIdx < 0 || targetIdx >= partySize {
 			continue
 		}
 		for _, st := range stats {
@@ -428,9 +285,7 @@ func (s *BattleScene) tickTimedStatus(dt float64) {
 	for i := range partySize {
 		s.PlayerBuffs[i] = TickBuffSeconds(s.PlayerBuffs[i], dt)
 		s.PlayerDebuffs[i] = TickDebuffSeconds(s.PlayerDebuffs[i], dt)
-		if s.counterTimer[i] > 0 {
-			s.counterTimer[i] = max(s.counterTimer[i]-dt, 0)
-		}
+		s.counterTimer[i] = max(s.counterTimer[i]-dt, 0)
 		s.sealTimer[i] = max(s.sealTimer[i]-dt, 0)
 	}
 	for i := range s.enemies {
@@ -443,21 +298,10 @@ func (s *BattleScene) tickTimedStatus(dt float64) {
 }
 
 func (s *BattleScene) anyActorHolding() bool {
-	for i := range partySize {
-		if s.readySlideX[i] < -0.5 {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(s.readySlideX[:], func(x float64) bool { return x < -0.5 })
 }
 
 func (s *BattleScene) gaugeSegmentColor(stage int) color.RGBA {
-	if stage < 0 {
-		stage = 0
-	}
-	if stage > gaugeMaxStage-1 {
-		stage = gaugeMaxStage - 1
-	}
 	if s.gaugeStage >= gaugeMaxStage-1 {
 		return s.gaugeRainbowColor()
 	}
@@ -484,15 +328,14 @@ func lerpByte(a, b uint8, t float64) uint8 {
 	return uint8(float64(a) + (float64(b)-float64(a))*t)
 }
 
-func (s *BattleScene) fillGaugeTriSegment(screen *ebiten.Image, ix, iy, iw, ih int, hStart, hEnd float64, col color.RGBA) {
-	if hEnd <= hStart {
-		return
-	}
-	yBottom := float64(iy+ih) - hStart
-	yTop := float64(iy+ih) - hEnd
-	rightAtBottom := float64(ix) + float64(iw)*hStart/float64(ih)
-	rightAtTop := float64(ix) + float64(iw)*hEnd/float64(ih) + 1
-
-	left := float64(ix)
-	fillQuad(screen, [4][2]float64{{left, yBottom}, {left, yTop}, {rightAtTop, yTop}, {rightAtBottom, yBottom}}, col)
+// fillGaugeTriSegment は、ゲージの三角の内側rの、下からhStart〜hEndの高さをcolで塗る。
+func fillGaugeTriSegment(screen *ebiten.Image, r tapRect, hStart, hEnd float64, col color.RGBA) {
+	hEnd = min(hEnd, r.h)
+	bottom := r.y + r.h
+	fillQuad(screen, [4][2]float64{
+		{r.x, bottom - hStart},
+		{r.x, bottom - hEnd},
+		{r.x + r.w*hEnd/r.h + 1, bottom - hEnd},
+		{r.x + r.w*hStart/r.h, bottom - hStart},
+	}, col)
 }
