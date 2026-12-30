@@ -8,7 +8,6 @@ import (
 	"image/color"
 	"image/png"
 	"io/fs"
-	"math"
 	"path"
 	"strings"
 	"testing"
@@ -22,6 +21,7 @@ func TestPixelArtIsSavedAtOriginalSize(t *testing.T) {
 	var paths []string
 	for _, pattern := range []string{
 		"assets/images/battle/players/*.png",
+		"assets/images/battle/enemies/*.png",
 		"assets/images/battle/bosses/*.png",
 		"assets/images/talk/portraits/*.png",
 		"assets/images/menu/party/player_status_*.png",
@@ -157,9 +157,9 @@ func isDoubledPNG(t *testing.T, name string, data []byte) bool {
 	return true
 }
 
-// 雑魚は等倍、ボスは3倍で描き、能力の上げ下げのアイコンは描いた絵の下の真ん中に出す。
+// 雑魚は2倍、ボスは3倍で描き、能力の上げ下げのアイコンは拡大した絵の下の真ん中に出す。
 func TestEnemyImageScale(t *testing.T) {
-	for evType, scale := range map[string]float64{"enemy": 1, "boss_1": 3, "boss_4": 3} {
+	for evType, scale := range map[string]float64{"enemy": 2, "boss_1": 3, "boss_4": 3} {
 		img := ebiten.NewImage(20, 30)
 		// テスト中は画像のピクセルを読めないので、見えている範囲(絵の全体)を先に入れておく。
 		enemyInkCache[img] = img.Bounds()
@@ -184,22 +184,6 @@ func TestFieldBossStandsOnItsRect(t *testing.T) {
 		obj := TiledObject{X: 100, Y: 200, Width: c.w, Height: c.h}
 		if x, y := standingTopLeft(obj, 16, 32); x != c.wantX || y != c.wantY {
 			t.Errorf("四角%v×%v: 左上(%v, %v)、want (%v, %v)", c.w, c.h, x, y, c.wantX, c.wantY)
-		}
-	}
-}
-
-// 雑魚は等倍で描くので、絵の大きさが奇数でも、何体いても、端数の無い位置に置く。
-func TestMobsStandOnWholePixels(t *testing.T) {
-	img := ebiten.NewImage(61, 63)
-	for n := 1; n <= maxEnemies; n++ {
-		s := &BattleScene{enemyType: "enemy"}
-		for range n {
-			s.enemies = append(s.enemies, EnemyUnit{Image: img})
-		}
-		for i := range n {
-			if x, y, _, _ := s.enemyDrawRect(i); x != math.Trunc(x) || y != math.Trunc(y) {
-				t.Errorf("%d体の%d体目の位置(%v, %v)に端数がある", n, i+1, x, y)
-			}
 		}
 	}
 }
