@@ -35,6 +35,36 @@ func TestResolveEmbeddedPositionEscapesWall(t *testing.T) {
 	}
 }
 
+// どのマップのどの着地点に着いても、着いた時点で壁に重なっていないこと
+// (重なっていると、画面に映ってから主人公がずれる)。
+func TestSpawnPointsAreOutsideWalls(t *testing.T) {
+	if err := BuildObjectiveAndMapIndex(); err != nil {
+		t.Fatal(err)
+	}
+	g := newAutoHealTestGame()
+	g.SeenAutoHealMapIntro = map[string]bool{}
+	for _, mapPath := range allMapPaths {
+		tmap, err := loadTiledMap(mapPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for obj, p := range eventObjects(tmap.Layers) {
+			if obj.Name == "" || p["targetmap"] != "" {
+				continue
+			}
+			for dir := range 4 {
+				s, err := NewRoomScene(g, mapPath, 0, 0, obj.Name, dir)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if s.isWall(s.px, s.py) {
+					t.Errorf("%s の着地点 %q に着くと、壁に重なります", mapPath, obj.Name)
+				}
+			}
+		}
+	}
+}
+
 func TestPolygonCollisionDetectsCrossingWithoutContainedCorners(t *testing.T) {
 	s := &FieldScene{
 		tileMap: TiledMap{Width: 20, Height: 20, TileWidth: 16, TileHeight: 16},

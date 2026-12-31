@@ -137,3 +137,24 @@ func TestChangeSceneWhenTierReadyBuildsImmediatelyWhenReady(t *testing.T) {
 		t.Fatalf("currentScene=%v, want field", g.currentScene)
 	}
 }
+
+// マップに入ったときのオートセーブは、画面が明ける前に済ませること。会話から始まる
+// ところ(「はじめから」など)では、会話が終わるまでセーブしない。
+func TestAutoSaveRunsBeforeLoadPointIsRevealed(t *testing.T) {
+	for _, talking := range []bool{false, true} {
+		g := newLoadingTestGame(nil)
+		g.ResetForNewGame()
+		g.warmedUp = true
+		field, err := NewRoomScene(g, startMapPath, 0, 0, "start_point", 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		field.pendingAutoHealMessage = ""
+		field.isMsgActive = talking
+		g.pendingScene = field
+		g.settleLoading()
+		if field.autoSaveThumbPending == talking {
+			t.Errorf("会話中=%v: セーブした=%v", talking, field.autoSaveThumbPending)
+		}
+	}
+}

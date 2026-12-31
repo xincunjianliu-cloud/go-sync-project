@@ -73,9 +73,6 @@ func (m *MenuScene) updateItemList(dt float64) {
 		}
 		return
 	}
-	// 覚えていた場所のアイテムは、戦闘で使って無くなっていることがある。
-	m.itemListIndex = min(m.itemListIndex, len(items)-1)
-
 	if idx := m.itemListIndex; moveListIndex(&idx, menuStepY(), len(items)) {
 		m.selectItem(idx)
 		m.game.Audio.PlaySEByKey("cursor")
@@ -119,6 +116,22 @@ func (m *MenuScene) beginItemTarget() {
 	m.menuState = menuStateItemTarget
 }
 
+// switchTargetItem は、相手を選んでいる途中で、一覧のidx番目のアイテムに替える。
+// 戦闘専用のアイテムは使う相手がいないので、一覧に戻って選ぶだけ。
+func (m *MenuScene) switchTargetItem(idx int, items []InventorySlot) {
+	if idx == m.itemListIndex {
+		return
+	}
+	m.selectItem(idx)
+	m.showSelectedItem(len(items))
+	if itemUsableInField(items[idx]) {
+		m.beginItemTarget()
+		return
+	}
+	m.game.Audio.PlaySEByKey("cursor")
+	m.menuState = menuStateItemList
+}
+
 func (m *MenuScene) updateItemTarget(dt float64) {
 	if isBackPressed() {
 		m.game.Audio.PlaySEByKey("cancel")
@@ -143,11 +156,7 @@ func (m *MenuScene) updateItemTarget(dt float64) {
 		return
 	}
 	if idx, ok := m.hitTestItemList(len(items), scroll.tap); ok && scroll.tapped {
-		if idx != m.itemListIndex && itemUsableInField(items[idx]) {
-			m.selectItem(idx)
-			m.showSelectedItem(len(items))
-			m.beginItemTarget()
-		}
+		m.switchTargetItem(idx, items)
 		return
 	}
 

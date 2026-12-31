@@ -15,6 +15,10 @@ func (g *Game) settleLoading() {
 		g.warmedUp = true
 		g.warmUpShaders()
 	}
+	// マップに入ったときのオートセーブ。歩き始めてからだと、スマホで一瞬止まる。
+	if field, ok := g.pendingScene.(*FieldScene); ok {
+		field.updateAutoSave(0)
+	}
 	// 読み込みで出たゴミを、遊び始める前に捨てる。
 	runtime.GC()
 }

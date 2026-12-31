@@ -738,6 +738,7 @@ func (s *FieldScene) hitsTrigger(obj TiledObject, prevX, prevY float64, prevDir 
 	return segmentIntersectsRect(prevX, prevY, s.px, s.py,
 		obj.X-right, obj.Y-bottom, obj.Width+(right-left), obj.Height+(bottom-top))
 }
+
 func (s *FieldScene) collisionRectAt(x, y float64) (left, top, right, bottom float64) {
 	return s.playerCfg.CollisionRectForDirAt(s.dir, x, y)
 }

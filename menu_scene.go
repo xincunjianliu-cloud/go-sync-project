@@ -250,6 +250,8 @@ func (m *MenuScene) enterCommand(idx int) {
 	m.game.LastMenuIndex = idx
 	switch idx {
 	case menuCmdItem:
+		// 覚えていた場所のアイテムは、使って無くなっていることがある。
+		m.itemListIndex = max(0, min(m.itemListIndex, len(m.menuItems())-1))
 		m.menuState = menuStateItemList
 	case menuCmdSkill:
 		m.skillCharIndex = m.game.rememberedIndex(m.game.LastSkillCharIndex)

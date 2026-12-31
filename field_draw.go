@@ -1,8 +1,6 @@
 package main
 
 import (
-	"image/color"
-
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/text/v2"
 )
@@ -113,7 +111,7 @@ func (s *FieldScene) drawEncounterEffect(screen *ebiten.Image) {
 
 	if t > 0.6 {
 		darken := (t - 0.6) / 0.4
-		fillRect(screen, 0, 0, gameWidth, gameHeight, color.NRGBA{0, 0, 0, uint8(220 * darken)})
+		fillRect(screen, 0, 0, gameWidth, gameHeight, scaleAlpha(uiColorBoxFill, darken))
 	}
 }
 

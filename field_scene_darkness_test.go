@@ -1,6 +1,9 @@
 package main
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
 
 func newDarknessTestScene(leverID string) (*FieldScene, TiledObject) {
 	props := []TiledProperty{
@@ -42,6 +45,43 @@ func TestUpdateDarknessActivatesInsideZone(t *testing.T) {
 	s.updateDarkness()
 	if !s.isDarknessActive {
 		t.Fatal("expected darkness to be active inside the zone")
+	}
+}
+
+// 暗い場所に着いたときは、画面が明ける前から暗いこと。
+func TestArrivingInDarknessIsDarkFromTheStart(t *testing.T) {
+	tmap, err := loadTiledMap(startMapPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const path = "assets/maps/test_dark.tmj"
+	tmap.Layers = append(slices.Clone(tmap.Layers), TiledLayer{
+		Type: "objectgroup", Properties: eventLayerProps,
+		Objects: []TiledObject{{
+			Width: float64(tmap.Width * tmap.TileWidth), Height: float64(tmap.Height * tmap.TileHeight),
+			Properties: []TiledProperty{{Name: "type", Value: evTypeDarkness}, {Name: "lever", Value: "lever_a"}},
+		}},
+	})
+	tiledMapCacheMu.Lock()
+	tiledMapCache[path] = tmap
+	tiledMapCacheMu.Unlock()
+	t.Cleanup(func() {
+		tiledMapCacheMu.Lock()
+		defer tiledMapCacheMu.Unlock()
+		delete(tiledMapCache, path)
+	})
+
+	g := &Game{}
+	g.ResetForNewGame()
+	for _, raised := range []bool{false, true} {
+		g.RaisedLevers["lever_a"] = raised
+		s, err := NewRoomScene(g, path, 0, 0, "start_point", 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if s.isDarknessActive == raised {
+			t.Errorf("lever raised=%v: isDarknessActive = %v", raised, s.isDarknessActive)
+		}
 	}
 }
 

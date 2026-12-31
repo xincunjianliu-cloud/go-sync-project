@@ -806,6 +806,7 @@ func GetCharaImage(speaker string, expression int) *ebiten.Image {
 	base, _ := gameImages.show(basePath)
 	return base
 }
+
 func charaExpressionFrame(sheet *ebiten.Image, expression int) *ebiten.Image {
 	idx := expression
 	if idx < 0 || idx >= charaExprSheetFrames {

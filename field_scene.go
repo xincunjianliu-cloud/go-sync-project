@@ -575,6 +575,11 @@ func newRoomScene(game *Game, mapPath string, startX, startY float64, targetSpaw
 		blocks:            blocks,
 	}
 
+	// 画面に映ってから主人公がずれたり急に暗くなったりしないように、先に決めておく。
+	// 壁のすぐ下の着地点では、当たり判定が壁に少し重なっている。
+	scene.resolveEmbeddedPosition()
+	scene.updateDarkness()
+
 	scene.mapBGM = mapBGMPath(tmap)
 	game.prefetchAroundMap(mapPath, tmap)
 

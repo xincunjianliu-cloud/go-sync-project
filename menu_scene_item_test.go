@@ -69,6 +69,49 @@ func TestMenuItemHitTestMatchesFractionalScroll(t *testing.T) {
 	}
 }
 
+// 使う相手を選んでいる途中でも、一覧のどのアイテムにも替えられる。
+func TestSwitchItemWhileChoosingTarget(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		idx   int
+		state string
+	}{
+		{"同じアイテム", 0, menuStateItemTarget},
+		{"メニューで使えるアイテム", 1, menuStateItemTarget},
+		{"戦闘専用のアイテム", 2, menuStateItemList},
+	} {
+		g := &Game{Inventory: []InventorySlot{
+			{ItemID: "potion", Count: 1}, {ItemID: "ether", Count: 1}, {ItemID: "smoke_bomb", Count: 1}}}
+		g.PlayerHP = [partySize]int{10, 10, 10, 10}
+		m := &MenuScene{game: g, menuState: menuStateItemTarget}
+		m.switchTargetItem(c.idx, m.menuItems())
+		if m.itemListIndex != c.idx || m.menuState != c.state {
+			t.Errorf("%s: 選んだ番号=%d 状態=%s, want %d %s", c.name, m.itemListIndex, m.menuState, c.idx, c.state)
+		}
+	}
+}
+
+// 覚えていた行のアイテムを使い切って一覧が短くなっていても、開いた画面が描けること。
+func TestOpenItemListAfterUsingUpLastItem(t *testing.T) {
+	for _, c := range []struct {
+		items []InventorySlot
+		want  int
+	}{
+		{[]InventorySlot{{ItemID: "potion", Count: 1}, {ItemID: "ether", Count: 1}}, 1},
+		{nil, 0},
+	} {
+		g := &Game{Audio: NewAudioManager(&fakeSound{}), RememberCursor: true, LastItemListIndex: 7, Inventory: c.items}
+		m := NewMenuScene(g, nil)
+		m.enterCommand(menuCmdItem)
+		if m.itemListIndex != c.want {
+			t.Errorf("アイテム%d種類: 選んだ番号=%d, want %d", len(c.items), m.itemListIndex, c.want)
+		}
+		if m.menuDescription() == "" {
+			t.Errorf("アイテム%d種類: 説明が出ない", len(c.items))
+		}
+	}
+}
+
 func TestMenuItemScrollBarGeometry(t *testing.T) {
 	scene := &MenuScene{}
 	visibleRows := menuItemVisibleRowCount(100)

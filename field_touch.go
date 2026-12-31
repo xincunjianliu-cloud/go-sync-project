@@ -259,7 +259,7 @@ func (s *FieldScene) drawActiveStick(screen *ebiten.Image) {
 	knobColor := uiColorText
 	if s.touchStickDash() {
 		knobColor = uiColorSelect
-		vector.FillCircle(screen, knobX, knobY, stickKnobR+4, scaleAlpha(knobColor, 0.27), true)
+		vector.FillCircle(screen, knobX, knobY, stickKnobR+4, scaleAlpha(knobColor, 0.3), true)
 	}
 	vector.FillCircle(screen, knobX, knobY, stickKnobR, knobColor, true)
 }
@@ -273,8 +273,8 @@ func drawActionButton(screen *ebiten.Image, pressed, lit bool) {
 		ringColor.A = 255
 	}
 	if pressed {
-		fillColor.A += 80
-		ringColor.A = max(ringColor.A, 230)
+		fillColor.A += 76                   // 濃さ+30%
+		ringColor.A = max(ringColor.A, 230) // 濃さ90%
 	}
 	const half = touchActionR + 2 // 輪の線の太さの分だけ広げる
 	area := tapRect{x: touchActionX - half, y: touchActionY - half, w: half * 2, h: half * 2}
