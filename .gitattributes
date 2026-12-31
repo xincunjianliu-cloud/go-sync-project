@@ -1,0 +1,3 @@
+# 改行コードをいつもLFにそろえる。Windowsのgitが書きかえると、道具のテストが失敗する。
+* text=auto eol=lf
+*.bat text eol=crlf
