@@ -297,7 +297,9 @@ func (s *EndingScene) drawCredits(screen *ebiten.Image) {
 			y += page.gapBefore()
 		}
 		for line, str := range page.Lines {
-			drawTextAligned(screen, str, face, gameWidth/2, y+float64(line)*creditLineGap, uiColorText, text.AlignCenter, text.AlignStart)
+			if lineY := y + float64(line)*creditLineGap; lineY > -creditLineGap && lineY < gameHeight {
+				drawTextAligned(screen, str, face, gameWidth/2, lineY, uiColorText, text.AlignCenter, text.AlignStart)
+			}
 		}
 		y += page.height()
 	}
