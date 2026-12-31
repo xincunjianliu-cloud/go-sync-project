@@ -14,6 +14,7 @@ const (
 	dialogChoiceStartY = 108.0
 	dialogChoiceGap    = 32.0
 	dialogChoiceTapW   = 240.0
+	dialogChoiceTapUp  = 6.0 // 押せる範囲の上端は、文字の上端よりこれだけ上
 )
 
 var dialogChoices = [...]string{"はい", "いいえ"}
@@ -54,24 +55,37 @@ func drawMessageDialog(screen *ebiten.Image, game *Game, message string) {
 func drawConfirmDialog(screen *ebiten.Image, game *Game, message string, selectedIndex int) {
 	win := dialogRect()
 	drawDialogPanel(screen, game, message, win.y+dialogTextOffsetY, text.AlignStart)
+	drawDialogChoices(screen, game, dialogChoices[:], selectedIndex, win.y+dialogChoiceStartY)
+}
+
+// drawDialogChoices は、窓の選択肢を画面の左右中央に縦に並べて描く。yは1つ目の文字の上端。
+// 全滅したときの「リトライ／タイトルへ戻る」も、これで描く。
+func drawDialogChoices(screen *ebiten.Image, game *Game, choices []string, selectedIndex int, y float64) {
 	face := game.FontFace(dialogFontSize)
-	for i, choice := range dialogChoices {
-		y := win.y + dialogChoiceStartY + float64(i)*dialogChoiceGap
+	for i, choice := range choices {
 		col := keyHintColor(i == selectedIndex, true)
 		if i == selectedIndex {
 			drawSelectCursor(screen, face, gameWidth/2-text.Advance(choice, face)/2-text.Advance("▶ ", face), y, col)
 		}
 		drawTextAligned(screen, choice, face, gameWidth/2, y, col, text.AlignCenter, text.AlignStart)
+		y += dialogChoiceGap
 	}
 }
 
-func hitTestConfirmDialog() (int, bool) {
-	var rects [len(dialogChoices)]tapRect
+// dialogChoiceRects は、drawDialogChoicesで描いたn個の選択肢を押せる範囲。
+func dialogChoiceRects(n int, y float64) []tapRect {
+	rects := make([]tapRect, n)
 	for i := range rects {
-		y := dialogRect().y + dialogChoiceStartY + float64(i)*dialogChoiceGap
-		rects[i] = tapRect{x: (gameWidth - dialogChoiceTapW) / 2, y: y - 6, w: dialogChoiceTapW, h: dialogChoiceGap}
+		rects[i] = tapRect{
+			x: (gameWidth - dialogChoiceTapW) / 2, y: y - dialogChoiceTapUp + float64(i)*dialogChoiceGap,
+			w: dialogChoiceTapW, h: dialogChoiceGap,
+		}
 	}
-	return hitTestTapRects(rects[:])
+	return rects
+}
+
+func hitTestConfirmDialog() (int, bool) {
+	return hitTestTapRects(dialogChoiceRects(len(dialogChoices), dialogRect().y+dialogChoiceStartY))
 }
 
 // pollYesNoDialog は「はい／いいえ」の確認画面の操作。どの画面の確認も

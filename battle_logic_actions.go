@@ -8,8 +8,8 @@ import (
 // spawnPartyPop と spawnEnemyPop は、ダメージや回復の数字を、その味方・敵の体の
 // 上に出す。前に出たり戻ったりする間も、数字は一緒に動く。
 func (s *BattleScene) spawnPartyPop(i int, pop DamagePop) {
-	pop.X = partyBaseX + float64(i)*partyStepX + spriteFrameW/2
-	pop.Y = partyBaseY + float64(i)*partyStepY + spriteFrameH*damagePopBodyRatio
+	frame := partyFrameRect(i)
+	pop.X, pop.Y = frame.x+frame.w/2, frame.y+frame.h*damagePopBodyRatio
 	pop.SlideX = &s.readySlideX[i]
 	s.spawnDamagePop(pop)
 }

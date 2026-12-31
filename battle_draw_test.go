@@ -37,9 +37,9 @@ func TestAllTargetRowsTopRight(t *testing.T) {
 	scene := &BattleScene{}
 
 	allyRect := scene.allTargetRowRect()
-	partyRight := partyBaseX + spriteFrameW // いちばん上の人の右端
-	if allyRect.y != partyBaseY || allyRect.x != partyRight+allTargetGapX || allyRect.h != allTargetRowH {
-		t.Errorf("味方の「全体」%vが、味方の右上(上端%v・右端%v)にない", allyRect, partyBaseY, partyRight)
+	first := partyFrameRect(0) // いちばん上の人
+	if allyRect.y != first.y || allyRect.x != first.x+first.w+allTargetGapX || allyRect.h != allTargetRowH {
+		t.Errorf("味方の「全体」%vが、いちばん上の人%vの右上にない", allyRect, first)
 	}
 	if panel := battleCommandGrid.panel(); tapRectsOverlap(allyRect, panel) {
 		t.Errorf("味方の「全体」%vがコマンドの枠%vにかかる", allyRect, panel)
@@ -48,8 +48,7 @@ func TestAllTargetRowsTopRight(t *testing.T) {
 		t.Errorf("味方の「全体」%vが画面から出る", allyRect)
 	}
 	for i := range partySize {
-		frame := tapRect{x: partyBaseX + float64(i)*partyStepX, y: partyBaseY + float64(i)*partyStepY, w: spriteFrameW, h: spriteFrameH}
-		if tapRectsOverlap(allyRect, frame) {
+		if tapRectsOverlap(allyRect, partyFrameRect(i)) {
 			t.Errorf("味方の「全体」%vが%d人目の枠に重なる", allyRect, i+1)
 		}
 	}
@@ -69,7 +68,7 @@ func TestAllTargetRowsTopRight(t *testing.T) {
 
 	// 大きい敵1体でも、味方にはかからない。
 	scene.enemies = []EnemyUnit{{Image: ebiten.NewImage(600, 300)}}
-	if r := scene.enemyAllTargetRowRect(); r.x+r.w > partyBaseX {
+	if r := scene.enemyAllTargetRowRect(); r.x+r.w > first.x {
 		t.Errorf("大きい敵の「全体」%vが味方にかかる", r)
 	}
 }
@@ -147,14 +146,16 @@ func TestEnemyRowsMatchParty(t *testing.T) {
 	}
 	for i := range maxEnemies {
 		_, y, _, h := scene.enemyDrawRect(i)
-		if want := partyBaseY + float64(i)*partyStepY + spriteFrameH; y+h != want {
+		if _, want := partyFoot(i); y+h != want {
 			t.Errorf("4体の%d体目の足元%v、want 味方%d人目の足元%v", i+1, y+h, i+1, want)
 		}
 	}
 	scene.enemies = scene.enemies[:2]
 	_, y0, _, h0 := scene.enemyDrawRect(0)
 	_, y1, _, h1 := scene.enemyDrawRect(1)
-	if mid := partyBaseY + 1.5*partyStepY + spriteFrameH; (y0+h0+y1+h1)/2 != mid || (y1+h1)-(y0+h0) != partyStepY {
+	_, top := partyFoot(0)
+	_, bottom := partyFoot(partySize - 1)
+	if mid := (top + bottom) / 2; (y0+h0+y1+h1)/2 != mid || (y1+h1)-(y0+h0) != battleStepY {
 		t.Errorf("2体の足元%v・%vが、4段の真ん中%vに味方の間隔で寄っていない", y0+h0, y1+h1, mid)
 	}
 }

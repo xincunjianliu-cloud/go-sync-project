@@ -250,34 +250,26 @@ func (s *BattleScene) drawBattleLog(screen *ebiten.Image) {
 	drawTextAligned(screen, s.battleLog, s.game.FontFace(18), gameWidth/2, logPanelY+logPanelH/2, uiColorText, text.AlignCenter, text.AlignCenter)
 }
 
+var gameOverChoices = [...]string{"リトライ", "タイトルへ戻る"}
+
+// 全滅したときの選択の窓。画面の真ん中に出し、選択肢の上下を同じだけ空ける。
 const (
-	gameOverWinX, gameOverWinY = 380.0, 235.0
-	gameOverWinW, gameOverWinH = 220.0, 80.0
+	gameOverWinW     = 280.0
+	gameOverWinPadY  = 24.0
+	gameOverWinH     = float64(len(gameOverChoices))*dialogChoiceGap + gameOverWinPadY*2
+	gameOverWinY     = (gameHeight - gameOverWinH) / 2
+	gameOverChoicesY = gameOverWinY + gameOverWinPadY + dialogChoiceTapUp
 )
 
 // gameOverChoiceRects は「リトライ」「タイトルへ戻る」を押せる範囲。
 func gameOverChoiceRects() []tapRect {
-	const rowH = gameOverWinH / 2
-	return []tapRect{
-		{x: gameOverWinX, y: gameOverWinY, w: gameOverWinW, h: rowH},
-		{x: gameOverWinX, y: gameOverWinY + rowH, w: gameOverWinW, h: rowH},
-	}
+	return dialogChoiceRects(len(gameOverChoices), gameOverChoicesY)
 }
 
 func (s *BattleScene) drawGameOverChoices(screen *ebiten.Image) {
 	if s.battlePhase != phaseBattleEnd || s.isWon || s.battleLogTimer > 0 || s.balance != nil {
 		return
 	}
-	drawUIBox(screen, tapRect{x: gameOverWinX, y: gameOverWinY, w: gameOverWinW, h: gameOverWinH}, false)
-
-	face := s.game.FontFace(18)
-	x := gameOverWinX + 24
-	for i, label := range []string{"リトライ", "タイトルへ戻る"} {
-		y := gameOverWinY + 22 + 28*float64(i)
-		col := keyHintColor(s.gameOverIdx == i, true)
-		if s.gameOverIdx == i {
-			drawSelectCursor(screen, face, x, y, col)
-		}
-		drawText(screen, label, face, x+text.Advance("▶ ", face), y, col)
-	}
+	drawUIBox(screen, tapRect{x: (gameWidth - gameOverWinW) / 2, y: gameOverWinY, w: gameOverWinW, h: gameOverWinH}, false)
+	drawDialogChoices(screen, s.game, gameOverChoices[:], s.gameOverIdx, gameOverChoicesY)
 }

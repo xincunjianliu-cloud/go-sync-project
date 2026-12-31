@@ -460,7 +460,7 @@ func (s *BattleScene) step(dt float64) Scene {
 		if s.balance != nil {
 			return s.balance.exit()
 		}
-		if moveListIndex(&s.gameOverIdx, menuStepY(), 2) {
+		if moveListIndex(&s.gameOverIdx, menuStepY(), len(gameOverChoices)) {
 			s.game.Audio.PlaySEByKey("cursor")
 		}
 		s.resetTapArmOnPhaseChange()

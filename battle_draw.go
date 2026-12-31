@@ -157,8 +157,9 @@ func (s *BattleScene) drawPartySprites(screen *ebiten.Image) {
 		frameImg := spriteSheet.SubImage(srcRect).(*ebiten.Image)
 
 		op := &ebiten.DrawImageOptions{}
-		s.partyScreenX[i] = partyBaseX + float64(i)*partyStepX + s.readySlideX[i] + s.introCharOffsetX + s.evadeOffsetX[i]
-		s.partyScreenY[i] = partyBaseY + float64(i)*partyStepY
+		frame := partyFrameRect(i)
+		s.partyScreenX[i] = frame.x + s.readySlideX[i] + s.introCharOffsetX + s.evadeOffsetX[i]
+		s.partyScreenY[i] = frame.y
 
 		originX, originY := s.partySpriteOrigin(i)
 		op.GeoM.Scale(battleSpriteScale, battleSpriteScale)
@@ -347,61 +348,76 @@ func (s *BattleScene) drawEnemyScanInfo(screen *ebiten.Image, slot int, alpha fl
 		scaleAlpha(uiColorText, alpha), scaleAlpha(uiColorBlack, alpha))
 }
 
+// 味方も敵も、立つ位置は「足元の真ん中」の点で決める(partyFoot・enemyFoot)。
+// 絵や枠は、その点に下端と左右の真ん中をそろえて置く。
 const (
-	partyBaseY = 115.0
+	// 横は、並びの真ん中の位置。敵は画面の左端から、味方は右端から同じだけ離す。
+	// 味方は、いちばん下の人の枠の右端(820)がオートのボタンの左端(838)にかからない所まで。
+	enemyCenterX = 220.0
+	partyCenterX = gameWidth - enemyCenterX
 
-	// 味方は左上から右下へ斜めに並ぶ。partyBaseX/Yがいちばん上の人の枠の左上で、
-	// 1人ごとにpartyStepX・partyStepYずつずらす。いちばん下の人の足元(400)は、
-	// 右下のコマンドの箱の上端(battleCommandGrid、400)と同じ高さ(かからない)。
-	// それより下には下げられないので、全体を下げるときは縦の間隔を詰める。
-	// 横は、いちばん下の人の枠の右端(820)がオートのボタンの左端(838)の
-	// 少し手前に来る所。678より右にすると、枠がボタンにかかる。
-	partyBaseX = 660.0
+	// 味方は左上から右下へ斜めに並び、1人ごとにpartyStepXずつ右へずれる。
 	partyStepX = 32.0
-	partyStepY = 63.0
+	// 敵は2体から、enemyZigzagXずつ右(1・3体目)と左(2・4体目)にずらした2列に並ぶ。
+	// 列の間(110)は、いちばん幅の広い雑魚(オーク、116)どうしの端が触れるくらいの幅。
+	enemyZigzagX = 55.0
 
-	// 敵の横の位置は、絵の真ん中で決める(左端で決めると、絵が大きいほど味方の
-	// ほうへ出てしまう)。敵が1体(ボスも雑魚も)のときはenemyCenterRefX、2体からは、ここから
-	// enemyZigzagSpacingXずつ右(1・3体目)と左(2・4体目)にずらした2列に並ぶ。
-	// 左右の列の間(110)は、いちばん幅の広い雑魚(オーク、116)どうしの端が触れるくらいの幅。
-	// 画面の左端からここまでは、味方の並びの真ん中(740)から右端までと同じ(左右のつり合い)。
-	enemyCenterRefX     = 220.0
-	enemyZigzagSpacingX = 55.0
+	// 縦は、味方も敵も同じ4段。battleFootBottomYがいちばん下の段の足元で、1段ごとに
+	// battleStepYずつ上がる。右下のコマンドの箱の上端(400)と同じ高さなので、これより
+	// 下げられない。全体を下げるときはbattleStepYを詰める。
+	battleFootBottomY = 400.0
+	battleStepY       = 63.0
+	battleFootMiddleY = battleFootBottomY - float64(partySize-1)/2*battleStepY
 
 	// actionStepX は、番が来た味方と、攻撃や技を出す敵が、相手のほうへ出る幅。
 	actionStepX = 125.0
-
-	// 敵の縦の並びは味方と同じ間隔(partyStepY)。4体なら足元が味方4人の足元と
-	// それぞれ同じ高さになり、3体以下はその4段の真ん中に寄せる。
-	enemyCenterRefY = partyBaseY + float64(maxEnemies-1)/2.0*partyStepY + spriteFrameH
 )
 
-func (s *BattleScene) enemyDrawRect(slot int) (x, y, w, h float64) {
+// lineOffset は、n人の並びのi人目が、並びの真ん中から何人分ずれているか。
+func lineOffset(i, n int) float64 {
+	return float64(i) - float64(n-1)/2
+}
+
+// partyFoot は味方iの足元の真ん中(前に出る動きなどは含まない)。
+func partyFoot(i int) (x, y float64) {
+	offset := lineOffset(i, partySize)
+	return partyCenterX + offset*partyStepX, battleFootMiddleY + offset*battleStepY
+}
+
+// partyFrameRect は味方iの枠(前に出る動きなどは含まない)。
+func partyFrameRect(i int) tapRect {
+	x, y := partyFoot(i)
+	return tapRect{x: x - spriteFrameW/2, y: y - spriteFrameH, w: spriteFrameW, h: spriteFrameH}
+}
+
+// enemyFoot は敵slotの足元の真ん中(前に出る動きなどは含まない)。
+func (s *BattleScene) enemyFoot(slot int) (x, y float64) {
+	if _, ok := bossIndexFromEnemyType(s.enemyType); ok {
+		// ボス(いつも1体)は、いちばん下の段に立つ。
+		return enemyCenterX, battleFootBottomY
+	}
 	n := len(s.enemies)
-	if slot < 0 || slot >= n || s.enemies[slot].Image == nil {
-		return enemyCenterRefX, enemyCenterRefY, 0, 0
+	// 3体以下は、4段の真ん中に寄せる。
+	x, y = enemyCenterX, battleFootMiddleY+lineOffset(slot, n)*battleStepY
+	switch {
+	case n == 1:
+		return x, y
+	case slot%2 == 0:
+		return x + enemyZigzagX, y
+	default:
+		return x - enemyZigzagX, y
+	}
+}
+
+func (s *BattleScene) enemyDrawRect(slot int) (x, y, w, h float64) {
+	if slot < 0 || slot >= len(s.enemies) || s.enemies[slot].Image == nil {
+		return enemyCenterX, battleFootMiddleY, 0, 0
 	}
 	img := s.enemies[slot].Image
 	w = float64(img.Bounds().Dx() * pixelArtScale)
 	h = float64(img.Bounds().Dy() * pixelArtScale)
-
-	if _, ok := bossIndexFromEnemyType(s.enemyType); ok {
-		// ボス(いつも1体)は縦位置を一番下の味方の足元に合わせる。
-		groundY := partyBaseY + float64(partySize-1)*partyStepY + spriteFrameH
-		return enemyCenterRefX - w/2, groundY - h, w, h
-	}
-	// Vertical position still follows the party's diagonal spacing reference.
-	offsetY := float64(slot) - float64(n-1)/2.0
-	y = enemyCenterRefY + offsetY*partyStepY - h
-
-	// Horizontal position alternates right/left to form a zigzag row.
-	centerX := enemyCenterRefX + enemyZigzagSpacingX
-	if n == 1 {
-		centerX = enemyCenterRefX
-	} else if slot%2 == 1 {
-		centerX = enemyCenterRefX - enemyZigzagSpacingX
-	}
-	return centerX - w/2, y, w, h
+	footX, footY := s.enemyFoot(slot)
+	return footX - w/2, footY - h, w, h
 }
 
 func (s *BattleScene) enemyCenter(slot int) (float64, float64) {

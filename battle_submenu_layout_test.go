@@ -254,8 +254,7 @@ func TestBattleStatusLeftOfPanel(t *testing.T) {
 		t.Errorf("全部のアイコンの右端%.0fが隣の名前(%v)にかかる", right, battleStatusBlockW+battleStatusBlockGap)
 	}
 	// いちばん下の敵(ボスも同じ)の足元のアイコンとも、上下にくっつかない。
-	feet := partyBaseY + float64(partySize-1)*partyStepY + spriteFrameH
-	if enemyBottom, partyTop := feet+enemyStatIconGap+statIconH, partyNameBaseY+statIconOffsetY; partyTop-enemyBottom < 3 {
+	if enemyBottom, partyTop := battleFootBottomY+enemyStatIconGap+statIconH, partyNameBaseY+statIconOffsetY; partyTop-enemyBottom < 3 {
 		t.Errorf("敵のアイコンの下端%.0fと味方のアイコンの上端%.0fが近すぎる", enemyBottom, partyTop)
 	}
 	// アイコンは自分の名前(縁取り1px込み)にもかからない。
@@ -289,7 +288,7 @@ func TestBattleStatusLeftOfPanel(t *testing.T) {
 
 // 味方のいちばん下の人の足元は、コマンドの枠にかからない。
 func TestPartySpritesAboveCommandPanel(t *testing.T) {
-	feet := partyBaseY + float64(partySize-1)*partyStepY + spriteFrameH
+	_, feet := partyFoot(partySize - 1)
 	if top := battleRowBoxRect(battleCommandGrid.cellAt(6, 0, 0)).y; feet > top {
 		t.Errorf("いちばん下の味方の足元%.0fがコマンドの箱(上端%.0f)にかかる", feet, top)
 	}

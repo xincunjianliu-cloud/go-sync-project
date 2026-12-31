@@ -431,7 +431,8 @@ func allTargetBoxTopRight(right, top float64) tapRect {
 // allTargetRowRect は味方の「全体」の箱。いちばん上の人の右に、その人と同じ高さで
 // 置く(敵の箱も、いちばん上の敵のすぐ右に来る)。
 func (s *BattleScene) allTargetRowRect() tapRect {
-	return allTargetBoxTopRight(partyBaseX+spriteFrameW, partyBaseY)
+	top := partyFrameRect(0)
+	return allTargetBoxTopRight(top.x+top.w, top.y)
 }
 
 // drawAllTargetBox renders the "全体" selection box at rect r. Both the ally
@@ -549,7 +550,7 @@ func (s *BattleScene) enemyAllTargetRowRect() tapRect {
 	}
 	r := allTargetBoxTopRight(right, top)
 	// 大きいボスでも、味方にはかからないようにする。
-	r.x = min(r.x, partyBaseX-allTargetGapX-r.w)
+	r.x = min(r.x, partyFrameRect(0).x-allTargetGapX-r.w)
 	return r
 }
 

@@ -95,7 +95,7 @@ func TestAutoBattleButtonPlacement(t *testing.T) {
 		t.Errorf("オートのボタン%vが味方の「全体」%vに重なる", b, s.allTargetRowRect())
 	}
 	for i := range partySize {
-		frame := tapRect{x: partyBaseX + float64(i)*partyStepX, y: partyBaseY + float64(i)*partyStepY, w: spriteFrameW, h: spriteFrameH}
+		frame := partyFrameRect(i)
 		if tapRectsOverlap(b, frame) {
 			t.Errorf("オートのボタン%vが%d人目の枠%vに重なる", b, i+1, frame)
 		}

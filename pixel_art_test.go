@@ -191,15 +191,15 @@ func TestEnemiesAreCenteredHorizontally(t *testing.T) {
 	small, large := ebiten.NewImage(20, 30), ebiten.NewImage(80, 60)
 	for _, img := range []*ebiten.Image{small, large} {
 		boss := &BattleScene{enemyType: "boss_1", enemies: []EnemyUnit{{Image: img}}}
-		if x, _ := boss.enemyCenter(0); x != enemyCenterRefX {
-			t.Errorf("ボスの真ん中%v、want %v", x, enemyCenterRefX)
+		if x, _ := boss.enemyCenter(0); x != enemyCenterX {
+			t.Errorf("ボスの真ん中%v、want %v", x, enemyCenterX)
 		}
 		lone := &BattleScene{enemyType: "enemy", enemies: []EnemyUnit{{Image: img}}}
-		if x, _ := lone.enemyCenter(0); x != enemyCenterRefX {
-			t.Errorf("1体だけの雑魚の真ん中%v、want %v", x, enemyCenterRefX)
+		if x, _ := lone.enemyCenter(0); x != enemyCenterX {
+			t.Errorf("1体だけの雑魚の真ん中%v、want %v", x, enemyCenterX)
 		}
 		s := &BattleScene{enemyType: "enemy", enemies: []EnemyUnit{{Image: img}, {Image: img}}}
-		for slot, want := range []float64{enemyCenterRefX + enemyZigzagSpacingX, enemyCenterRefX - enemyZigzagSpacingX} {
+		for slot, want := range []float64{enemyCenterX + enemyZigzagX, enemyCenterX - enemyZigzagX} {
 			if x, _ := s.enemyCenter(slot); x != want {
 				t.Errorf("雑魚%d体目の真ん中%v、want %v", slot+1, x, want)
 			}
@@ -251,7 +251,7 @@ func TestBossImagesFitBattleLayout(t *testing.T) {
 	for name, cfg := range sizes {
 		s := &BattleScene{enemyType: "boss_1", enemies: []EnemyUnit{{Image: ebiten.NewImage(cfg.Width, cfg.Height)}}}
 		x, y, w, _ := s.enemyDrawRect(0)
-		if x < 0 || y < trackCenterY+iconSize/2 || x+w+actionStepX > partyBaseX {
+		if x < 0 || y < trackCenterY+iconSize/2 || x+w+actionStepX > partyFrameRect(0).x {
 			t.Errorf("%s(%d×%d)は大きすぎます(大きさの目安は docs/作業の手順.md)", name, cfg.Width, cfg.Height)
 		}
 	}
@@ -272,7 +272,7 @@ func enemySizeProblem(w, h, maxCount int) (count int, problem string) {
 			if y < trackCenterY+iconSize/2 {
 				return n, "行動順のアイコンにかかります"
 			}
-			if n > 1 && x+ew+allTargetGapX+allTargetRowW > partyBaseX-actionStepX {
+			if n > 1 && x+ew+allTargetGapX+allTargetRowW > partyFrameRect(0).x-actionStepX {
 				return n, "「全体」の箱が味方にかかります"
 			}
 			iconW := float64(statKindCount) * statIconW
